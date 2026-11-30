@@ -62,6 +62,16 @@ declare global {
       'tv.rememberLastSource': boolean
 
       /**
+       * TV 冷启动延迟 10 秒自动静默检查更新（有新版本弹窗提示）
+       */
+      'tv.autoCheckUpdate': boolean
+
+      /**
+       * TV 首次使用是否已确认许可协议与版权声明
+       */
+      'tv.pactAccepted': boolean
+
+      /**
        * 音源名称类型，原名、别名
        */
       'common.sourceNameType': 'alias' | 'real'

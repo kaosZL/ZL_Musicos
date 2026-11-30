@@ -3,6 +3,7 @@ import { Pressable, Text, View, type TextStyle, type ViewStyle } from 'react-nat
 import { onTVRemoteEvent, debugLog, setImePassthrough } from '@/utils/nativeModules/utils'
 import { setTVDialogActive } from './tvFocusManager'
 import { registerTVBack } from './tvBackManager'
+import { isTVPactModalVisible } from './TVPactModal'
 import { resolveDismissedDialogRequest, resolveInitialDialogButtonIndex } from './tvDialogState'
 import TVText from './TVText'
 import { tvColors, tvSize } from '@/theme/tv'
@@ -115,6 +116,11 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
     visibleAtRef.current = Date.now()
 
     const unsub = onTVRemoteEvent(({ eventType, eventKeyAction, repeatCount }) => {
+      // 首次版权/许可协议弹窗层（zIndex 更高）显示期间完全让路，避免底层弹窗同帧吃掉同一记 OK/方向键
+      if (isTVPactModalVisible()) {
+        visibleAtRef.current = Date.now()
+        return
+      }
       // 长按连发必须忽略：Android 的 repeat 事件 eventKeyAction 仍然是 0（KEY_ACTION_DOWN），
       // 只有 repeatCount>0。用户长按 OK 打开本弹窗后手指还没松开，后续 repeat 会继续送到这里；
       // 若不忽略就会被当成一次全新的「确定」，立刻点到第一个按钮（取消）把弹窗关掉，

@@ -11,6 +11,8 @@ const defaultSetting: LX.AppSetting = {
   'tv.showTouchBackButton': false,
   'tv.searchSystemIme': false,
   'tv.rememberLastSource': true,
+  'tv.autoCheckUpdate': true,
+  'tv.pactAccepted': false,
   'common.sourceNameType': 'alias',
   'common.shareType': 'system',
   'common.isAgreePact': false,

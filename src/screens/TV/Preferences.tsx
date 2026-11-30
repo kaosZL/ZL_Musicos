@@ -93,6 +93,7 @@ function TVPreferences({ componentId }: { componentId: string }) {
   const showTouchBackButton = useSettingValue('tv.showTouchBackButton')
   const searchSystemIme = useSettingValue('tv.searchSystemIme')
   const rememberLastSource = useSettingValue('tv.rememberLastSource')
+  const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
 
   const values: Record<TVPreferenceKey, boolean> = useMemo(() => ({
     'tv.playerLightTheme': playerLightTheme,
@@ -101,7 +102,8 @@ function TVPreferences({ componentId }: { componentId: string }) {
     'tv.showTouchBackButton': showTouchBackButton,
     'tv.searchSystemIme': searchSystemIme,
     'tv.rememberLastSource': rememberLastSource,
-  }), [playerLightTheme, showPlayerSource, backgroundPlay, showTouchBackButton, searchSystemIme, rememberLastSource])
+    'tv.autoCheckUpdate': autoCheckUpdate,
+  }), [playerLightTheme, showPlayerSource, backgroundPlay, showTouchBackButton, searchSystemIme, rememberLastSource, autoCheckUpdate])
 
   const flatKeys = useMemo(
     () => TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key)),

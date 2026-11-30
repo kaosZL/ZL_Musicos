@@ -9,10 +9,12 @@ import TVButton from '@/components/TV/TVButton'
 import TVText from '@/components/TV/TVText'
 import type Focusable from '@/components/TV/Focusable'
 import { tvColors, tvSize } from '@/theme/tv'
-import { setComponentId } from '@/core/common'
+import { setComponentId, updateSetting } from '@/core/common'
 import { COMPONENT_IDS } from '@/config/constant'
 import { togglePlay } from '@/core/player/player'
 import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
+import { useSettingValue } from '@/store/setting/hook'
+import settingState from '@/store/setting/state'
 import { getList as getSonglist } from '@/core/songlist'
 import songlistState, { type ListInfoItem } from '@/store/songlist/state'
 import { useBackHandler } from '@/utils/hooks/useBackHandler'
@@ -24,11 +26,13 @@ import { useNavigationComponentDidAppear } from '@/navigation/hooks'
 import { pushTVDetailScreen, pushTVPlayerScreen, pushTVSearchScreen, pushTVSettingsScreen } from '@/navigation/navigation'
 import { createTVTabs, getSourceName } from './utils'
 import { dot, tvText } from './labels'
-import { getData, saveData } from '@/plugins/storage'
-import { showTVDialog } from '@/components/TV/TVDialog'
-import { getActiveTVFocusScope } from '@/components/TV/tvFocusManager'
+import { getData } from '@/plugins/storage'
+import { isTVDialogVisible, showTVDialog } from '@/components/TV/TVDialog'
+import TVPactModal, { isTVPactModalVisible } from '@/components/TV/TVPactModal'
+import { getActiveTVFocusScope, isTVDialogActive, scheduleTVInitialFocus } from '@/components/TV/tvFocusManager'
 import { isTVSettingsScreenActive } from './Settings'
-import { checkTVUpdate } from './update'
+import { checkTVUpdate, isTVUpdateDownloading, setPendingTVUpdateAction } from './update'
+import { shouldRunStartupAutoUpdate, shouldShowTVPactModal } from './tvPreferences'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
@@ -38,10 +42,14 @@ type FocusRefMap = Record<string, FocusNode>
 import pkg from '../../../package.json'
 const BUILD_VERSION = (pkg as { version?: string }).version ?? ''
 const BUILD_CODE = String((pkg as { versionCode?: number }).versionCode ?? '')
+const STARTUP_UPDATE_DELAY_MS = 10_000
+let startupUpdateCheckedThisSession = false
 
 function TVHome({ componentId }: { componentId: string }) {
   const musicInfo = usePlayerMusicInfo()
   const isPlay = useIsPlay()
+  const pactAccepted = useSettingValue('tv.pactAccepted')
+  const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
   const [songlists, setSonglists] = useState<ListInfoItem[]>([])
   const playFocus = useTVFocusRef()
   const searchFocus = useTVFocusRef()
@@ -51,47 +59,103 @@ function TVHome({ componentId }: { componentId: string }) {
   const cardRefs = useRef<FocusRefMap>({})
   const sectionOffsetRef = useRef({ hero: 0, songlists: 0 })
   const appearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mountedRef = useRef(true)
   const queueFocusRefresh = useTVFocusRefresh()
 
   useEffect(() => { setComponentId(COMPONENT_IDS.home, componentId) }, [componentId])
-  useEffect(() => () => {
-    if (appearTimerRef.current) clearTimeout(appearTimerRef.current)
-  }, [])
-  // 启动自动检查更新（v1.9.23）：延迟 6 秒不打扰首屏焦点，每 24 小时最多一次；
-  // 静默失败——检查不了（无网/镜像全挂）绝不打扰，且仅检查成功后才记 24h 冷却时间戳，
-  // 避免刚开机 Wi-Fi 未就绪失败一次后整整 24 小时不再检查。
   useEffect(() => {
-    const UPDATE_CHECK_INTERVAL = 24 * 60 * 60 * 1000
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (appearTimerRef.current) clearTimeout(appearTimerRef.current)
+    }
+  }, [])
+
+  const handleAcceptPact = useCallback(() => {
+    updateSetting({ 'tv.pactAccepted': true, 'common.isAgreePact': true })
+    requestAnimationFrame(() => {
+      if (!mountedRef.current) return
+      queueFocusRefresh()
+      scheduleTVInitialFocus()
+    })
+  }, [queueFocusRefresh])
+
+  // 冷启动 10 秒自动静默检查更新（v1.9.28）：
+  // - 必须等版权许可协议确认完成、且「偏好 → 启动自动检查更新」开启才执行；
+  // - 每次冷启动查一次（去掉 24h 冷却），未检测到新版本或离线静默不弹；
+  // - 检出新版弹窗点「去更新」直接带着 updateInfo 跳转设置页并立即开下。
+  useEffect(() => {
+    if (!shouldRunStartupAutoUpdate({
+      pactAccepted,
+      autoCheckUpdate,
+      alreadyCheckedThisSession: startupUpdateCheckedThisSession,
+    })) return
+
+    let cancelled = false
+    let deferTimer: ReturnType<typeof setTimeout> | null = null
+
     const timer = setTimeout(() => {
-      void getData<number>('tv_update_last_check_at').then(async last => {
-        if (last && Date.now() - last < UPDATE_CHECK_INTERVAL) return
-        const result = await checkTVUpdate()
-        await saveData('tv_update_last_check_at', Date.now())
-        if (!result.hasUpdate || !result.info) return
-        showTVDialog({
-          title: `发现新版本 v${result.info.version}`,
-          message: `${result.info.body || '优化体验，修复问题'}\n\n可在设置页查看详情并在线更新（国内网络可用）。`,
-          buttons: [
-            {
-              label: '去更新',
-              tone: 'primary',
-              onPress: () => {
-                // 若 6s 内用户已经切到设置页，不重复叠推第二层设置页
-                if (isTVSettingsScreenActive()) return
-                pushTVSettingsScreen(getActiveTVFocusScope() ?? componentId)
+      if (cancelled || !mountedRef.current || startupUpdateCheckedThisSession) return
+      if (!settingState.setting['tv.pactAccepted'] || !settingState.setting['tv.autoCheckUpdate']) return
+      if (isTVPactModalVisible() || isTVUpdateDownloading()) return
+
+      startupUpdateCheckedThisSession = true
+      void checkTVUpdate().then(result => {
+        if (cancelled || !mountedRef.current || !result.hasUpdate || !result.info || isTVUpdateDownloading()) return
+        const latestInfo = result.info
+        const rawSummary = (latestInfo.body || '优化体验，修复问题').replace(/\r\n/g, '\n').trim()
+        const summaryLines = rawSummary.split('\n').filter(line => line.trim()).slice(0, 4).join('\n')
+        const summary = summaryLines.length > 160 ? `${summaryLines.slice(0, 159)}…` : summaryLines
+
+        let tries = 0
+        const presentWhenIdle = () => {
+          if (cancelled || !mountedRef.current || isTVUpdateDownloading()) return
+          // 不仅检查 TVDialog，也检查 isTVDialogActive()（避免在全屏歌词或二维码弹层期间叠弹）
+          if (isTVDialogVisible() || isTVDialogActive() || isTVPactModalVisible()) {
+            if (++tries > 10) return
+            deferTimer = setTimeout(presentWhenIdle, 2000)
+            return
+          }
+          showTVDialog({
+            title: `发现新版本 v${latestInfo.version}`,
+            message: `${summary}\n\n点击「去更新」将直接前往设置页并开始下载安装包。`,
+            buttons: [
+              {
+                label: '去更新',
+                tone: 'primary',
+                autoFocus: true,
+                onPress: () => {
+                  setPendingTVUpdateAction({ info: latestInfo, autoDownload: true })
+                  if (isTVSettingsScreenActive()) {
+                    global.app_event.tvPendingUpdateReady()
+                    return
+                  }
+                  pushTVSettingsScreen(getActiveTVFocusScope() ?? componentId)
+                },
               },
-            },
-            { label: '稍后再说', tone: 'dark' },
-          ],
-        })
+              { label: '稍后再说', tone: 'dark' },
+            ],
+          })
+        }
+        presentWhenIdle()
       }).catch(() => { })
-    }, 6000)
-    return () => { clearTimeout(timer) }
-  }, [componentId])
-  useBackHandler(() => { exitApp(); return true })
+    }, STARTUP_UPDATE_DELAY_MS)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      if (deferTimer) clearTimeout(deferTimer)
+    }
+  }, [autoCheckUpdate, componentId, pactAccepted])
+  useBackHandler(() => {
+    if (isTVPactModalVisible()) return true
+    exitApp()
+    return true
+  })
 
   useTVRemoteActions({
     playPause: () => {
+      if (isTVPactModalVisible()) return
       if (musicInfo.id) {
         togglePlay()
         pushTVPlayerScreen(componentId)
@@ -206,40 +270,44 @@ function TVHome({ componentId }: { componentId: string }) {
   const heroNextDownHandle = firstCardFocus.getNodeHandle()
 
   return (
-    <TVAppleScaffold image={musicInfo.pic}>
-      <TVTopTabs items={createTVTabs(componentId, 'home')} activeId="home" hasTVPreferredFocus nextFocusDown={playFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus as any} onActiveTabReady={queueFocusRefresh} />
-      <ScrollView ref={contentScrollRef} showsVerticalScrollIndicator={false}>
-        <View onLayout={event => { sectionOffsetRef.current.hero = event.nativeEvent.layout.y }}>
-          <TVHeroShelf kicker={tvText.todayRecommend} title={heroTitle} subtitle={heroSubtitle} image={musicInfo.pic}>
-            <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '查看详情' : tvText.searchSong} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => {
-              if (musicInfo.id) { pushTVPlayerScreen(componentId); return }
-              pushTVSearchScreen(componentId)
-            }} nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusRight={searchFocus.getNodeHandle() ?? undefined} nextFocusDown={heroNextDownHandle ?? undefined} />
-            <TVButton ref={searchFocus.ref as any} label={tvText.search} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => { pushTVSearchScreen(componentId) }} nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusLeft={playFocus.getNodeHandle() ?? undefined} nextFocusDown={heroNextDownHandle ?? undefined} />
-          </TVHeroShelf>
-        </View>
+    <View style={styles.screenRoot}>
+      <TVAppleScaffold image={musicInfo.pic}>
+        <TVTopTabs items={createTVTabs(componentId, 'home')} activeId="home" hasTVPreferredFocus nextFocusDown={playFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus as any} onActiveTabReady={queueFocusRefresh} />
+        <ScrollView ref={contentScrollRef} showsVerticalScrollIndicator={false}>
+          <View onLayout={event => { sectionOffsetRef.current.hero = event.nativeEvent.layout.y }}>
+            <TVHeroShelf kicker={tvText.todayRecommend} title={heroTitle} subtitle={heroSubtitle} image={musicInfo.pic}>
+              <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '查看详情' : tvText.searchSong} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => {
+                if (musicInfo.id) { pushTVPlayerScreen(componentId); return }
+                pushTVSearchScreen(componentId)
+              }} nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusRight={searchFocus.getNodeHandle() ?? undefined} nextFocusDown={heroNextDownHandle ?? undefined} />
+              <TVButton ref={searchFocus.ref as any} label={tvText.search} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => { pushTVSearchScreen(componentId) }} nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusLeft={playFocus.getNodeHandle() ?? undefined} nextFocusDown={heroNextDownHandle ?? undefined} />
+            </TVHeroShelf>
+          </View>
 
-        <View onLayout={event => { sectionOffsetRef.current.songlists = event.nativeEvent.layout.y }}>
-          <TVShelf title={tvText.recommendSonglist} subtitle={songlistSource ? `${getSourceName(songlistSource)}` : tvText.loading}>
-            {songlists.map((item, index) => {
-              const key = `songlist_${item.source}_${item.id}`
-              const nextKey = songlists[index + 1] ? `songlist_${songlists[index + 1].source}_${songlists[index + 1].id}` : null
-              const prevKey = songlists[index - 1] ? `songlist_${songlists[index - 1].source}_${songlists[index - 1].id}` : null
-              return <TVPosterCard key={key} ref={getCardRefCallback(key, index === 0) as any} title={item.name} subtitle={item.author || tvText.songlist} meta={item.play_count ? `${item.play_count}` : tvText.openSonglist} image={item.img} size="medium" tint={index % 2 ? tvColors.purple : tvColors.primary} onFocus={() => { scrollToSonglists() }} onTVFocusChange={handleSonglistFocusChange} onPress={() => { openSonglist(item) }} nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusLeft={getCardHandle(prevKey) ?? playFocus.getNodeHandle() ?? undefined} nextFocusRight={getCardHandle(nextKey) ?? getCardHandle(key) ?? undefined} nextFocusDown={getCardHandle(key) ?? undefined} />
-            })}
-          </TVShelf>
+          <View onLayout={event => { sectionOffsetRef.current.songlists = event.nativeEvent.layout.y }}>
+            <TVShelf title={tvText.recommendSonglist} subtitle={songlistSource ? `${getSourceName(songlistSource)}` : tvText.loading}>
+              {songlists.map((item, index) => {
+                const key = `songlist_${item.source}_${item.id}`
+                const nextKey = songlists[index + 1] ? `songlist_${songlists[index + 1].source}_${songlists[index + 1].id}` : null
+                const prevKey = songlists[index - 1] ? `songlist_${songlists[index - 1].source}_${songlists[index - 1].id}` : null
+                return <TVPosterCard key={key} ref={getCardRefCallback(key, index === 0) as any} title={item.name} subtitle={item.author || tvText.songlist} meta={item.play_count ? `${item.play_count}` : tvText.openSonglist} image={item.img} size="medium" tint={index % 2 ? tvColors.purple : tvColors.primary} onFocus={() => { scrollToSonglists() }} onTVFocusChange={handleSonglistFocusChange} onPress={() => { openSonglist(item) }} nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusLeft={getCardHandle(prevKey) ?? playFocus.getNodeHandle() ?? undefined} nextFocusRight={getCardHandle(nextKey) ?? getCardHandle(key) ?? undefined} nextFocusDown={getCardHandle(key) ?? undefined} />
+              })}
+            </TVShelf>
+          </View>
+          <View style={styles.bottomSpace} />
+        </ScrollView>
+        {/* 测试包构建标记（发布纪律：先让老板确认屏幕上的标记再测功能，验证通过后随正式版移除） */}
+        <View style={styles.buildMark} pointerEvents="none">
+          <TVText variant="caption" color={tvColors.dimText}>{`v${BUILD_VERSION} · ${BUILD_CODE}`}</TVText>
         </View>
-        <View style={styles.bottomSpace} />
-      </ScrollView>
-      {/* 测试包构建标记（发布纪律：先让老板确认屏幕上的标记再测功能，验证通过后随正式版移除） */}
-      <View style={styles.buildMark} pointerEvents="none">
-        <TVText variant="caption" color={tvColors.dimText}>{`v${BUILD_VERSION} · ${BUILD_CODE}`}</TVText>
-      </View>
-    </TVAppleScaffold>
+      </TVAppleScaffold>
+      <TVPactModal visible={shouldShowTVPactModal(pactAccepted)} onAccept={handleAcceptPact} />
+    </View>
   )
 }
 
 const styles: Record<string, ViewStyle | any> = {
+  screenRoot: { flex: 1 },
   bottomSpace: { height: 60 },
   buildMark: { position: 'absolute', right: tvSize(10), bottom: tvSize(6) },
 }
