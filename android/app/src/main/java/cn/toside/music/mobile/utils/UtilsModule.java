@@ -596,6 +596,12 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   }
 
   @ReactMethod
+  public void pushLanSearchHistory(String historyJson, Promise promise) {
+    LanImportServer.setSearchHistory(historyJson);
+    promise.resolve(null);
+  }
+
+  @ReactMethod
   public void generateQRCodeBase64(String text, int size, Promise promise) {
     try {
       BitMatrix matrix = new QRCodeWriter()

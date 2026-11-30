@@ -186,6 +186,10 @@ export const pushLanSonglistExport = async(json: string): Promise<void> => {
   await UtilsModule.pushLanSonglistExport(json)
 }
 
+export const pushLanSearchHistory = async(historyJson: string): Promise<void> => {
+  try { await UtilsModule.pushLanSearchHistory(historyJson) } catch { /* 原生侧不可用时静默 */ }
+}
+
 export const onLanSourceEvent = (handler: (event: { action: string, payload: string }) => void): (() => void) => {
   // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
   const eventEmitter = new NativeEventEmitter(UtilsModule)

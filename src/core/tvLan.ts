@@ -1,4 +1,4 @@
-import { onLanSourceEvent, pushLanSources, pushLanSonglists, pushLanSonglistExport, pushLanSyncStatus, startLanImportServer, stopLanImportServer, debugLog } from '@/utils/nativeModules/utils'
+import { onLanSourceEvent, pushLanSources, pushLanSonglists, pushLanSonglistExport, pushLanSyncStatus, pushLanSearchHistory, startLanImportServer, stopLanImportServer, debugLog } from '@/utils/nativeModules/utils'
 import { state as userApiState } from '@/store/userApi/state'
 import { event as userApiEvent } from '@/store/userApi/event'
 import settingState from '@/store/setting/state'
@@ -20,6 +20,8 @@ import { isTVSearchScreenActive } from '@/screens/TV/Search'
 import { importSonglist } from '@/screens/TV/songlistImport'
 import { getSourceName } from '@/screens/TV/utils'
 import { tvText } from '@/screens/TV/labels'
+import { clearTVSearchHistory, loadTVSearchHistory } from '@/core/tvSearchHistory'
+import { normalizeSearchHistory } from '@/core/tvSearchHistoryLogic'
 import { TV_PRESET_USER_API_CANDIDATES } from '@/config/tvPresetUserApi'
 import apiSourceInfo from '@/utils/musicSdk/api-source-info'
 import { httpFetch } from '@/utils/request'
@@ -143,6 +145,18 @@ const pushSyncSnapshot = () => {
   }
 }
 
+let historyPushSeq = 0
+const pushSearchHistorySnapshot = async(historyOverride?: string[]) => {
+  const seq = ++historyPushSeq
+  try {
+    const history = historyOverride ? normalizeSearchHistory(historyOverride) : await loadTVSearchHistory()
+    if (seq !== historyPushSeq) return
+    void pushLanSearchHistory(JSON.stringify({ history }))
+  } catch {
+    // 静默
+  }
+}
+
 // ---------- 手机页事件处理 ----------
 
 const handleRemoveSource = async(id: string) => {
@@ -206,6 +220,9 @@ const handleLanEvent = async(action: string, payload: string) => {
         if (targetScope) pushTVSearchScreen(targetScope, keyword)
         else global.app_event.tvLanSearch(keyword)
       }
+    } else if (action === 'search-history-clear') {
+      debugLog('手机远程清空搜索历史')
+      await clearTVSearchHistory()
     } else if (action === 'songlist') {
       const data = JSON.parse(payload || '{}') as {
         text?: string
@@ -353,12 +370,16 @@ const watchStores = () => {
   // 同步状态/待选方式变化 → 重推同步快照
   const handleSyncUpdated = () => pushSyncSnapshot()
   global.state_event.on('syncStatusUpdated', handleSyncUpdated)
+  // TV 搜索历史变化 → 重推搜索历史快照
+  const handleSearchHistoryUpdated = (history: string[]) => { void pushSearchHistorySnapshot(history) }
+  global.app_event.on('tvSearchHistoryUpdated', handleSearchHistoryUpdated)
 
   offWatchers = () => {
     userApiEvent.off('list_changed', pushSourcesSnapshot)
     global.state_event.off('configUpdated', handleConfigUpdate)
     global.state_event.off('mylistUpdated', handleMyListUpdated)
     global.state_event.off('syncStatusUpdated', handleSyncUpdated)
+    global.app_event.off('tvSearchHistoryUpdated', handleSearchHistoryUpdated)
   }
 }
 
@@ -387,6 +408,7 @@ export const startTvLanSession = async(): Promise<TvLanSessionState> => {
       pushSourcesSnapshot()
       void pushSonglistsSnapshot()
       pushSyncSnapshot()
+      void pushSearchHistorySnapshot()
       return sessionState
     } finally {
       startPromise = null

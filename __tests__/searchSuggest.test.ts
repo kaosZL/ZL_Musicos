@@ -1,6 +1,11 @@
 import { test, eq, ok } from './harness'
 import { HOT_SONGS } from '../src/config/hotSongs'
 import {
+  appendSearchHistory,
+  normalizeSearchHistory,
+  removeSearchHistoryItem,
+} from '../src/core/tvSearchHistoryLogic'
+import {
   mergeHotWords,
   mergeSearchSuggestions,
   parseKwHotSearch,
@@ -82,4 +87,13 @@ test('本地热门歌曲词库完整性：无残缺 skip/空格条目', () => {
     ok(/^[a-z]+$/.test(song.pinyin), `invalid pinyin for ${song.name}: ${song.pinyin}`)
     ok(/^[a-z]+$/.test(song.abbr) && song.abbr !== 'skip', `invalid abbr for ${song.name}: ${song.abbr}`)
   }
+})
+
+test('TV 搜索历史纯逻辑：规范化去重、追加置顶、上限截断与单条删除', () => {
+  eq(normalizeSearchHistory([' 周杰伦 ', '周杰伦', '', 123, 'Jay', 'jay', '晴天']), ['周杰伦', 'Jay', '晴天'])
+  eq(normalizeSearchHistory(['晴天'], 0), [])
+  eq(appendSearchHistory(['林俊杰', '周杰伦'], '周杰伦'), ['周杰伦', '林俊杰'])
+  eq(appendSearchHistory(['1', '2', '3', '4', '5', '6', '7', '8'], '9'), ['9', '1', '2', '3', '4', '5', '6', '7'])
+  eq(removeSearchHistoryItem(['晴天', '稻香', '夜曲'], '稻香'), ['晴天', '夜曲'])
+  eq(removeSearchHistoryItem(['晴天'], '晴天'), [])
 })

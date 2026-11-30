@@ -1,181 +1,1391 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>ZL-Music 导入</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>ZL-Music 手机遥控</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-  body { font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; background: #0d1117; color: #e6edf3; padding: 20px; max-width: 640px; margin: 0 auto; }
-  h1 { font-size: 22px; margin-bottom: 4px; }
-  .tip { color: #8b949e; font-size: 13px; margin-bottom: 18px; }
-  section { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
-  h2 { font-size: 16px; margin-bottom: 12px; color: #79c0ff; }
-  label { display: block; font-size: 13px; color: #8b949e; margin: 10px 0 6px; }
-  input, textarea { width: 100%; background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.16); border-radius: 10px; color: #e6edf3; padding: 12px; font-size: 14px; outline: none; }
-  textarea { min-height: 110px; font-family: monospace; resize: vertical; }
-  input:focus, textarea:focus { border-color: #79c0ff; }
-  button { background: #1f6feb; border: none; color: #fff; font-size: 15px; padding: 12px 18px; border-radius: 10px; margin-top: 12px; width: 100%; }
-  button:active { opacity: 0.8; }
-  button.ghost { background: rgba(255,255,255,0.12); }
-  button.danger { background: #b62324; }
-  .msg { font-size: 13px; margin-top: 10px; color: #7ee787; min-height: 18px; }
-  .msg.err { color: #ffa198; }
-  .hint { font-size: 12px; color: #8b949e; margin-top: 10px; line-height: 1.6; }
-  input[type=file] { padding: 10px; font-size: 13px; }
-  .item { background: rgba(255,255,255,0.05); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
-  .item .name { font-size: 15px; font-weight: 600; }
-  .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 8px; margin-left: 6px; background: #1f6feb33; color: #79c0ff; }
-  .badge.active { background: #23863633; color: #7ee787; }
-  .item .ops { display: flex; gap: 8px; margin-top: 10px; }
-  .item .ops button { width: auto; flex: 1; margin-top: 0; padding: 9px 0; font-size: 13px; }
-  .empty { color: #8b949e; font-size: 14px; text-align: center; padding: 14px 0; }
+  :root,
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #05070d;
+    --bg-glow-1: rgba(94, 152, 255, 0.22);
+    --bg-glow-2: rgba(154, 118, 255, 0.15);
+    --bg-glow-3: rgba(48, 209, 88, 0.08);
+    --nav-bg: rgba(12, 15, 24, 0.72);
+    --tab-bg: rgba(14, 17, 26, 0.80);
+    --card-bg: rgba(28, 31, 42, 0.68);
+    --card-bg-strong: rgba(36, 40, 54, 0.82);
+    --card-border: rgba(255, 255, 255, 0.11);
+    --card-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+    --field-bg: rgba(118, 118, 128, 0.24);
+    --field-bg-focus: rgba(118, 118, 128, 0.32);
+    --field-border: rgba(255, 255, 255, 0.09);
+    --sep: rgba(255, 255, 255, 0.09);
+    --text: #f5f7fa;
+    --text-2: rgba(235, 238, 245, 0.68);
+    --text-3: rgba(235, 238, 245, 0.44);
+    --accent: #0a84ff;
+    --accent-hover: #2d96ff;
+    --accent-soft: rgba(10, 132, 255, 0.18);
+    --accent-ring: rgba(10, 132, 255, 0.32);
+    --green: #30d158;
+    --green-soft: rgba(48, 209, 88, 0.18);
+    --red: #ff453a;
+    --red-soft: rgba(255, 69, 58, 0.16);
+    --amber: #ffd60a;
+    --amber-soft: rgba(255, 214, 10, 0.15);
+    --chip-bg: rgba(255, 255, 255, 0.09);
+    --chip-active: rgba(255, 255, 255, 0.17);
+    --ghost-bg: rgba(255, 255, 255, 0.10);
+    --ghost-text: #f5f7fa;
+    --log-bg: rgba(6, 8, 13, 0.85);
+    --log-text: #a5c0e8;
+    --toast-bg: rgba(34, 38, 52, 0.92);
+    --toast-border: rgba(255, 255, 255, 0.16);
+  }
+
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f2f2f7;
+    --bg-glow-1: rgba(0, 122, 255, 0.11);
+    --bg-glow-2: rgba(88, 86, 214, 0.08);
+    --bg-glow-3: rgba(52, 199, 89, 0.06);
+    --nav-bg: rgba(242, 242, 247, 0.78);
+    --tab-bg: rgba(250, 250, 252, 0.86);
+    --card-bg: rgba(255, 255, 255, 0.86);
+    --card-bg-strong: rgba(255, 255, 255, 0.96);
+    --card-border: rgba(60, 60, 67, 0.10);
+    --card-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+    --field-bg: rgba(118, 118, 128, 0.11);
+    --field-bg-focus: rgba(118, 118, 128, 0.16);
+    --field-border: rgba(60, 60, 67, 0.08);
+    --sep: rgba(60, 60, 67, 0.10);
+    --text: #1c1c1e;
+    --text-2: #636366;
+    --text-3: #8e8e93;
+    --accent: #007aff;
+    --accent-hover: #0066d6;
+    --accent-soft: rgba(0, 122, 255, 0.12);
+    --accent-ring: rgba(0, 122, 255, 0.24);
+    --green: #28a745;
+    --green-soft: rgba(52, 199, 89, 0.14);
+    --red: #ff3b30;
+    --red-soft: rgba(255, 59, 48, 0.12);
+    --amber: #b26a00;
+    --amber-soft: rgba(255, 149, 0, 0.14);
+    --chip-bg: rgba(118, 118, 128, 0.11);
+    --chip-active: rgba(118, 118, 128, 0.20);
+    --ghost-bg: rgba(118, 118, 128, 0.12);
+    --ghost-text: #1c1c1e;
+    --log-bg: #151923;
+    --log-text: #b7cff2;
+    --toast-bg: rgba(28, 28, 30, 0.92);
+    --toast-border: rgba(255, 255, 255, 0.12);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  body {
+    background-image:
+      radial-gradient(ellipse 85% 45% at 15% -5%, var(--bg-glow-1), transparent 70%),
+      radial-gradient(ellipse 75% 42% at 88% 4%, var(--bg-glow-2), transparent 70%),
+      radial-gradient(ellipse 60% 35% at 50% 95%, var(--bg-glow-3), transparent 75%);
+    background-attachment: fixed;
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  /* 顶部 iOS 磨砂导航栏 */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--nav-bg);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    border-bottom: 0.5px solid var(--sep);
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  }
+
+  .topbar-inner {
+    max-width: 600px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .brand-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: linear-gradient(145deg, #4f9cff 0%, #0a84ff 52%, #5e5ce6 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(10, 132, 255, 0.34);
+  }
+
+  .brand-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .brand-name {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+
+  .conn-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--text-2);
+    margin-top: 2px;
+  }
+
+  .conn-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    flex-shrink: 0;
+  }
+
+  .conn-pill.err .conn-dot {
+    background: var(--red);
+    box-shadow: 0 0 8px var(--red);
+  }
+
+  .conn-pill.err {
+    color: var(--red);
+  }
+
+  .theme-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 0.5px solid var(--card-border);
+    background: var(--ghost-bg);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.14s ease, background-color 0.2s ease;
+  }
+
+  .theme-btn:active {
+    transform: scale(0.95);
+  }
+
+  /* 主内容容器 */
+  .container {
+    max-width: 600px;
+    margin: 0 auto;
+    padding: 18px 16px 24px;
+  }
+
+  .tab-pane {
+    display: none;
+    animation: fadeSlide 0.22s ease;
+  }
+
+  .tab-pane.active {
+    display: block;
+  }
+
+  @keyframes fadeSlide {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .page-head {
+    margin-bottom: 16px;
+    padding: 0 2px;
+  }
+
+  .page-title {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+  }
+
+  .page-sub {
+    font-size: 13px;
+    color: var(--text-2);
+    margin-top: 4px;
+    line-height: 1.45;
+  }
+
+  /* iOS 毛玻璃卡片 */
+  .card {
+    background: var(--card-bg);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    border: 0.5px solid var(--card-border);
+    border-radius: 20px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: var(--card-shadow);
+    transition: background-color 0.25s ease, border-color 0.25s ease;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .card-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .card-title {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .count-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* 搜索胶囊（Apple Music 风格） */
+  .search-card {
+    padding: 14px;
+  }
+
+  .search-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--field-bg);
+    border: 1px solid var(--field-border);
+    border-radius: 999px;
+    padding: 5px 5px 5px 14px;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  }
+
+  .search-bar:focus-within {
+    border-color: var(--accent);
+    background: var(--field-bg-focus);
+    box-shadow: 0 0 0 3.5px var(--accent-ring);
+  }
+
+  .search-icon {
+    color: var(--text-3);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 16px;
+    line-height: 1.3;
+    padding: 8px 0;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .search-input::placeholder {
+    color: var(--text-3);
+  }
+
+  .search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+  }
+
+  .clear-x {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: none;
+    background: var(--text-3);
+    color: var(--bg);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+  }
+
+  .clear-x.show {
+    display: inline-flex;
+  }
+
+  .search-submit {
+    border: none;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 9px 18px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.12s ease, background-color 0.18s ease;
+  }
+
+  .search-submit:active {
+    transform: scale(0.96);
+    background: var(--accent-hover);
+  }
+
+  /* 历史胶囊 */
+  .chip-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 0.5px solid var(--card-border);
+    background: var(--chip-bg);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: transform 0.12s ease, background-color 0.18s ease;
+  }
+
+  .chip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chip:active {
+    transform: scale(0.96);
+    background: var(--chip-active);
+  }
+
+  .chip svg {
+    color: var(--text-3);
+    flex-shrink: 0;
+  }
+
+  .text-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 0.15s ease, opacity 0.15s ease;
+  }
+
+  .text-btn:active {
+    background: var(--accent-soft);
+  }
+
+  .text-btn.danger {
+    color: var(--red);
+    background: var(--red-soft);
+  }
+
+  .text-btn.danger:disabled {
+    opacity: 0.38;
+    cursor: default;
+  }
+
+  .text-btn.soft {
+    background: var(--ghost-bg);
+    color: var(--text-2);
+  }
+
+  .head-ops {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* 表单控件 */
+  label.field-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    margin: 12px 0 6px 2px;
+  }
+
+  label.field-label:first-child {
+    margin-top: 2px;
+  }
+
+  input.field,
+  textarea.field {
+    width: 100%;
+    background: var(--field-bg);
+    border: 1px solid var(--field-border);
+    border-radius: 13px;
+    color: var(--text);
+    padding: 12px 14px;
+    font-size: 16px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  }
+
+  textarea.field {
+    min-height: 108px;
+    font-size: 16px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  textarea.field.code {
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size: 16px;
+  }
+
+  input.field::placeholder,
+  textarea.field::placeholder {
+    color: var(--text-3);
+  }
+
+  input.field:focus,
+  textarea.field:focus {
+    border-color: var(--accent);
+    background: var(--field-bg-focus);
+    box-shadow: 0 0 0 3.5px var(--accent-ring);
+  }
+
+  /* 自定义文件选择器 */
+  .file-picker {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--field-bg);
+    border: 1px dashed var(--card-border);
+    border-radius: 13px;
+    padding: 12px 14px;
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .file-picker input[type=file] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    font-size: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .file-picker-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .file-picker-meta {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .file-picker-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .file-picker-sub {
+    font-size: 12px;
+    color: var(--text-3);
+    margin-top: 2px;
+  }
+
+  /* 按钮系统 */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    border: none;
+    border-radius: 13px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 13px 16px;
+    margin-top: 12px;
+    cursor: pointer;
+    transition: transform 0.12s ease, opacity 0.15s ease, background-color 0.18s ease;
+  }
+
+  .btn:active {
+    transform: scale(0.98);
+    opacity: 0.88;
+  }
+
+  .btn.ghost {
+    background: var(--ghost-bg);
+    color: var(--ghost-text);
+  }
+
+  .btn.soft-accent {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .btn.danger {
+    background: var(--red-soft);
+    color: var(--red);
+  }
+
+  .btn.danger-solid {
+    background: var(--red);
+    color: #fff;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .row .field {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .row .btn {
+    margin-top: 0;
+    width: auto;
+    flex-shrink: 0;
+    padding: 12px 16px;
+  }
+
+  .btn-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .btn-grid .btn {
+    margin-top: 0;
+  }
+
+  /* 状态与提示 */
+  .msg {
+    font-size: 13px;
+    margin-top: 10px;
+    color: var(--green);
+    min-height: 18px;
+    line-height: 1.45;
+  }
+
+  .msg:empty {
+    display: none;
+  }
+
+  .msg.err {
+    color: var(--red);
+  }
+
+  .hint {
+    font-size: 12px;
+    color: var(--text-3);
+    margin-top: 12px;
+    line-height: 1.6;
+  }
+
+  .hint b {
+    color: var(--text-2);
+  }
+
+  .tip-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .tip-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text-2);
+    line-height: 1.5;
+  }
+
+  .tip-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  /* 列表项（歌单/音源） */
+  .item {
+    background: var(--field-bg);
+    border: 0.5px solid var(--sep);
+    border-radius: 15px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+
+  .item:last-child {
+    margin-bottom: 0;
+  }
+
+  .item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .item-name {
+    font-size: 15px;
+    font-weight: 600;
+    word-break: break-word;
+  }
+
+  .item-meta {
+    font-size: 12px;
+    color: var(--text-2);
+    margin-bottom: 8px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .badge.active {
+    background: var(--green-soft);
+    color: var(--green);
+  }
+
+  .badge.warn {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+
+  .badge.err {
+    background: var(--red-soft);
+    color: var(--red);
+  }
+
+  .item .ops {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .item .ops .btn {
+    flex: 1;
+    margin-top: 0;
+    padding: 9px 10px;
+    font-size: 13px;
+    border-radius: 10px;
+  }
+
+  .empty {
+    color: var(--text-3);
+    font-size: 13px;
+    text-align: center;
+    padding: 18px 8px;
+    line-height: 1.5;
+  }
+
+  /* 首次同步高亮框 */
+  .sync-mode-box {
+    display: none;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    border-radius: 15px;
+    padding: 14px;
+    margin: 12px 0;
+  }
+
+  .sync-mode-box b {
+    font-size: 14px;
+    display: block;
+  }
+
+  .sync-mode-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .sync-mode-actions .btn {
+    margin-top: 0;
+    padding: 10px 14px;
+    font-size: 14px;
+  }
+
+  /* 日志盒子 */
+  .log-box {
+    background: var(--log-bg);
+    border: 0.5px solid var(--card-border);
+    border-radius: 14px;
+    padding: 12px;
+    max-height: 280px;
+    overflow-y: auto;
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.75;
+    color: var(--log-text);
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin-top: 10px;
+  }
+
+  .log-meta {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+
+  /* 底部 iOS 磨砂 TabBar */
+  .tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    background: var(--tab-bg);
+    backdrop-filter: saturate(180%) blur(28px);
+    -webkit-backdrop-filter: saturate(180%) blur(28px);
+    border-top: 0.5px solid var(--sep);
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .tabbar-inner {
+    max-width: 600px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+
+  .tab-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    padding: 6px 4px;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: color 0.18s ease, transform 0.12s ease;
+  }
+
+  .tab-btn:active {
+    transform: scale(0.94);
+  }
+
+  .tab-btn.active {
+    color: var(--accent);
+  }
+
+  .tab-btn span {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  /* 顶部悬浮 Toast */
+  .toast {
+    position: fixed;
+    left: 50%;
+    top: calc(64px + env(safe-area-inset-top));
+    transform: translate(-50%, -14px);
+    z-index: 60;
+    max-width: calc(100vw - 32px);
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: var(--toast-bg);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border: 0.5px solid var(--toast-border);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 600;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.22s ease;
+    text-align: center;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  .toast.err {
+    background: rgba(215, 42, 34, 0.94);
+  }
 </style>
 </head>
 <body>
-<h1>ZL-Music 导入</h1>
-<p class="tip">请确保手机与电视/盒子处于同一局域网 · 提交后电视端立即生效</p>
 
-<section>
-  <h2>远程搜歌（手机输歌名推到电视）</h2>
-  <label>输入歌名、歌手或专辑，直接推送到电视搜索页</label>
-  <input id="remoteSearchKw" placeholder="例如：晴天 周杰伦" maxlength="60" enterkeyhint="search">
-  <button onclick="doRemoteSearch()">推到电视搜索</button>
-  <p id="searchMsg" class="msg"></p>
-</section>
-
-<section>
-  <h2>导入新音源</h2>
-  <label>方式一：音源脚本链接（以 .js 结尾的地址）</label>
-  <input id="srcUrl" placeholder="https://example.com/source.js" autocapitalize="off" autocorrect="off">
-  <label>方式二：直接粘贴音源脚本内容</label>
-  <textarea id="srcScript" placeholder="// 粘贴完整音源 JS 脚本"></textarea>
-  <button onclick="doImport()">导入到电视</button>
-  <p id="importMsg" class="msg"></p>
-</section>
-
-<section>
-  <h2>导入歌单</h2>
-  <label>方式一：粘贴歌单链接 / 歌单 ID / 歌曲清单（一行一个）</label>
-  <textarea id="slText" placeholder="https://music.163.com/playlist?id=123456&#10;或者：&#10;晴天 - 周杰伦&#10;稻香 - 周杰伦"></textarea>
-  <label>方式二：选择文件</label>
-  <input id="slFile" type="file">
-  <label>歌单名称（选填，不填自动命名）</label>
-  <input id="slName" placeholder="例如：车载歌单" autocapitalize="off" autocorrect="off" maxlength="40">
-  <button onclick="doImportSonglist()">导入歌单到电视</button>
-  <p id="songlistMsg" class="msg"></p>
-  <p class="hint">支持：各平台歌单链接（网易云 / QQ音乐 / 酷狗 / 酷我 / 咪咕）、洛雪导出的歌单文件（.json / .lxmc）、<b>洛雪整包歌单备份（lx_list.lxmc，会连同「试听列表 / 我的收藏」一起恢复）</b>、压缩包或 .crx 里的歌单文件，以及「歌名 - 歌手」纯文本清单。</p>
-</section>
-
-<section>
-  <h2>歌单管理（新建 / 改名 / 删除）</h2>
-  <label>新建歌单</label>
-  <div class="row" style="gap:8px;flex-wrap:wrap">
-    <input id="newListName" placeholder="新歌单名称" autocapitalize="off" autocorrect="off" maxlength="40" style="flex:1;min-width:140px">
-    <button onclick="createSonglist()">新建歌单</button>
-  </div>
-  <button class="ghost" onclick="loadSonglists()">读取电视上的歌单</button>
-  <div id="slList"><p class="empty">点上面的按钮读取</p></div>
-  <button onclick="saveSonglists()">保存改名</button>
-  <p id="renameMsg" class="msg"></p>
-  <p class="hint">歌单的新建 / 改名 / 删除都集中在这个页面（电视遥控器输入不了中文）。改完点「保存改名」，电视端「我的歌单」会立即更新；导入错了的歌单可以点「删除这个歌单」直接删掉（删了不可恢复）。</p>
-</section>
-
-<section>
-  <h2>数据同步（与洛雪电脑版/移动版互通歌单）</h2>
-  <p id="syncStatusLine" class="msg">读取状态中…</p>
-  <div id="syncModeBox" style="display:none;background:#13203a;border:1px solid #3a5a9a;border-radius:8px;padding:12px;margin:10px 0">
-    <b>首次同步：请选择歌单同步方式</b>
-    <p class="hint" style="margin:6px 0">合并 = 两边歌单都保留（区别只是排列顺序以谁为基础）；覆盖 = 被覆盖一方的歌单会被替换。60 秒未选择将自动取消连接。</p>
-    <div class="row" style="gap:8px;flex-wrap:wrap">
-      <button onclick="chooseSyncMode('merge_local_remote')">合并 · 顺序以电视为主</button>
-      <button onclick="chooseSyncMode('merge_remote_local')">合并 · 顺序以电脑为主</button>
-      <button class="danger" onclick="chooseSyncMode('overwrite_local_remote')">覆盖 · 电视 → 电脑</button>
-      <button class="danger" onclick="chooseSyncMode('overwrite_remote_local')">覆盖 · 电脑 → 电视</button>
-      <button class="ghost" onclick="chooseSyncMode('cancel')">取消连接</button>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 18V5l12-2v13"/>
+          <circle cx="6" cy="18" r="3"/>
+          <circle cx="18" cy="16" r="3"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-name">ZL-Music</span>
+        <span id="connPill" class="conn-pill"><span class="conn-dot"></span><span id="connText">已连接电视</span></span>
+      </div>
     </div>
+    <button id="themeToggleBtn" class="theme-btn" type="button" aria-label="切换亮色或暗色主题">
+      <span id="themeIcon" aria-hidden="true"></span>
+      <span id="themeLabel">浅色</span>
+    </button>
   </div>
-  <label>同步服务地址（电脑版洛雪：设置 → 数据同步 → 服务端模式启动后填它的地址）</label>
-  <input id="syncHost" placeholder="http://192.168.1.100:23332" autocapitalize="off" autocorrect="off">
-  <label>连接码（电脑端设置了才填，没设就留空）</label>
-  <input id="syncCode" placeholder="留空 = 无连接码" autocapitalize="off" autocorrect="off" maxlength="20">
-  <div class="row" style="gap:8px;flex-wrap:wrap">
-    <button onclick="submitSync()">保存并连接</button>
-    <button class="ghost" onclick="disconnectSync()">断开同步</button>
-  </div>
-  <p id="syncMsg" class="msg"></p>
-  <p class="hint">⚠ 同步开启后，<b>删除歌单/歌曲会同步到另一端</b>（包括断开期间的操作，重连时按上次快照合并）——在电视上删歌单前想清楚电脑端也会没。多端听歌保持一致就靠它，怕误删就先在电脑端备份歌单。</p>
-  <p class="hint">电视上收起二维码不会断开本页连接（互联会话独立运行）；要彻底断开请在电视设置页长按「手机互联」按钮。</p>
-</section>
+</header>
 
-<section>
-  <h2>运行日志（实时）</h2>
-  <div class="row" style="gap:8px;flex-wrap:wrap">
-    <button class="btn btn-s" id="logCopyBtn" type="button">一键复制日志</button>
-    <button class="btn btn-s" id="logPauseBtn" type="button">暂停刷新</button>
-    <span id="logState" style="color:#888;font-size:12px;align-self:center"></span>
-  </div>
-  <div id="logBox" class="logs" style="background:#080808;border-radius:8px;padding:10px;max-height:260px;overflow-y:auto;font-family:monospace;font-size:11px;line-height:1.8;color:#9ab"></div>
-</section>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<section>
-  <h2>已装音源</h2>
-  <div id="list"><p class="empty">加载中…</p></div>
-</section>
+<main class="container">
+
+  <!-- Tab 1: 搜歌 -->
+  <section id="pane-search" class="tab-pane">
+    <div class="page-head">
+      <h1 class="page-title">远程搜歌</h1>
+      <p class="page-sub">手机输入中文歌名或歌手，电视端自动跳转并搜索</p>
+    </div>
+
+    <div class="card search-card">
+      <form class="search-bar" action="#" onsubmit="event.preventDefault(); doRemoteSearch()">
+        <span class="search-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-3.5-3.5"/>
+          </svg>
+        </span>
+        <input id="remoteSearchKw" class="search-input" type="search" placeholder="搜索歌名、歌手或专辑" maxlength="60" enterkeyhint="search" autocomplete="off">
+        <button id="searchClearBtn" class="clear-x" type="button" aria-label="清空输入">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+        <button id="remoteSearchBtn" class="search-submit" type="submit">搜索</button>
+      </form>
+      <p id="searchMsg" class="msg"></p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title-wrap">
+          <h2 class="card-title">最近搜索</h2>
+          <span id="historyCount" class="count-pill" style="display:none">0</span>
+        </div>
+        <div class="head-ops">
+          <button class="text-btn soft" type="button" onclick="loadSearchHistory(true)">刷新</button>
+          <button id="clearHistoryBtn" class="text-btn danger" type="button" onclick="clearRemoteSearchHistory()" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>
+            </svg>
+            <span>清空历史</span>
+          </button>
+        </div>
+      </div>
+      <div id="searchHistoryList"><p class="empty">正在同步电视搜索历史…</p></div>
+    </div>
+
+    <div class="card">
+      <div class="tip-list">
+        <div class="tip-row">
+          <span class="tip-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/>
+            </svg>
+          </span>
+          <span>点上方最近搜索胶囊可一键重搜，或直接按手机键盘右下角「搜索」推送。</span>
+        </div>
+        <div class="tip-row">
+          <span class="tip-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/>
+            </svg>
+          </span>
+          <span>保持手机与电视处于同一 Wi-Fi；底部可随时切换管理歌单、音源与同步。</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 2: 歌单 -->
+  <section id="pane-songlists" class="tab-pane">
+    <div class="page-head">
+      <h1 class="page-title">歌单</h1>
+      <p class="page-sub">导入歌单、新建、改名、导出与删除，操作后电视端立即同步</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">导入歌单</h2>
+      </div>
+      <label class="field-label" for="slText">方式一：粘贴歌单链接 / ID / 歌曲清单（一行一首）</label>
+      <textarea id="slText" class="field" placeholder="https://music.163.com/playlist?id=123456&#10;或者：&#10;晴天 - 周杰伦&#10;稻香 - 周杰伦"></textarea>
+      <label class="field-label" for="slFile">方式二：选择本地歌单文件</label>
+      <label class="file-picker" for="slFile">
+        <input id="slFile" type="file">
+        <div class="file-picker-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+          </svg>
+        </div>
+        <div class="file-picker-meta">
+          <div id="slFileTitle" class="file-picker-title">点此选择文件（.json / .lxmc / .txt / .zip）</div>
+          <div id="slFileSub" class="file-picker-sub">最大 20MB，支持洛雪整包备份 lx_list.lxmc</div>
+        </div>
+      </label>
+      <label class="field-label" for="slName">歌单名称（选填，留空自动命名）</label>
+      <input id="slName" class="field" placeholder="例如：车载歌单" autocapitalize="off" autocorrect="off" maxlength="40">
+      <button class="btn" type="button" onclick="doImportSonglist()">导入歌单到电视</button>
+      <p id="songlistMsg" class="msg"></p>
+      <p class="hint">支持主流平台歌单链接、洛雪导出的 <b>.json / .lxmc</b>、整包备份 <b>lx_list.lxmc</b>（连同试听/收藏一并恢复）、压缩包内歌单以及「歌名 - 歌手」纯文本。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">歌单管理</h2>
+        <button class="text-btn soft" type="button" onclick="loadSonglists()">刷新歌单</button>
+      </div>
+      <label class="field-label" for="newListName">新建空歌单</label>
+      <div class="row" style="margin-bottom:14px">
+        <input id="newListName" class="field" placeholder="输入新歌单名称" autocapitalize="off" autocorrect="off" maxlength="40">
+        <button class="btn soft-accent" type="button" onclick="createSonglist()">新建</button>
+      </div>
+      <div id="slList"><p class="empty">加载中…</p></div>
+      <button class="btn" type="button" onclick="saveSonglists()">保存改名</button>
+      <p id="renameMsg" class="msg"></p>
+      <p class="hint">改完名称后点「保存改名」，电视端「歌单」页立即可见；删除歌单会立即生效且不可恢复。</p>
+    </div>
+  </section>
+
+  <!-- Tab 3: 音源 -->
+  <section id="pane-sources" class="tab-pane">
+    <div class="page-head">
+      <h1 class="page-title">音源</h1>
+      <p class="page-sub">管理电视已装音源，或通过链接与脚本导入新音源</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">已装音源</h2>
+        <button class="text-btn soft" type="button" onclick="refresh()">刷新</button>
+      </div>
+      <div id="list"><p class="empty">加载中…</p></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">导入新音源</h2>
+      </div>
+      <label class="field-label" for="srcUrl">方式一：音源脚本链接（.js 地址）</label>
+      <input id="srcUrl" class="field" placeholder="https://example.com/source.js" autocapitalize="off" autocorrect="off">
+      <label class="field-label" for="srcScript">方式二：直接粘贴音源 JS 脚本内容</label>
+      <textarea id="srcScript" class="field code" placeholder="// 粘贴完整音源 JS 脚本"></textarea>
+      <button class="btn" type="button" onclick="doImport()">导入到电视</button>
+      <p id="importMsg" class="msg"></p>
+    </div>
+  </section>
+
+  <!-- Tab 4: 更多 -->
+  <section id="pane-more" class="tab-pane">
+    <div class="page-head">
+      <h1 class="page-title">更多</h1>
+      <p class="page-sub">多端歌单数据同步与实时运行诊断日志</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">数据同步</h2>
+        <span id="syncBadge" class="badge">读取中</span>
+      </div>
+      <p id="syncStatusLine" class="msg">读取状态中…</p>
+
+      <div id="syncModeBox" class="sync-mode-box">
+        <b>首次同步：请选择歌单同步方式</b>
+        <p class="hint" style="margin:6px 0 0">合并 = 两边歌单都保留（区别仅在排列顺序）；覆盖 = 被覆盖方歌单将被替换。60 秒未选自动取消。</p>
+        <div class="sync-mode-actions">
+          <button class="btn" type="button" onclick="chooseSyncMode('merge_local_remote')">合并 · 顺序以电视为主</button>
+          <button class="btn soft-accent" type="button" onclick="chooseSyncMode('merge_remote_local')">合并 · 顺序以电脑为主</button>
+          <button class="btn danger" type="button" onclick="chooseSyncMode('overwrite_local_remote')">覆盖 · 电视 → 电脑</button>
+          <button class="btn danger" type="button" onclick="chooseSyncMode('overwrite_remote_local')">覆盖 · 电脑 → 电视</button>
+          <button class="btn ghost" type="button" onclick="chooseSyncMode('cancel')">取消连接</button>
+        </div>
+      </div>
+
+      <label class="field-label" for="syncHost">同步服务地址（电脑版洛雪 → 设置 → 数据同步）</label>
+      <input id="syncHost" class="field" placeholder="http://192.168.1.100:23332" autocapitalize="off" autocorrect="off">
+      <label class="field-label" for="syncCode">连接码（电脑端未设置可留空）</label>
+      <input id="syncCode" class="field" placeholder="留空 = 无连接码" autocapitalize="off" autocorrect="off" maxlength="20">
+      <div class="btn-grid">
+        <button class="btn" type="button" onclick="submitSync()">保存并连接</button>
+        <button class="btn ghost" type="button" onclick="disconnectSync()">断开同步</button>
+      </div>
+      <p id="syncMsg" class="msg"></p>
+      <p class="hint">⚠ 同步开启后，<b>删除歌单/歌曲会同步到另一端</b>，操作前建议先备份。收起电视二维码不会断开本页连接；彻底关闭请在电视设置页长按「手机互联」按钮。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title-wrap">
+          <h2 class="card-title">运行日志</h2>
+          <span id="logState" class="log-meta"></span>
+        </div>
+        <div class="head-ops">
+          <button class="text-btn soft" id="logCopyBtn" type="button">复制</button>
+          <button class="text-btn soft" id="logPauseBtn" type="button">暂停</button>
+        </div>
+      </div>
+      <div id="logBox" class="log-box">正在连接日志流…</div>
+    </div>
+  </section>
+
+</main>
+
+<nav class="tabbar" aria-label="功能切换">
+  <div class="tabbar-inner">
+    <button class="tab-btn" data-tab="search" type="button" onclick="switchTab('search')">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+      </svg>
+      <span>搜歌</span>
+    </button>
+    <button class="tab-btn" data-tab="songlists" type="button" onclick="switchTab('songlists')">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+      </svg>
+      <span>歌单</span>
+    </button>
+    <button class="tab-btn" data-tab="sources" type="button" onclick="switchTab('sources')">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2v4"/><path d="M12 18v4"/><path d="M4.93 4.93l2.83 2.83"/><path d="M16.24 16.24l2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><circle cx="12" cy="12" r="4"/>
+      </svg>
+      <span>音源</span>
+    </button>
+    <button class="tab-btn" data-tab="more" type="button" onclick="switchTab('more')">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+      <span>更多</span>
+    </button>
+  </div>
+</nav>
 
 <script>
 // 鉴权 token：电视端二维码 URL 里带 ?t=xxx，所有 /api/ 请求原样带上（服务端校验，防同网其他设备直连操作）
 const TOKEN = new URLSearchParams(location.search).get('t') || ''
 function apiUrl(path) { return TOKEN ? path + '?t=' + encodeURIComponent(TOKEN) : path }
 
-// 运行日志控制台：3s 轮询，可暂停；一键复制（报 bug 时直接粘贴给开发者）
-let logPaused = false
-let logLines = []
-async function pollLogs() {
-  if (logPaused) return
-  try {
-    const r = await fetch(apiUrl('/api/logs'))
-    const d = await r.json()
-    if (Array.isArray(d)) {
-      logLines = d
-      const box = document.getElementById('logBox')
-      box.textContent = d.length ? d.slice(-60).join('\n') : '暂无日志——操作一下电视端或导入功能后回来看'
-      box.scrollTop = box.scrollHeight
-      document.getElementById('logState').textContent = d.length + ' 条 · ' + new Date().toLocaleTimeString()
-    }
-  } catch (e) { document.getElementById('logState').textContent = '刷新失败：' + e.message }
-}
-setInterval(pollLogs, 3000)
-pollLogs()
-document.getElementById('logPauseBtn').addEventListener('click', function () {
-  logPaused = !logPaused
-  this.textContent = logPaused ? '恢复刷新' : '暂停刷新'
-  if (!logPaused) pollLogs()
-})
-document.getElementById('logCopyBtn').addEventListener('click', function () {
-  const text = logLines.join('\n') || '（空）'
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(() => { this.textContent = '已复制！'; setTimeout(() => { this.textContent = '一键复制日志' }, 1500) })
-  } else {
-    const ta = document.createElement('textarea')
-    ta.value = text; document.body.appendChild(ta); ta.select()
-    document.execCommand('copy'); document.body.removeChild(ta)
-    this.textContent = '已复制！'; setTimeout(() => { this.textContent = '一键复制日志' }, 1500)
-  }
-})
-function showMsg(text, isErr) {
-  const el = document.getElementById('importMsg')
-  el.textContent = text
-  el.className = isErr ? 'msg err' : 'msg'
+// ===== 主题切换（默认 iOS 暗夜毛玻璃，支持一键切换亮/暗色并本地记住） =====
+const THEME_KEY = 'zl_lan_theme'
+const SUN_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>'
+const MOON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+
+function applyTheme(theme) {
+  const resolved = theme === 'light' ? 'light' : 'dark'
+  document.documentElement.setAttribute('data-theme', resolved)
+  document.getElementById('themeIcon').innerHTML = resolved === 'dark' ? SUN_SVG : MOON_SVG
+  document.getElementById('themeLabel').textContent = resolved === 'dark' ? '浅色' : '暗色'
+  try { localStorage.setItem(THEME_KEY, resolved) } catch (e) { /* 隐私模式忽略 */ }
 }
 
-async function doRemoteSearch() {
-  const input = document.getElementById('remoteSearchKw')
+;(function initTheme() {
+  let saved = 'dark'
+  try { saved = localStorage.getItem(THEME_KEY) || 'dark' } catch (e) { saved = 'dark' }
+  applyTheme(saved)
+})()
+
+document.getElementById('themeToggleBtn').addEventListener('click', function () {
+  const current = document.documentElement.getAttribute('data-theme') || 'dark'
+  applyTheme(current === 'dark' ? 'light' : 'dark')
+})
+
+// ===== 顶部悬浮 Toast 与连接状态 =====
+let toastTimer = null
+function showToast(text, isErr) {
+  const el = document.getElementById('toast')
+  el.textContent = text
+  el.className = 'toast show' + (isErr ? ' err' : '')
+  if (toastTimer) clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { el.className = 'toast' }, 2400)
+}
+
+function setConnState(ok, text) {
+  const pill = document.getElementById('connPill')
+  const label = document.getElementById('connText')
+  pill.className = ok ? 'conn-pill' : 'conn-pill err'
+  label.textContent = text || (ok ? '已连接电视' : '连接中断')
+}
+
+function checkRespAuth(r) {
+  if (r.status === 403) {
+    setConnState(false, '二维码已过期，请重扫')
+  } else if (r.ok) {
+    setConnState(true, '已连接电视')
+  }
+}
+
+// ===== 4 Tab 导航（支持 URL #search / #songlists / #sources / #more 直达） =====
+const VALID_TABS = ['search', 'songlists', 'sources', 'more']
+let activeTab = 'sources'
+let songlistsLoaded = false
+
+function switchTab(tab, opts) {
+  if (!VALID_TABS.includes(tab)) tab = 'search'
+  activeTab = tab
+  document.querySelectorAll('.tab-pane').forEach(el => {
+    el.classList.toggle('active', el.id === 'pane-' + tab)
+  })
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tab)
+  })
+  if (!opts || !opts.keepScroll) window.scrollTo(0, 0)
+  if (tab === 'search') {
+    loadSearchHistory(false)
+    if (opts && opts.focusInput) {
+      setTimeout(() => {
+        const input = document.getElementById('remoteSearchKw')
+        if (input) input.focus()
+      }, 120)
+    }
+  } else if (tab === 'songlists') {
+    if (!songlistsLoaded) loadSonglists(true)
+  } else if (tab === 'sources') {
+    refresh()
+  } else if (tab === 'more') {
+    pollSyncStatus()
+    pollLogs()
+  }
+}
+
+function resolveInitialTab() {
+  const hash = (location.hash || '').replace(/^#/, '').toLowerCase()
+  if (VALID_TABS.includes(hash)) return hash
+  return 'sources'
+}
+
+// ===== Tab 1：远程搜歌 + 电视搜索历史双向同步 =====
+const searchInputEl = document.getElementById('remoteSearchKw')
+const searchClearBtn = document.getElementById('searchClearBtn')
+
+function syncSearchClearBtn() {
+  searchClearBtn.classList.toggle('show', !!searchInputEl.value)
+}
+
+searchInputEl.addEventListener('input', syncSearchClearBtn)
+searchClearBtn.addEventListener('click', function () {
+  searchInputEl.value = ''
+  syncSearchClearBtn()
+  searchInputEl.focus()
+})
+
+let currentSearchHistory = []
+let historyReqSeq = 0
+
+function renderSearchHistory(history) {
+  currentSearchHistory = Array.isArray(history) ? history.filter(x => typeof x === 'string' && x.trim()) : []
+  const box = document.getElementById('searchHistoryList')
+  const countEl = document.getElementById('historyCount')
+  const clearBtn = document.getElementById('clearHistoryBtn')
+  clearBtn.disabled = currentSearchHistory.length === 0
+  if (currentSearchHistory.length > 0) {
+    countEl.textContent = String(currentSearchHistory.length)
+    countEl.style.display = 'inline-flex'
+  } else {
+    countEl.style.display = 'none'
+  }
+  if (!currentSearchHistory.length) {
+    box.innerHTML = '<p class="empty">暂无搜索历史，搜一首歌试试吧</p>'
+    return
+  }
+  const wrap = document.createElement('div')
+  wrap.className = 'chip-wrap'
+  currentSearchHistory.forEach(kw => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'chip'
+    btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>' + escapeHtml(kw) + '</span>'
+    btn.onclick = () => {
+      searchInputEl.value = kw
+      syncSearchClearBtn()
+      doRemoteSearch(kw)
+    }
+    wrap.appendChild(btn)
+  })
+  box.innerHTML = ''
+  box.appendChild(wrap)
+}
+
+async function loadSearchHistory(showFeedback) {
+  const seq = ++historyReqSeq
+  try {
+    const r = await fetch(apiUrl('/api/search-history'))
+    checkRespAuth(r)
+    if (seq !== historyReqSeq) return
+    if (!r.ok) {
+      const d = await r.json().catch(() => null)
+      if (showFeedback) showToast((d && d.message) || '刷新搜索历史失败', true)
+      return
+    }
+    const d = await r.json()
+    if (seq !== historyReqSeq) return
+    renderSearchHistory((d && d.history) || [])
+    if (showFeedback) showToast('已同步电视搜索历史')
+  } catch (e) {
+    if (seq !== historyReqSeq) return
+    setConnState(false, '未连接到电视')
+    if (showFeedback) showToast('网络错误，请确认在同一局域网', true)
+  }
+}
+
+async function clearRemoteSearchHistory() {
+  if (!currentSearchHistory.length) return
+  if (!confirm('确定清空电视端的全部搜索历史吗？')) return
   const msgEl = document.getElementById('searchMsg')
-  const keyword = (input.value || '').trim()
+  historyReqSeq += 1
+  try {
+    const r = await fetch(apiUrl('/api/search-history-clear'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: '{}'
+    })
+    checkRespAuth(r)
+    const d = await r.json().catch(() => null)
+    if (!r.ok || !d || !d.ok) {
+      const errText = (d && d.message) || '清空失败，请重试'
+      msgEl.textContent = errText
+      msgEl.className = 'msg err'
+      showToast(errText, true)
+      return
+    }
+    historyReqSeq += 1
+    renderSearchHistory([])
+    msgEl.textContent = '已清空电视端搜索历史'
+    msgEl.className = 'msg'
+    showToast('已清空电视端搜索历史')
+  } catch (e) {
+    setConnState(false, '未连接到电视')
+    msgEl.textContent = '网络错误，请确认与电视在同一局域网'
+    msgEl.className = 'msg err'
+    showToast('清空失败：网络错误', true)
+  }
+}
+
+async function doRemoteSearch(overrideKw) {
+  const msgEl = document.getElementById('searchMsg')
+  const keyword = (typeof overrideKw === 'string' ? overrideKw : (searchInputEl.value || '')).trim()
   if (!keyword) {
     msgEl.textContent = '请先输入想搜的歌名或歌手'
     msgEl.className = 'msg err'
+    searchInputEl.focus()
     return
   }
   msgEl.textContent = '正在推送到电视…'
@@ -186,20 +1396,30 @@ async function doRemoteSearch() {
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
       body: JSON.stringify({ keyword })
     })
+    checkRespAuth(r)
     const d = await r.json().catch(() => null)
-    if (!d || !d.ok) {
-      msgEl.textContent = (d && d.message) || '发送失败，请重试'
+    if (!r.ok || !d || !d.ok) {
+      const errText = (d && d.message) || '发送失败，请重试'
+      msgEl.textContent = errText
       msgEl.className = 'msg err'
+      showToast(errText, true)
       return
     }
     msgEl.textContent = '已推送「' + keyword + '」到电视搜索'
     msgEl.className = 'msg'
+    showToast('已推送「' + keyword + '」到电视')
+    // 电视端记录搜索历史后回拉一次快照，让手机端「最近搜索」实时跟上
+    setTimeout(() => loadSearchHistory(false), 500)
+    setTimeout(() => loadSearchHistory(false), 1300)
   } catch (e) {
+    setConnState(false, '未连接到电视')
     msgEl.textContent = '网络错误，请确认与电视在同一局域网'
     msgEl.className = 'msg err'
+    showToast('网络错误，请检查局域网', true)
   }
 }
-document.getElementById('remoteSearchKw').addEventListener('keydown', function (e) {
+
+searchInputEl.addEventListener('keydown', function (e) {
   if (e.isComposing || e.keyCode === 229) return
   if (e.key === 'Enter') {
     e.preventDefault()
@@ -207,25 +1427,111 @@ document.getElementById('remoteSearchKw').addEventListener('keydown', function (
   }
 })
 
+// ===== 运行日志控制台（仅在「更多」Tab 激活时轮询，节省电视盒资源） =====
+let logPaused = false
+let logLines = []
+async function pollLogs() {
+  if (logPaused) return
+  try {
+    const r = await fetch(apiUrl('/api/logs'))
+    checkRespAuth(r)
+    const d = await r.json()
+    if (Array.isArray(d)) {
+      logLines = d
+      const box = document.getElementById('logBox')
+      box.textContent = d.length ? d.slice(-60).join('\n') : '暂无日志——操作一下电视端或导入功能后回来看'
+      box.scrollTop = box.scrollHeight
+      document.getElementById('logState').textContent = d.length + ' 条 · ' + new Date().toLocaleTimeString()
+    }
+  } catch (e) {
+    document.getElementById('logState').textContent = '刷新失败：' + e.message
+  }
+}
+
+document.getElementById('logPauseBtn').addEventListener('click', function () {
+  logPaused = !logPaused
+  this.textContent = logPaused ? '恢复' : '暂停'
+  if (!logPaused) pollLogs()
+})
+
+document.getElementById('logCopyBtn').addEventListener('click', function () {
+  const btn = this
+  const text = logLines.join('\n') || '（空）'
+  const fallbackCopy = () => {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    try { ta.setSelectionRange(0, text.length) } catch (e) { /* 忽略 */ }
+    document.execCommand('copy')
+    document.body.removeChild(ta)
+    showToast('已复制全部日志')
+    btn.textContent = '已复制'
+    setTimeout(() => { btn.textContent = '复制' }, 1500)
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => {
+      showToast('已复制全部日志')
+      btn.textContent = '已复制'
+      setTimeout(() => { btn.textContent = '复制' }, 1500)
+    }).catch(fallbackCopy)
+  } else {
+    fallbackCopy()
+  }
+})
+
+// ===== 音源导入与管理 =====
+function showMsg(text, isErr) {
+  const el = document.getElementById('importMsg')
+  el.textContent = text
+  el.className = isErr ? 'msg err' : 'msg'
+}
+
 async function doImport() {
   const url = document.getElementById('srcUrl').value.trim()
   const script = document.getElementById('srcScript').value
   if (!url && !script.trim()) return showMsg('请填写链接或粘贴脚本', true)
   try {
-    const r = await fetch(apiUrl('/api/import'), { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(url ? { url } : { script }) })
+    const r = await fetch(apiUrl('/api/import'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(url ? { url } : { script })
+    })
+    checkRespAuth(r)
     const d = await r.json()
     if (d.ok) {
       document.getElementById('srcUrl').value = ''
       document.getElementById('srcScript').value = ''
       showMsg(d.message || '已提交')
+      showToast('已提交音源导入')
       refresh()
     } else {
       showMsg(d.message || '提交失败', true)
+      showToast(d.message || '提交失败', true)
     }
   } catch (e) {
+    setConnState(false, '未连接到电视')
     showMsg('网络错误，请重试', true)
   }
 }
+
+// ===== 歌单导入 =====
+const slFileInput = document.getElementById('slFile')
+slFileInput.addEventListener('change', function () {
+  const f = this.files && this.files[0]
+  const titleEl = document.getElementById('slFileTitle')
+  const subEl = document.getElementById('slFileSub')
+  if (f) {
+    titleEl.textContent = f.name
+    subEl.textContent = (f.size / 1024).toFixed(1) + ' KB · 已选择，点下方按钮导入'
+  } else {
+    titleEl.textContent = '点此选择文件（.json / .lxmc / .txt / .zip）'
+    subEl.textContent = '最大 20MB，支持洛雪整包备份 lx_list.lxmc'
+  }
+})
 
 function showSonglistMsg(text, isErr) {
   const el = document.getElementById('songlistMsg')
@@ -274,8 +1580,7 @@ function decodeTextSmart(buffer) {
 async function doImportSonglist() {
   const text = document.getElementById('slText').value
   const listName = document.getElementById('slName').value.trim()
-  const input = document.getElementById('slFile')
-  const file = input.files && input.files[0]
+  const file = slFileInput.files && slFileInput.files[0]
   const MAX_BYTES = 20 * 1024 * 1024
   const payload = { text: text, listName: listName, fileName: '', fileText: '', fileBase64: '' }
   if (file) {
@@ -300,21 +1605,27 @@ async function doImportSonglist() {
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
       body: JSON.stringify(payload)
     })
+    checkRespAuth(r)
     const d = await r.json()
     if (d && d.ok) {
       document.getElementById('slText').value = ''
-      document.getElementById('slFile').value = ''
+      slFileInput.value = ''
+      document.getElementById('slFileTitle').textContent = '点此选择文件（.json / .lxmc / .txt / .zip）'
+      document.getElementById('slFileSub').textContent = '最大 20MB，支持洛雪整包备份 lx_list.lxmc'
       document.getElementById('slName').value = ''
       showSonglistMsg('已提交，请查看电视上的导入结果')
+      showToast('歌单已提交到电视')
+      setTimeout(() => loadSonglists(true), 1200)
     } else {
       showSonglistMsg((d && d.message) || '提交失败', true)
     }
   } catch (e) {
+    setConnState(false, '未连接到电视')
     showSonglistMsg('网络错误，请重试', true)
   }
 }
 
-// 歌单改名：原始名称快照，用来判断哪些被改动过
+// ===== 歌单管理（新建 / 改名 / 导出 / 删除） =====
 let slOriginal = {}
 
 function showRenameMsg(text, isErr) {
@@ -323,11 +1634,10 @@ function showRenameMsg(text, isErr) {
   el.className = isErr ? 'msg err' : 'msg'
 }
 
-// 读取电视端推送过来的「我的歌单」快照（原生层缓存，电视端歌单有变化时会重新推送）
 async function fetchSonglists() {
   const r = await fetch(apiUrl('/api/songlists'))
+  checkRespAuth(r)
   if (!r.ok) {
-    // 403 = token 已过期（电视端重新开过二维码）；如实抛错，别把失败伪装成「空列表」
     const d = await r.json().catch(() => null)
     throw new Error((d && d.message) ? d.message : ('HTTP ' + r.status))
   }
@@ -335,12 +1645,11 @@ async function fetchSonglists() {
   return (d && d.lists) || []
 }
 
-// 渲染歌单列表：一个名称输入框 + 一个删除按钮
 function renderSonglists(lists) {
   const box = document.getElementById('slList')
   slOriginal = {}
   if (!lists.length) {
-    box.innerHTML = '<p class="empty">电视上还没有自建歌单，先在「导入歌单」里导一个</p>'
+    box.innerHTML = '<p class="empty">电视上还没有自建歌单，先新建或导入一个吧</p>'
     return
   }
   box.innerHTML = ''
@@ -348,27 +1657,30 @@ function renderSonglists(lists) {
     slOriginal[item.id] = item.name
     const wrap = document.createElement('div')
     wrap.className = 'item'
-    const label = document.createElement('label')
-    label.textContent = '歌单名称' + (item.count != null ? '（' + item.count + ' 首）' : '')
+    const meta = document.createElement('div')
+    meta.className = 'item-meta'
+    meta.textContent = '歌单名称' + (item.count != null ? ' · ' + item.count + ' 首' : '')
     const input = document.createElement('input')
-    input.className = 'slNameInput'
+    input.className = 'field slNameInput'
     input.dataset.id = item.id
     input.value = item.name
     input.setAttribute('autocapitalize', 'off')
     input.setAttribute('autocorrect', 'off')
     input.maxLength = 40
-    wrap.appendChild(label)
+    wrap.appendChild(meta)
     wrap.appendChild(input)
     const ops = document.createElement('div')
     ops.className = 'ops'
     const expBtn = document.createElement('button')
-    expBtn.className = 'ghost'
+    expBtn.type = 'button'
+    expBtn.className = 'btn ghost'
     expBtn.textContent = '导出'
     expBtn.onclick = () => { void exportSonglist(item.id) }
     ops.appendChild(expBtn)
     const delBtn = document.createElement('button')
-    delBtn.className = 'danger'
-    delBtn.textContent = '删除这个歌单'
+    delBtn.type = 'button'
+    delBtn.className = 'btn danger'
+    delBtn.textContent = '删除歌单'
     delBtn.onclick = () => removeSonglist(item.id, item.name)
     ops.appendChild(delBtn)
     wrap.appendChild(ops)
@@ -376,24 +1688,23 @@ function renderSonglists(lists) {
   })
 }
 
-async function loadSonglists() {
-  showRenameMsg('正在读取…')
+async function loadSonglists(silent) {
+  if (!silent) showRenameMsg('正在读取…')
   try {
     let lists = await fetchSonglists()
-    // 电视端快照推送可能在途（扫码瞬间即读取会赶上推送未完成），空结果等 800ms 重试一次
     if (!lists.length) {
       await new Promise(resolve => setTimeout(resolve, 800))
       lists = await fetchSonglists()
     }
+    songlistsLoaded = true
     renderSonglists(lists)
-    showRenameMsg(lists.length ? '已读取 ' + lists.length + ' 个歌单，改完点下方的「保存改名」' : '')
+    if (!silent) showRenameMsg(lists.length ? '已读取 ' + lists.length + ' 个歌单' : '')
   } catch (e) {
-    const detail = (e && e.message) ? e.message : '请确认电视端仍停在扫码导入页'
+    const detail = (e && e.message) ? e.message : '请确认电视端与手机在同一局域网'
     showRenameMsg('读取失败：' + detail, true)
   }
 }
 
-// 新建空歌单：歌单的新建/改名/删除全部集中在手机页（v1.9.25 老板拍板）
 async function createSonglist() {
   const input = document.getElementById('newListName')
   const name = input.value.trim()
@@ -408,33 +1719,162 @@ async function createSonglist() {
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
       body: JSON.stringify({ name: name })
     })
+    checkRespAuth(r)
     if (!r.ok) {
       const d = await r.json().catch(() => null)
       throw new Error((d && d.message) ? d.message : ('HTTP ' + r.status))
     }
     input.value = ''
-    showRenameMsg('已新建歌单「' + name + '」，电视端「我的歌单」立即可见')
-    await loadSonglists()
+    showRenameMsg('已新建歌单「' + name + '」，电视端「歌单」立即可见')
+    showToast('已新建歌单「' + name + '」')
+    await new Promise(resolve => setTimeout(resolve, 700))
+    await loadSonglists(true)
   } catch (e) {
     showRenameMsg('创建失败：' + ((e && e.message) ? e.message : '请重试'), true)
   }
 }
 
-// ===== 数据同步（v1.9.25：全部操作集中在本页）=====
+async function confirmApplied(check, okText) {
+  await new Promise(resolve => setTimeout(resolve, 900))
+  let lists
+  try {
+    lists = await fetchSonglists()
+  } catch (e) {
+    showRenameMsg('已提交，但读不到电视端结果，请查看电视屏幕提示', true)
+    return
+  }
+  if (check(lists)) {
+    renderSonglists(lists)
+    showRenameMsg(okText)
+    showToast(okText)
+  } else {
+    showRenameMsg('电视端暂未回写，请确认手机互联保持开启后重试', true)
+  }
+}
+
+async function removeSonglist(id, name) {
+  if (!confirm('确定删除歌单「' + name + '」吗？歌单和它里面的歌曲都会从电视上移除，无法恢复。')) return
+  showRenameMsg('正在删除…')
+  try {
+    const r = await fetch(apiUrl('/api/songlist-remove'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ ids: [id] })
+    })
+    checkRespAuth(r)
+    const d = await r.json()
+    if (!d || !d.ok) {
+      showRenameMsg((d && d.message) || '删除失败', true)
+      return
+    }
+    await confirmApplied(lists => !lists.some(item => item.id === id), '已删除，电视端「歌单」已更新')
+  } catch (e) {
+    showRenameMsg('网络错误，请重试', true)
+  }
+}
+
+async function exportSonglist(id) {
+  showRenameMsg('正在导出…')
+  try {
+    const r = await fetch(apiUrl('/api/songlist-export'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ id: id })
+    })
+    checkRespAuth(r)
+    const d = await r.json()
+    if (!d || !d.ok) {
+      showRenameMsg((d && d.message) || '导出请求失败', true)
+      return
+    }
+    for (let i = 0; i < 16; i++) {
+      await new Promise(resolve => setTimeout(resolve, 500))
+      const rr = await fetch(apiUrl('/api/songlist-export-result'))
+      checkRespAuth(rr)
+      if (!rr.ok) {
+        showRenameMsg('导出失败（HTTP ' + rr.status + '）', true)
+        return
+      }
+      const result = await rr.json()
+      if (result && result.ok && result.id === id) {
+        const blob = new Blob([result.payload], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = (result.name || '歌单').replace(/[\\/:*?"<>|]/g, '_') + '.json'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+        showRenameMsg('已导出「' + result.name + '」，请在手机下载目录查收')
+        showToast('已导出「' + result.name + '」')
+        return
+      }
+      if (result && result.ok === false && result.message && result.message !== 'pending' && result.message !== 'empty') {
+        showRenameMsg('导出失败：' + result.message, true)
+        return
+      }
+    }
+    showRenameMsg('电视端没有响应，请确认手机互联正常后重试', true)
+  } catch (e) {
+    showRenameMsg('网络错误，请重试', true)
+  }
+}
+
+async function saveSonglists() {
+  const inputs = document.querySelectorAll('.slNameInput')
+  const renames = []
+  inputs.forEach(input => {
+    const id = input.dataset.id
+    const name = input.value.trim()
+    if (!id || !name || slOriginal[id] === name) return
+    renames.push({ id: id, name: name })
+  })
+  if (!renames.length) {
+    showRenameMsg('没有修改任何名称', true)
+    return
+  }
+  showRenameMsg('正在保存…')
+  try {
+    const r = await fetch(apiUrl('/api/songlist-rename'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ renames: renames })
+    })
+    checkRespAuth(r)
+    const d = await r.json()
+    if (!d || !d.ok) {
+      showRenameMsg((d && d.message) || '提交失败', true)
+      return
+    }
+    await confirmApplied(
+      lists => renames.every(item => lists.some(list => list.id === item.id && list.name === item.name)),
+      '已生效，电视端「歌单」已更新'
+    )
+  } catch (e) {
+    showRenameMsg('网络错误，请重试', true)
+  }
+}
+
+// ===== 数据同步 =====
 async function fetchSyncStatus() {
   const r = await fetch(apiUrl('/api/sync-status'))
+  checkRespAuth(r)
   if (!r.ok) throw new Error('HTTP ' + r.status)
   return r.json()
 }
 
 function renderSyncStatus(d) {
   const line = document.getElementById('syncStatusLine')
+  const badge = document.getElementById('syncBadge')
   const box = document.getElementById('syncModeBox')
   const hostInput = document.getElementById('syncHost')
   if (!d) return
   const hostText = d.host ? (' · ' + d.host) : ''
   line.textContent = '状态：' + (d.label || '未知') + hostText
   line.className = 'msg' + (d.connected ? '' : (d.enabled ? ' err' : ''))
+  badge.textContent = d.label || '未知'
+  badge.className = 'badge' + (d.connected ? ' active' : (d.enabled ? ' warn' : ''))
   if (d.host && !hostInput.value) hostInput.value = d.host
   if (d.pendingMode) {
     box.style.display = 'block'
@@ -447,10 +1887,7 @@ function renderSyncStatus(d) {
 async function pollSyncStatus() {
   try { renderSyncStatus(await fetchSyncStatus()) } catch (e) { /* 静默，下轮再试 */ }
 }
-setInterval(pollSyncStatus, 2000)
-pollSyncStatus()
 
-// 提交/选择后快速连拉几轮，让状态立刻可见（正常轮询 2s 一拍）
 async function burstSyncStatus(rounds) {
   for (let i = 0; i < (rounds || 15); i++) {
     await new Promise(resolve => setTimeout(resolve, 1000))
@@ -478,8 +1915,10 @@ async function submitSync() {
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
       body: JSON.stringify({ host: host, code: code })
     })
+    checkRespAuth(r)
     if (!r.ok) throw new Error('HTTP ' + r.status)
-    showSyncMsg('已提交，状态见上方刷新（首次同步可能需要在上面选择同步方式）')
+    showSyncMsg('已提交，状态见上方刷新（首次同步请在上方选择方式）')
+    showToast('正在连接同步服务')
     burstSyncStatus(20)
   } catch (e) {
     showSyncMsg('提交失败：' + ((e && e.message) ? e.message : '请重试'), true)
@@ -494,8 +1933,10 @@ async function disconnectSync() {
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
       body: JSON.stringify({ disconnect: true })
     })
+    checkRespAuth(r)
     if (!r.ok) throw new Error('HTTP ' + r.status)
     showSyncMsg('已断开数据同步')
+    showToast('已断开数据同步')
     burstSyncStatus(6)
   } catch (e) {
     showSyncMsg('断开失败：' + ((e && e.message) ? e.message : '请重试'), true)
@@ -503,8 +1944,6 @@ async function disconnectSync() {
 }
 
 async function chooseSyncMode(mode) {
-  // 覆盖类操作先确认（v1.9.25 实测反馈：误选「覆盖·电视→电脑」后以为单向同步坏了——
-  // 覆盖语义就是被覆盖方不进新数据，选前必须让用户二次确认后果）
   if (mode === 'overwrite_local_remote' && !confirm('确认用【电视】的歌单覆盖【电脑】？\n电脑端的歌单会被替换成电视上的内容（建议先在电脑端备份）。')) return
   if (mode === 'overwrite_remote_local' && !confirm('确认用【电脑】的歌单覆盖【电视】？\n电视端的歌单会被替换成电脑上的内容。')) return
   try {
@@ -513,134 +1952,22 @@ async function chooseSyncMode(mode) {
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
       body: JSON.stringify({ mode: mode })
     })
+    checkRespAuth(r)
     if (!r.ok) throw new Error('HTTP ' + r.status)
     showSyncMsg(mode === 'cancel' ? '已取消本次连接' : '已选择同步方式，正在同步…')
+    showToast(mode === 'cancel' ? '已取消同步' : '已选择同步方式')
   } catch (e) {
     showSyncMsg('提交失败：' + ((e && e.message) ? e.message : '请重试'), true)
   }
   burstSyncStatus(20)
 }
 
-// 提交之后回读快照确认是否真的生效。
-// 电视端如果已经切到别的页面，「手机扫码导入」的监听就不在了，提交会成功但不会有任何变化，
-// 所以必须回读核对，否则用户会以为改好了。
-async function confirmApplied(check, okText) {
-  await new Promise(resolve => setTimeout(resolve, 900))
-  let lists
-  try {
-    lists = await fetchSonglists()
-  } catch (e) {
-    showRenameMsg('已提交，但读不到电视端的结果，请看电视屏幕上的提示', true)
-    return
-  }
-  if (check(lists)) {
-    renderSonglists(lists)
-    showRenameMsg(okText)
-  } else {
-    // 失败时不重渲染，保留用户刚才的输入，方便他们重试
-    showRenameMsg('电视端没有响应：请确认电视停在设置页的「手机扫码导入」（显示二维码）界面，再重试一次', true)
-  }
-}
-
-// 删除歌单：点了确认立即生效，不走下面的「保存改名」
-async function removeSonglist(id, name) {
-  if (!confirm('确定删除歌单「' + name + '」吗？歌单和它里面的歌曲都会从电视上移除，无法恢复。')) return
-  showRenameMsg('正在删除…')
-  try {
-    const r = await fetch(apiUrl('/api/songlist-remove'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ ids: [id] })
-    })
-    const d = await r.json()
-    if (!d || !d.ok) {
-      showRenameMsg((d && d.message) || '删除失败', true)
-      return
-    }
-    await confirmApplied(lists => !lists.some(item => item.id === id), '已删除，电视端「我的歌单」已更新')
-  } catch (e) {
-    showRenameMsg('网络错误，请重试', true)
-  }
-}
-
-// 导出歌单（09-20）：提交请求 → 电视端 JS 打包成洛雪格式 → 轮询结果 → 触发浏览器下载
-async function exportSonglist(id) {
-  showRenameMsg('正在导出…')
-  try {
-    const r = await fetch(apiUrl('/api/songlist-export'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ id: id })
-    })
-    const d = await r.json()
-    if (!d || !d.ok) {
-      showRenameMsg((d && d.message) || '导出请求失败', true)
-      return
-    }
-    for (let i = 0; i < 16; i++) {
-      await new Promise(resolve => setTimeout(resolve, 500))
-      const rr = await fetch(apiUrl('/api/songlist-export-result'))
-      const result = await rr.json()
-      if (result && result.ok && result.id === id) {
-        const blob = new Blob([result.payload], { type: 'application/json' })
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(blob)
-        a.download = (result.name || '歌单').replace(/[\\/:*?"<>|]/g, '_') + '.json'
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        showRenameMsg('已导出「' + result.name + '」，请在手机下载目录查收')
-        return
-      }
-      if (result && result.ok === false && result.message && result.message !== 'pending' && result.message !== 'empty') {
-        showRenameMsg('导出失败：' + result.message, true)
-        return
-      }
-    }
-    showRenameMsg('电视端没有响应，请确认停在扫码页后重试', true)
-  } catch (e) {
-    showRenameMsg('网络错误，请重试', true)
-  }
-}
-
-// 只提交改动过的条目
-async function saveSonglists() {
-  const inputs = document.querySelectorAll('.slNameInput')
-  const renames = []
-  inputs.forEach(input => {
-    const id = input.dataset.id
-    const name = input.value.trim()
-    if (!id || !name || slOriginal[id] === name) return
-    renames.push({ id: id, name: name })
-  })
-  if (!renames.length) {
-    showRenameMsg('没有修改任何名称', true)
-    return
-  }
-  showRenameMsg('正在保存…')
-  try {
-    const r = await fetch(apiUrl('/api/songlist-rename'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ renames: renames })
-    })
-    const d = await r.json()
-    if (!d || !d.ok) {
-      showRenameMsg((d && d.message) || '提交失败', true)
-      return
-    }
-    await confirmApplied(
-      lists => renames.every(item => lists.some(list => list.id === item.id && list.name === item.name)),
-      '已生效，电视端「我的歌单」已更新'
-    )
-  } catch (e) {
-    showRenameMsg('网络错误，请重试', true)
-  }
-}
-
+// ===== 音源列表 =====
 async function refresh() {
   try {
     const r = await fetch(apiUrl('/api/sources'))
+    checkRespAuth(r)
+    if (!r.ok) return
     const d = await r.json()
     render(d.sources || [])
   } catch (e) { /* 静默 */ }
@@ -649,10 +1976,16 @@ async function refresh() {
 async function removeSource(id, name) {
   if (!confirm('确定删除「' + name + '」吗？')) return
   try {
-    const r = await fetch(apiUrl('/api/remove'), { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ id }) })
+    const r = await fetch(apiUrl('/api/remove'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ id })
+    })
+    checkRespAuth(r)
     const d = await r.json().catch(() => null)
     if (!d || !d.ok) return showMsg((d && d.message) || '删除失败', true)
     showMsg('已提交删除')
+    showToast('已删除「' + name + '」')
   } catch (e) {
     showMsg('网络错误，请重试', true)
   }
@@ -661,9 +1994,15 @@ async function removeSource(id, name) {
 
 async function activate(id) {
   try {
-    const r = await fetch(apiUrl('/api/activate'), { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ id }) })
+    const r = await fetch(apiUrl('/api/activate'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ id })
+    })
+    checkRespAuth(r)
     const d = await r.json().catch(() => null)
     if (!d || !d.ok) return showMsg((d && d.message) || '切换失败', true)
+    showToast('已切换音源')
   } catch (e) {
     showMsg('网络错误，请重试', true)
   }
@@ -672,25 +2011,30 @@ async function activate(id) {
 
 function render(sources) {
   const list = document.getElementById('list')
-  if (!sources.length) { list.innerHTML = '<p class="empty">暂无音源，先在上面导入一个吧</p>'; return }
+  if (!sources.length) {
+    list.innerHTML = '<p class="empty">暂无音源，先在下方导入一个吧</p>'
+    return
+  }
   list.innerHTML = ''
   sources.forEach(s => {
     const div = document.createElement('div')
     div.className = 'item'
     const activeBadge = s.active ? '<span class="badge active">使用中</span>' : ''
-    div.innerHTML = '<div class="name">' + escapeHtml(s.name) + activeBadge + '</div>'
+    div.innerHTML = '<div class="item-head"><div class="item-name">' + escapeHtml(s.name) + '</div>' + activeBadge + '</div>'
     if (s.isUser) {
       const ops = document.createElement('div')
       ops.className = 'ops'
       if (!s.active) {
         const btnUse = document.createElement('button')
-        btnUse.className = 'ghost'
+        btnUse.type = 'button'
+        btnUse.className = 'btn soft-accent'
         btnUse.textContent = '设为音源'
         btnUse.onclick = () => activate(s.id)
         ops.appendChild(btnUse)
       }
       const btnDel = document.createElement('button')
-      btnDel.className = 'danger'
+      btnDel.type = 'button'
+      btnDel.className = 'btn danger'
       btnDel.textContent = '删除'
       btnDel.onclick = () => removeSource(s.id, s.name)
       ops.appendChild(btnDel)
@@ -704,8 +2048,23 @@ function escapeHtml(str) {
   return String(str || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
-refresh()
-setInterval(refresh, 5000)
+// ===== 启动初始化与按 Tab 节流轮询 =====
+const initialTab = resolveInitialTab()
+switchTab(initialTab, { focusInput: initialTab === 'search', keepScroll: true })
+window.addEventListener('hashchange', function () {
+  const target = resolveInitialTab()
+  if (target !== activeTab) switchTab(target)
+})
+
+setInterval(function () {
+  if (document.hidden) return
+  if (activeTab === 'search') loadSearchHistory(false)
+  else if (activeTab === 'sources') refresh()
+  else if (activeTab === 'more') {
+    pollSyncStatus()
+    pollLogs()
+  }
+}, 3000)
 </script>
 </body>
 </html>
