@@ -67,27 +67,27 @@ ZL-Music TV 是面向 Android TV / 盒子的洛雪生态音乐播放器：播放
 
 ## 📱 手机互联控制台
 
-电视上所有需要打字的操作，都在手机浏览器完成。设置页按 OK 出示二维码，手机一扫即达——
-会话全局常驻：收起二维码、退出设置页都不断连，**长按确认才真正关闭**。
+电视上所有需要打字的操作，都在手机浏览器完成。搜索页点击「扫码输歌」直达搜歌页，设置页按 OK 出示二维码即可管理全局——
+采用 iOS 风格毛玻璃 **4 Tab 分栏**（搜歌 / 歌单 / 音源 / 更多），内置**亮色 / 暗色**一键切换；会话全局常驻，收起二维码、退出页面都不断连，**长按确认才真正关闭**。
 
 <table>
   <tr>
-    <td width="33%" align="center"><sub><b>音源导入</b></sub><br/><img src="docs/screenshots/手机-音源导入.png" alt="音源导入"/></td>
-    <td width="33%" align="center"><sub><b>歌单导入</b></sub><br/><img src="docs/screenshots/手机-歌单导入.png" alt="歌单导入"/></td>
-    <td width="33%" align="center"><sub><b>歌单管理</b></sub><br/><img src="docs/screenshots/手机-歌单管理.png" alt="歌单管理"/></td>
+    <td width="33%" align="center"><sub><b>远程搜歌 · 暗夜毛玻璃</b></sub><br/><img src="docs/screenshots/手机-远程搜歌.png" alt="远程搜歌（暗色）"/></td>
+    <td width="33%" align="center"><sub><b>远程搜歌 · 浅色模式</b></sub><br/><img src="docs/screenshots/手机-远程搜歌-浅色.png" alt="远程搜歌（浅色）"/></td>
+    <td width="33%" align="center"><sub><b>音源管理与导入</b></sub><br/><img src="docs/screenshots/手机-音源导入.png" alt="音源管理与导入"/></td>
   </tr>
   <tr>
-    <td width="33%" align="center"><sub><b>数据同步</b></sub><br/><img src="docs/screenshots/手机-数据同步.png" alt="数据同步"/></td>
-    <td width="33%" align="center"><sub><b>运行日志</b></sub><br/><img src="docs/screenshots/手机-运行日志.png" alt="运行日志"/></td>
-    <td width="33%"></td>
+    <td width="33%" align="center"><sub><b>歌单导入</b></sub><br/><img src="docs/screenshots/手机-歌单导入.png" alt="歌单导入"/></td>
+    <td width="33%" align="center"><sub><b>歌单管理</b></sub><br/><img src="docs/screenshots/手机-歌单管理.png" alt="歌单管理"/></td>
+    <td width="33%" align="center"><sub><b>数据同步 · 运行日志</b></sub><br/><img src="docs/screenshots/手机-数据同步.png" alt="数据同步与运行日志"/></td>
   </tr>
 </table>
 
+- **远程搜歌**：手机输入中文歌名/歌手一键推送到电视搜索，实时同步电视「最近搜索」胶囊（点即重搜），支持一键清空搜索历史
 - **音源导入**：粘贴脚本链接或 JS 内容一键导入，已装音源可切换、可删除
 - **歌单导入**：网易云 / QQ / 酷狗 / 酷我 / 咪咕歌单链接、「歌名 - 歌手」清单、洛雪文件（.json / .lxmc / 压缩包）
 - **歌单管理**：新建、中文改名、删除、导出洛雪格式备份
-- **数据同步**：填入洛雪同步服务地址与连接码即连，覆盖类操作二次确认
-- **运行日志**：3 秒实时滚动、可暂停、一键复制——排障不用连电脑
+- **数据同步与运行日志**：填入洛雪同步服务地址与连接码即连（覆盖操作二次确认）；运行日志 3 秒实时滚动、可暂停、一键复制——排障不用连电脑
 
 > 💡 **私人多端同步**：洛雪官方提供独立的数据同步服务 [lx-music-sync-server](https://github.com/lyswhut/lx-music-sync-server)——有自己的服务器即可部署为私人同步服务，电视端在手机互联页填入其地址接入，多台设备（含洛雪桌面版/移动版）共享同一歌单与收藏。
 
