@@ -1,5 +1,5 @@
 import { popToRoot } from '@/navigation'
-import { pushTVHistoryScreen, pushTVMyListScreen, pushTVQueueScreen, pushTVSearchScreen, pushTVSettingsScreen } from '@/navigation/navigation'
+import { pushTVHistoryScreen, pushTVMyListScreen, pushTVPreferencesScreen, pushTVQueueScreen, pushTVSearchScreen, pushTVSettingsScreen } from '@/navigation/navigation'
 import type { TVTabItem } from '@/components/TV/TVTopTabs'
 import { dot, tvText } from './labels'
 
@@ -28,9 +28,10 @@ const sourceNames: Record<string, string> = {
 export const createTVTabs = (componentId: string, currentId?: string): TVTabItem[] => [
   { id: 'home', label: tvText.recommend, noop: currentId === 'home', onPress: () => { void popToRoot(componentId) } },
   { id: 'new', label: tvText.charts, noop: currentId === 'new', onPress: () => { pushTVHistoryScreen(componentId) } },
-  { id: 'mylist', label: tvText.mySonglists, noop: currentId === 'mylist', onPress: () => { pushTVMyListScreen(componentId) } },
+  { id: 'mylist', label: tvText.mySonglistsNav, noop: currentId === 'mylist', onPress: () => { pushTVMyListScreen(componentId) } },
   { id: 'search', label: tvText.search, noop: currentId === 'search', onPress: () => { pushTVSearchScreen(componentId) } },
   { id: 'queue', label: '播放列表', noop: currentId === 'queue', onPress: () => { pushTVQueueScreen(componentId) } },
+  { id: 'preferences', label: tvText.preferences, noop: currentId === 'preferences', onPress: () => { pushTVPreferencesScreen(componentId) } },
   { id: 'settings', label: tvText.settings, noop: currentId === 'settings', onPress: () => { pushTVSettingsScreen(componentId) } },
 ]
 

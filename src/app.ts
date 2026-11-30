@@ -10,6 +10,8 @@ import { tipDialog } from './utils/tools'
 import { resolveIsTV, getCachedIsTV } from '@/utils/tvMode'
 import { AppState } from 'react-native'
 import { pause } from '@/core/player/player'
+import settingState from '@/store/setting/state'
+import { shouldAutoPauseOnBackground } from '@/screens/TV/tvPreferences'
 
 listenLaunchEvent()
 
@@ -20,9 +22,11 @@ void Promise.all([getFontSize(), windowSizeTools.init(), resolveIsTV()]).then(as
 
   if (getCachedIsTV()) {
     AppState.addEventListener('change', state => {
-      if (state === 'background' && global.lx.playerStatus.isInitialized) void pause()
+      if (state === 'background' && global.lx.playerStatus.isInitialized && shouldAutoPauseOnBackground(true, !!settingState.setting['tv.backgroundPlay'])) {
+        void pause()
+      }
     })
-    bootLog('TV background auto-pause enabled.')
+    bootLog('TV background auto-pause listener enabled.')
   }
 
   let isInited = false

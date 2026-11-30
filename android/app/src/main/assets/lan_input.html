@@ -37,6 +37,14 @@
 <p class="tip">请确保手机与电视/盒子处于同一局域网 · 提交后电视端立即生效</p>
 
 <section>
+  <h2>远程搜歌（手机输歌名推到电视）</h2>
+  <label>输入歌名、歌手或专辑，直接推送到电视搜索页</label>
+  <input id="remoteSearchKw" placeholder="例如：晴天 周杰伦" maxlength="60" enterkeyhint="search">
+  <button onclick="doRemoteSearch()">推到电视搜索</button>
+  <p id="searchMsg" class="msg"></p>
+</section>
+
+<section>
   <h2>导入新音源</h2>
   <label>方式一：音源脚本链接（以 .js 结尾的地址）</label>
   <input id="srcUrl" placeholder="https://example.com/source.js" autocapitalize="off" autocorrect="off">
@@ -160,6 +168,44 @@ function showMsg(text, isErr) {
   el.textContent = text
   el.className = isErr ? 'msg err' : 'msg'
 }
+
+async function doRemoteSearch() {
+  const input = document.getElementById('remoteSearchKw')
+  const msgEl = document.getElementById('searchMsg')
+  const keyword = (input.value || '').trim()
+  if (!keyword) {
+    msgEl.textContent = '请先输入想搜的歌名或歌手'
+    msgEl.className = 'msg err'
+    return
+  }
+  msgEl.textContent = '正在推送到电视…'
+  msgEl.className = 'msg'
+  try {
+    const r = await fetch(apiUrl('/api/search'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ keyword })
+    })
+    const d = await r.json().catch(() => null)
+    if (!d || !d.ok) {
+      msgEl.textContent = (d && d.message) || '发送失败，请重试'
+      msgEl.className = 'msg err'
+      return
+    }
+    msgEl.textContent = '已推送「' + keyword + '」到电视搜索'
+    msgEl.className = 'msg'
+  } catch (e) {
+    msgEl.textContent = '网络错误，请确认与电视在同一局域网'
+    msgEl.className = 'msg err'
+  }
+}
+document.getElementById('remoteSearchKw').addEventListener('keydown', function (e) {
+  if (e.isComposing || e.keyCode === 229) return
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    doRemoteSearch()
+  }
+})
 
 async function doImport() {
   const url = document.getElementById('srcUrl').value.trim()

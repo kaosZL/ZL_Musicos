@@ -32,6 +32,36 @@ declare global {
       'common.tvUpdateAlertsOffMigrated': boolean
 
       /**
+       * TV 播放页浅色主题（白底黑字）
+       */
+      'tv.playerLightTheme': boolean
+
+      /**
+       * TV 播放页是否显示歌手后的音源标识
+       */
+      'tv.showPlayerSource': boolean
+
+      /**
+       * TV 按 Home 切后台是否继续播放
+       */
+      'tv.backgroundPlay': boolean
+
+      /**
+       * TV 触屏返回按钮（平板/车机模式）
+       */
+      'tv.showTouchBackButton': boolean
+
+      /**
+       * TV 搜索框是否允许遥控器选中并调起系统输入法
+       */
+      'tv.searchSystemIme': boolean
+
+      /**
+       * TV 冷启动是否记住并恢复上次使用的音源
+       */
+      'tv.rememberLastSource': boolean
+
+      /**
        * 音源名称类型，原名、别名
        */
       'common.sourceNameType': 'alias' | 'real'

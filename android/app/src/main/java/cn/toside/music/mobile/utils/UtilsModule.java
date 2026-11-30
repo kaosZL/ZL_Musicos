@@ -1,6 +1,7 @@
 package cn.toside.music.mobile.utils;
 
 import cn.toside.music.mobile.BuildConfig;
+import cn.toside.music.mobile.MainActivity;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -248,6 +249,13 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   public void debugLog(String message) {
     // 手机页「运行日志」的 JS 侧入口：排查真机遥控/返回键等问题（v1.9.24）
     LanImportServer.addLog("[JS] " + message);
+  }
+
+  @ReactMethod
+  public void setImePassthrough(boolean enabled) {
+    // 系统输入法激活期间将遥控按键临时交还 Android 系统（Issue #21）
+    MainActivity.setImePassthrough(enabled);
+    LanImportServer.addLog("[Native] IME按键放行=" + enabled);
   }
 
   @ReactMethod

@@ -24,13 +24,16 @@ src/
     tvBackManager.ts          ★ 返回键唯一分发器（z 级路由，见 §3）
     TVDialog.tsx             全局弹窗（打开时接管按键，setTVDialogActive；初始焦点见 tvDialogState.ts）
     tvDialogState.ts         弹窗连环关闭仲裁 + 初始按钮焦点解析（纯逻辑，有单测）
-    TVAppleScaffold          屏幕脚手架：模糊背景 + 渐变压暗（TVFadeOverlay）
+    TVTouchBackButton.tsx    触屏辅助返回胶囊（平板/车机模式，不入 TV 焦点引擎）
+    TVAppleScaffold          屏幕脚手架：模糊背景 + 渐变压暗（支持 dark/light 主题）
     TVKeepScreenOn           播放保活（跟随 isPlay 持有 FLAG_KEEP_SCREEN_ON）
   config/
     setting.ts               设置加载/写入（数组配置合并走 settingMerge.ts）
     settingMerge.ts          配置合并纯逻辑（放行原始类型数组，如 common.tvRemovedSources，有单测）
   screens/TV/               各 TV 屏幕
-    Player.tsx               播放页（最复杂，见 §6）
+    Player.tsx               播放页（最复杂，见 §6；支持深色/浅色主题、音源标识显隐与触屏返回）
+    Preferences.tsx          「偏好」功能开关页（数据驱动注册表，见 tvPreferences.ts）
+    tvPreferences.ts         偏好开关清单 + 播放页音源名解析 + 冷启动音源恢复 + 后台播放纯逻辑（有单测）
     update.ts                应用内更新（检查/下载/安装，见 §9）
     updateUrlChain.ts        下载镜像候选链（纯逻辑，有单测）
     lyricFilter.ts           歌词行展示过滤（纯逻辑，有单测）
@@ -157,7 +160,7 @@ if (Date.now() - controlFocusTimeRef.current < 500) return  // Issue #9 空窗�
 - 音质设置键 `player.playQuality`（128k/320k/flac/flac24bit），设置页「播放」面板写入
 - 取链链路：`getMusicUrl` → `getPlayQuality`（按歌逐首降档：目标档起沿 flac24bit→flac→320k 找「歌有 && 源支持」，否则 128k）→ `handleGetOnlineMusicUrl`（**同源降档双保险**：取链失败先降档重试再换源）→ 失败换源 `getOnlineOtherSourceMusicUrl`
 - URL 有按 (musicInfo, quality) 维度的本地缓存（getStoreMusicUrl）
-- 电视端启动（`core/init/index.ts`）：`ensureTVPresetUserApi()` **每次启动都加载第一个未被删除的预置源并设为当前音源**（lulu 原版设计，用户自选的音源不跨启动保留）。预置脚本打包在 `assets/script/`，**没有更新机制**，要跟进上游需手动替换文件
+- 电视端启动（`core/init/index.ts`）：v1.9.27 起受偏好开关 `tv.rememberLastSource`（**默认开启**）控制——若上次选用的音源（用户自定义源或未删除的预置/内置源）仍有效，冷启动直接通过 `setApiSource()` 恢复；仅当开关关闭或上次音源已失效/被删时才回退 `ensureTVPresetUserApi()` 加载第一个未删除预置源。预置脚本打包在 `assets/script/`，**没有更新机制**，要跟进上游需手动替换文件
 - 预置源初始化失败或超时（`status=false` 且 id 为 `tv_preset_*`）时，`tryNextTVPresetUserApiCandidate(failedId)` 自动切到下一个未删除的预置源；只有全部候选耗尽后才将 `global.lx.apiInitPromise` 落定为 `false` 并弹窗提示
 - **初始化超时看门狗（v1.9.26，修复 [Issue #17](https://github.com/kaosZL/ZL_Musicos/issues/17)）**：`userApiWatchdog.ts` 在 `loadScript` 时启动 12 秒计时器；脚本异步抛错或未回报 `inited` 事件时，自动销毁卡死 QuickJS 线程、记录 `debugLog` 并走统一失败/预置源兜底链路，不再永久卡「加载中」。设置页与手机页已移除无实际实现的 `id=''` 伪「聚合音源」占位项，删源自动回退到下一个真实可用源
 
@@ -227,6 +230,8 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 | 数组配置被 `setting.ts` 静默丢弃 | 上游 `mergeSetting` 只放行原始类型（string/boolean/number/null），`common.tvRemovedSources: string[]` 写入与重启恢复全部被跳过 → v1.9.26·250 抽离 `settingMerge.ts` 放行原始类型数组并做元素等值比较与浅拷贝 |
 | 二次删除确认弹窗按 OK 变成取消 | `[取消(dark), 删除(danger)]` 无 `primary` 时 TVDialog 默认焦在索引 0 → 二次危险确认按钮显式标 `autoFocus: true`（优先级高于 `primary`，一级操作菜单不标仍安全落取消） |
 | `FlatList` 点击「加载更多」焦点跳回首行 | 追加新页后 `ListFooterComponent` 被顶出视口或卸载，原生回退把焦点推到第 1 首并触发回顶滚动 → `Detail.tsx` / `Search.tsx` 补齐 `getItemLayout` + `pendingLoadMoreTargetRef` 屏蔽窗口 + 异步轮询 `focusTVTargetByRef` 将焦点精准落在新页首条（如第 31 首） |
+| 电视输入法弹出时按键被 `MainActivity` 抢走 | `MainActivity.dispatchKeyEvent` 在 TV 构建下截获方向/OK/返回键 → 呼出系统 IME 期间通过 `UtilsModule.setImePassthrough(true)` 放行给系统，且在 `keyboardDidHide`、`onBlur`、`onSubmitEditing`、页面失焦/卸载及 `Activity.onStop()` 全部兜底复位 `false`，杜绝按键死锁 |
+| 自定义音源在播放页显示 `USER_API_xxx` | `getSourceName(apiSource)` 找不到自定义源 ID 时会直接 `toUpperCase()` → 必须经 `resolvePlayerSourceLabel` 查 `userApiList` 真实名称，兜底平台缩写（KW/KG/TX/WY/MG），绝不裸露内部 ID |
 
 ## 12. 修改守则
 
@@ -240,4 +245,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-11-27（v1.9.26·250：修复预置音源删除失效与二次确认默认焦点、修复榜单详情/搜索「加载更多」焦点跳回首行、接入五平台排行榜官方封面并替换首字占位）*
+*最后更新：2026-11-30（v1.9.27·251：顶栏改「歌单」并新增「偏好」开关中心，落地播放页白底黑字主题、自定义音源标识修复与显隐开关、后台继续播放、触屏返回按钮、系统输入法放行与扫码搜歌、冷启动记住上次音源及音源日志埋点）*

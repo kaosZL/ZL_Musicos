@@ -89,22 +89,45 @@ export const parseUserApiScriptMeta = (
   }
 }
 
-/** 删除正在使用的音源时挑选下一个真实可用的回退源（无可用源时才返回 ''） */
+/** 删除或加载失败时挑选下一个真实可用的回退源（支持排除已尝试集合，防止多源失败乒乓死循环；无可用源返回 ''） */
 export const pickFallbackApiSource = (params: {
-  excludeId: string
+  excludeId?: string
+  excludeIds?: Iterable<string>
   userApiIds: readonly string[]
   presetIds: readonly string[]
   removedSources: readonly string[]
   builtinIds: readonly string[]
 }): string => {
-  const { excludeId, userApiIds, presetIds, removedSources, builtinIds } = params
-  const nextUser = userApiIds.find(id => id && id !== excludeId)
+  const { excludeId, excludeIds, userApiIds, presetIds, removedSources, builtinIds } = params
+  const excluded = new Set<string>(excludeIds ? Array.from(excludeIds) : [])
+  if (excludeId) excluded.add(excludeId)
+  const nextUser = userApiIds.find(id => id && !excluded.has(id))
   if (nextUser) return nextUser
-  const nextPreset = presetIds.find(id => id && id !== excludeId && !removedSources.includes(id))
+  const nextPreset = presetIds.find(id => id && !excluded.has(id) && !removedSources.includes(id))
   if (nextPreset) return nextPreset
-  const nextBuiltin = builtinIds.find(id => id && id !== excludeId && !removedSources.includes(id))
+  const nextBuiltin = builtinIds.find(id => id && !excluded.has(id) && !removedSources.includes(id))
   if (nextBuiltin) return nextBuiltin
   return ''
+}
+
+/** 预置源失败时的环回候选挑选：跳过已删除与本轮已失败过的预置源，避免从非首项（如野草）恢复失败时漏试排在前面的候选 */
+export const pickNextCyclicPresetIndex = (params: {
+  presetIds: readonly string[]
+  baseIndex: number
+  removedSources: readonly string[]
+  triedIds: ReadonlySet<string>
+}): number => {
+  const { presetIds, baseIndex, removedSources, triedIds } = params
+  const len = presetIds.length
+  if (!len) return -1
+  const start = baseIndex >= 0 && baseIndex < len ? baseIndex : -1
+  for (let offset = 1; offset <= len; offset++) {
+    const idx = (start + offset) % len
+    const id = presetIds[idx]
+    if (!id || removedSources.includes(id) || triedIds.has(id)) continue
+    return idx
+  }
+  return -1
 }
 
 export const userApiInitWatchdog = createUserApiInitWatchdog()

@@ -1,5 +1,5 @@
 import { test, eq } from './harness'
-import { createUserApiInitWatchdog, parseUserApiScriptMeta, pickFallbackApiSource } from '../src/core/userApiWatchdog'
+import { createUserApiInitWatchdog, parseUserApiScriptMeta, pickFallbackApiSource, pickNextCyclicPresetIndex } from '../src/core/userApiWatchdog'
 import { resolveDismissedDialogRequest } from '../src/components/TV/tvDialogState'
 
 // 使用可控假时钟测试音源初始化看门狗的所有竞态（零延迟、确定性）
@@ -119,4 +119,48 @@ test('连环弹窗仲裁：btn.onPress 同步弹出新弹窗时，旧弹窗 onDi
   const dialogB = { title: '二次确认' }
   eq(resolveDismissedDialogRequest(dialogA, dialogA), null)
   eq(resolveDismissedDialogRequest(dialogB, dialogA), dialogB)
+})
+
+test('多源连续失败回退：excludeIds 排除全部已失败源，杜绝乒乓死循环', () => {
+  eq(pickFallbackApiSource({
+    excludeId: 'tv_preset_grass',
+    excludeIds: new Set(['tv_preset_juhe', 'tv_preset_grass']),
+    userApiIds: [],
+    presetIds: ['tv_preset_juhe', 'tv_preset_grass'],
+    removedSources: [],
+    builtinIds: [],
+  }), '')
+
+  eq(pickFallbackApiSource({
+    excludeId: 'user_api_2',
+    excludeIds: new Set(['user_api_1', 'user_api_2']),
+    userApiIds: ['user_api_1', 'user_api_2'],
+    presetIds: ['tv_preset_juhe'],
+    removedSources: [],
+    builtinIds: [],
+  }), 'tv_preset_juhe')
+})
+
+test('预置源环回兜底：从非首项（如野草 index=1）失败时能环回尝试 index=0，全试完后返回 -1', () => {
+  const presets = ['tv_preset_juhe', 'tv_preset_grass']
+  eq(pickNextCyclicPresetIndex({
+    presetIds: presets,
+    baseIndex: 1,
+    removedSources: [],
+    triedIds: new Set(['tv_preset_grass']),
+  }), 0)
+
+  eq(pickNextCyclicPresetIndex({
+    presetIds: presets,
+    baseIndex: 0,
+    removedSources: [],
+    triedIds: new Set(['tv_preset_grass', 'tv_preset_juhe']),
+  }), -1)
+
+  eq(pickNextCyclicPresetIndex({
+    presetIds: presets,
+    baseIndex: 1,
+    removedSources: ['tv_preset_juhe'],
+    triedIds: new Set(['tv_preset_grass']),
+  }), -1)
 })

@@ -1,10 +1,11 @@
 import { memo, useRef, useState, type ComponentRef } from 'react'
-import { View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
+import { ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVText from '@/components/TV/TVText'
 import TVButton from '@/components/TV/TVButton'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import TVSearchKeyboard from '@/components/TV/TVSearchKeyboard'
+import TVTouchBackButton from '@/components/TV/TVTouchBackButton'
 import type Focusable from '@/components/TV/Focusable'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { pop } from '@/navigation'
@@ -78,9 +79,12 @@ function TVRename({ componentId, id, name }: Props) {
 
   return (
     <TVAppleScaffold image={musicInfo.pic}>
-      <View style={styles.root}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.root}>
         <TVGlassPanel style={styles.panel}>
-          <TVText variant="pageTitle">{tvText.renameTitle}</TVText>
+          <View style={styles.titleRow}>
+            <TVTouchBackButton componentId={componentId} />
+            <TVText variant="pageTitle">{tvText.renameTitle}</TVText>
+          </View>
           <TVText variant="body" style={styles.originalLine}>{`${tvText.renameOriginal}：${name}`}</TVText>
           <View style={styles.inputBox}>
             <TVText variant="pageTitle" color={text ? tvColors.text : tvColors.dimText} style={styles.inputText} numberOfLines={1}>{text || tvText.renameNew}</TVText>
@@ -102,13 +106,14 @@ function TVRename({ componentId, id, name }: Props) {
             nextFocusUp={getSaveHandle() ?? undefined}
           />
         </TVGlassPanel>
-      </View>
+      </ScrollView>
     </TVAppleScaffold>
   )
 }
 
 const styles: Record<string, ViewStyle | TextStyle | any> = {
-  root: { flex: 1, alignItems: 'center' },
+  root: { flexGrow: 1, alignItems: 'center', paddingBottom: tvSize(20) },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: tvSize(14) },
   panel: { width: tvSize(820), padding: tvSize(34) },
   originalLine: { marginTop: tvSize(12), color: tvColors.subtext },
   inputBox: {

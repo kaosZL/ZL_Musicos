@@ -31,6 +31,8 @@ export default async(setting: LX.AppSetting) => {
         response,
       })
     }).catch(err => {
+      const hostMatch = /^https?:\/\/([^/]+)/i.exec(url)
+      debugLog(`[音源] 脚本网络请求异常(${hostMatch ? hostMatch[1] : 'url'}): ${err?.message ?? 'network error'}`)
       sendAction('response', {
         error: err.message,
         requestKey,
@@ -57,6 +59,7 @@ export default async(setting: LX.AppSetting) => {
           const target = userApiRequestMap.get(data.requestKey)
           if (!target) return
           userApiRequestMap.delete(data.requestKey)
+          debugLog(`[音源] 脚本请求超时(20s): ${data.data.source}/${data.data.action}`)
           target.reject(new Error('request timeout'))
         }, 20_000),
       })
@@ -73,7 +76,10 @@ export default async(setting: LX.AppSetting) => {
     userApiRequestMap.delete(requestKey)
     BackgroundTimer.clearTimeout(target.timeout)
     if (status) target.resolve(result)
-    else target.reject(new Error(errorMessage ?? 'failed'))
+    else {
+      debugLog(`[音源] 脚本返回失败: ${errorMessage ?? 'failed'}`)
+      target.reject(new Error(errorMessage ?? 'failed'))
+    }
   }
   const handleStateChange = ({ status, errorMessage, info }: InitParams) => {
     // console.log(status, message, info)
@@ -113,6 +119,7 @@ export default async(setting: LX.AppSetting) => {
                       return { type, url: res.data.url }
                     }).catch(err => {
                       console.log(err.message)
+                      debugLog(`[音源] 取链失败(${source}/${type}): ${err?.message ?? 'failed'}`)
                       throw err
                     }),
                   }

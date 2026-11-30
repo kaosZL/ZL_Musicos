@@ -13,6 +13,10 @@ import { connectServer, disconnectServer } from '@/plugins/sync'
 import { getSyncHost, setSyncHost } from '@/plugins/sync/data'
 import { SYNC_CODE } from '@/plugins/sync/constants'
 import { showTVDialog } from '@/components/TV/TVDialog'
+import { getActiveTVFocusScope } from '@/components/TV/tvFocusManager'
+import { pushTVSearchScreen } from '@/navigation/navigation'
+import commonState from '@/store/common/state'
+import { isTVSearchScreenActive } from '@/screens/TV/Search'
 import { importSonglist } from '@/screens/TV/songlistImport'
 import { getSourceName } from '@/screens/TV/utils'
 import { tvText } from '@/screens/TV/labels'
@@ -190,6 +194,18 @@ const handleLanEvent = async(action: string, payload: string) => {
     } else if (action === 'activate') {
       const data = JSON.parse(payload || '{}') as { id?: string }
       if (typeof data.id === 'string' && data.id.trim()) setApiSource(data.id)
+    } else if (action === 'search') {
+      const data = JSON.parse(payload || '{}') as { keyword?: string }
+      const keyword = typeof data.keyword === 'string' ? data.keyword.trim() : ''
+      if (!keyword) return
+      debugLog(`手机远程搜歌: ${keyword}`)
+      if (isTVSearchScreenActive()) {
+        global.app_event.tvLanSearch(keyword)
+      } else {
+        const targetScope = getActiveTVFocusScope() ?? commonState.componentIds.home
+        if (targetScope) pushTVSearchScreen(targetScope, keyword)
+        else global.app_event.tvLanSearch(keyword)
+      }
     } else if (action === 'songlist') {
       const data = JSON.parse(payload || '{}') as {
         text?: string

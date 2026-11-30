@@ -45,6 +45,13 @@ export class AppEvent extends Event {
   }
 
   /**
+   * 手机扫码远程推送搜索关键词（搜索页接收后自动填入并触发搜索）
+   */
+  tvLanSearch(keyword: string) {
+    this.emit('tvLanSearch', keyword)
+  }
+
+  /**
    * 音乐信息切换
    */
   musicToggled() {

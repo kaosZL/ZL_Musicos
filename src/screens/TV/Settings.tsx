@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type MutableRefObject } from 'react'
-import { Image, ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
+import { Image, Pressable, ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
@@ -27,6 +27,7 @@ import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { getActiveTVFocusScope, setTVDialogActive } from '@/components/TV/tvFocusManager'
 import { registerTVBack } from '@/components/TV/tvBackManager'
 import { pushTVPlayerScreen } from '@/navigation/navigation'
+import { useNavigationComponentDidDisappear } from '@/navigation/hooks'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { dot, tvText } from './labels'
@@ -310,11 +311,13 @@ function TVSettings({ componentId }: { componentId: string }) {
 
   // 收起二维码弹层——只是隐藏展示，手机页连接保持（v1.9.25 老板实测反馈：
   // 「返回/OK 关二维码导致手机页断连」——断开只能走长按按钮 → 确认 → stopTvLanSession）
-  const handleCloseLanImport = () => {
+  const handleCloseLanImport = useCallback(() => {
     setLanRunning(false)
     setQrImage('')
     setQrUrl('')
-  }
+  }, [])
+  // 离开设置页（例如手机远程搜歌直接拉起搜索页）时自动收起二维码弹层，释放 setTVDialogActive 防止冻结前台页
+  useNavigationComponentDidDisappear(componentId, handleCloseLanImport)
 
   const handleStopLanSession = () => {
     if (isTVDialogVisible()) return // 防重复弹窗（repeat 风暴下可能被触发多次）
@@ -500,7 +503,7 @@ function TVSettings({ componentId }: { componentId: string }) {
 
   return (
     <TVAppleScaffold image={musicInfo.pic}>
-      <TVTopTabs items={createTVTabs(componentId, 'settings')} activeId="settings" subtitle={tvText.settings} nextFocusDown={lanButtonFocus.getNodeHandle() ?? firstSourceFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus} onActiveTabReady={settingsFocusRefresh} />
+      <TVTopTabs items={createTVTabs(componentId, 'settings')} activeId="settings" subtitle={tvText.settings} backComponentId={componentId} nextFocusDown={lanButtonFocus.getNodeHandle() ?? firstSourceFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus} onActiveTabReady={settingsFocusRefresh} />
       <View style={styles.root}>
         <TVSettingsPane title={`${tvText.source}${dot}${tvText.userApi}`} subtitle={tvText.sourceSettingsDesc} style={styles.sourcePanel}>
           <TVText variant="caption" color={tvColors.dimText} style={styles.listHint}>OK 键使用音源 · 长按 OK 键删除/管理</TVText>
@@ -596,14 +599,14 @@ function TVSettings({ componentId }: { componentId: string }) {
       {/* 手机侧操作的结果弹窗统一走全局 showTVDialog（本页 Host 渲染），
           避免局部弹窗与其他全局弹窗叠加、双弹窗同时吃按键 */}
       {qrImage ? (
-        <View style={styles.qrOverlay} pointerEvents="none">
+        <Pressable focusable={false} onPress={handleCloseLanImport} style={styles.qrOverlay}>
           <View style={styles.qrCard}>
             <Image source={{ uri: qrImage }} style={styles.qrBigImage} />
           </View>
-          <TVText variant="body" style={styles.qrOverlayHint}>手机扫码打开页面，可导入音源/歌单、新建歌单、配置数据同步</TVText>
+          <TVText variant="body" style={styles.qrOverlayHint}>手机扫码打开页面，可导入音源/歌单、新建歌单、配置数据同步或远程搜歌</TVText>
           <TVText variant="caption" style={styles.qrUrlText} numberOfLines={2}>{qrUrl}</TVText>
-          <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK 或返回键收起二维码（手机页保持连接，断开请到设置页长按按钮）</TVText>
-        </View>
+          <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕收起二维码（手机页保持连接，断开请到设置页长按按钮）</TVText>
+        </Pressable>
       ) : null}
     </TVAppleScaffold>
   )
