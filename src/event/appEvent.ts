@@ -59,6 +59,13 @@ export class AppEvent extends Event {
   }
 
   /**
+   * 自动检查更新弹窗点「去更新」且设置页已在栈顶时，通知设置页直接承接更新并开下
+   */
+  tvPendingUpdateReady() {
+    this.emit('tvPendingUpdateReady')
+  }
+
+  /**
    * 音乐信息切换
    */
   musicToggled() {

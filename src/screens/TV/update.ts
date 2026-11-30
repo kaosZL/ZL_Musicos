@@ -82,8 +82,29 @@ export interface TVUpdateCheckResult {
   info: TVUpdateInfo | null
 }
 
+export interface PendingTVUpdateAction {
+  info: TVUpdateInfo
+  autoDownload: boolean
+}
+
 let downloadJobId: number | null = null
+let downloadSeq = 0
 let downloadedApkPath: string | null = null
+let pendingUpdateAction: PendingTVUpdateAction | null = null
+
+export const isTVUpdateDownloading = () => downloadJobId !== null
+
+export const setPendingTVUpdateAction = (action: PendingTVUpdateAction | null) => {
+  pendingUpdateAction = action
+}
+
+export const hasPendingTVUpdateAction = () => pendingUpdateAction !== null
+
+export const consumePendingTVUpdateAction = (): PendingTVUpdateAction | null => {
+  const action = pendingUpdateAction
+  pendingUpdateAction = null
+  return action
+}
 
 const normalizeVersion = (source: string) => {
   const match = /(\d+(?:\.\d+){1,3})/.exec(source)
@@ -222,44 +243,54 @@ export const checkTVUpdate = async(): Promise<TVUpdateCheckResult> => {
 export const getDownloadedTVUpdatePath = () => downloadedApkPath
 
 export const downloadTVUpdate = async(info: TVUpdateInfo, onProgress: (total: number, current: number) => void) => {
-  if (downloadJobId) stopDownload(downloadJobId)
+  const mySeq = ++downloadSeq
+  if (downloadJobId) {
+    stopDownload(downloadJobId)
+    downloadJobId = null
+  }
 
   const safeVersion = info.version.replace(/[^0-9a-z.-]/gi, '_')
   const savePath = `${temporaryDirectoryPath}/zl-music-tv-v${safeVersion}-${info.asset.abi}.apk`
 
   let lastError: unknown = null
   for (const url of buildDownloadCandidates(info.asset.url)) {
+    if (mySeq !== downloadSeq) throw new Error('DOWNLOAD_SUPERSEDED')
+    let localJobId: number | null = null
     try {
       const { jobId, promise } = downloadFile(url, savePath, {
         progressInterval: 500,
         connectionTimeout: 20000,
         readTimeout: 45000,
         begin({ contentLength }) {
-          onProgress(contentLength, 0)
+          if (mySeq === downloadSeq) onProgress(contentLength, 0)
         },
         progress({ contentLength, bytesWritten }) {
-          onProgress(contentLength, bytesWritten)
+          if (mySeq === downloadSeq) onProgress(contentLength, bytesWritten)
         },
       })
 
+      localJobId = jobId
       downloadJobId = jobId
       const result = await promise
-      downloadJobId = null
+      if (downloadJobId === localJobId) downloadJobId = null
+      if (mySeq !== downloadSeq) throw new Error('DOWNLOAD_SUPERSEDED')
       const check = validateDownloadedApk(result.statusCode, result.bytesWritten, info.asset.size)
       if (!check.ok) throw new Error(check.reason)
       downloadedApkPath = savePath
       return savePath
     } catch (err: unknown) {
       lastError = err
-      if (downloadJobId) {
-        stopDownload(downloadJobId)
+      if (localJobId !== null && downloadJobId === localJobId) {
+        stopDownload(localJobId)
         downloadJobId = null
       }
+      // 已被更新的下载任务取代时立即退出，绝不删掉新任务正在写入的 savePath
+      if (mySeq !== downloadSeq) throw new Error('DOWNLOAD_SUPERSEDED')
       // 清理镜像报错页或截断坏包，继续尝试下一条候选镜像
       void unlink(savePath).catch(() => { })
     }
   }
-  throw lastError ?? new Error('DOWNLOAD_FAILED')
+  throw lastError instanceof Error ? lastError : new Error('DOWNLOAD_FAILED')
 }
 
 export const installTVUpdate = async(filePath = downloadedApkPath) => {

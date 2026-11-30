@@ -17,6 +17,7 @@ import { Animated } from 'react-native'
 import { registerTVBack } from '@/components/TV/tvBackManager'
 import { isTVDialogVisible } from '@/components/TV/TVDialog'
 import { focusTVTargetByRef, isActiveTVFocusScope, isTVDialogActive, setTVDialogActive } from '@/components/TV/tvFocusManager'
+import { useNavigationComponentDidDisappear } from '@/navigation/hooks'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { debugLog, onTVRemoteEvent } from '@/utils/nativeModules/utils'
@@ -100,6 +101,12 @@ export const usePlayerControlDeck = ({ componentId, canPlay, isPlay, musicId, pl
     }
   }, [componentId, fullscreenLyrics])
 
+  // 播放页失焦压栈（如自动更新跳转设置页、手机远程搜歌推入搜索页）时强制退出全屏歌词，
+  // 释放 setTVDialogActive 计数，避免压栈后的前台页面被残留遮罩计数冻结遥控按键
+  useNavigationComponentDidDisappear(componentId, useCallback(() => {
+    setFullscreenLyrics(false)
+  }, []))
+
   // ── 返回键（统一管线 z=100 屏级拦截，单处理器单优先级）：
   //    全屏歌词 > 收起控制栏 > 交给导航返回（z=10） ──
   const controlsVisibleRef = useRef(controlsVisible)
@@ -174,12 +181,12 @@ export const usePlayerControlDeck = ({ componentId, canPlay, isPlay, musicId, pl
       const isSeekKey = eventType === 'left' || eventType === 'right'
       const isSelectKey = eventType === 'select'
       if (!isSeekKey && !isSelectKey) return
-      // select 按下/长按状态在门控前记账：确保长按进入全屏或刚退出全屏后的那一次松键绝不触发暂停
+      // select 按下/长按状态在门控前记账：确保长按进入全屏、退出全屏或关闭弹窗后的那一次松键绝不误触暂停
       if (isSelectKey) {
         if (eventKeyAction === 0 && repeatCount === 0) {
           selectDownAtRef.current = Date.now()
           selectHoldRef.current = false
-          suppressSelectUpRef.current = false
+          suppressSelectUpRef.current = isTVDialogActive()
         } else if (eventKeyAction === 0 && (repeatCount ?? 0) > 0) {
           selectHoldRef.current = true
         }

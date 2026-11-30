@@ -81,6 +81,7 @@ __tests__/                  零依赖单测（esbuild 打包 + node 跑，npm te
 
 | z | 注册方 | 行为 |
 |---|---|---|
+| 400 | TVPactModal | 首次版权/许可协议弹窗强制拦截返回键（不可绕过） |
 | 300 | TVDialog | 关闭弹窗 |
 | 200 | 设置页二维码弹层 | 收起弹层 |
 | 100 | 播放页 | 退出全屏歌词 / 收起控制栏 |
@@ -186,7 +187,7 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 - 检查链：镜像前缀 ×2 → raw 直连 → jsDelivr → GitHub API releases/latest（`checkTVUpdate`）
 - 下载链：`buildDownloadCandidates`（清单 URL → GitHub 原链 → 各镜像前缀，纯逻辑有单测）依次尝试；落盘后经 `validateDownloadedApk` 严格校验 `statusCode === 200` 与包体大小（≥1MB 且不低于清单体积的 90%），失败清理坏包继续换镜像
 - Android < 7.0（SDK < 24，如 Android 5.1）：`UtilsModule.installApk` 将 APK 复制到应用外部缓存目录（API 19+ 免存储权限）再拉起 `file://` 安装，绕开私有 `CacheDir`（`0700`）外部安装器无权读取的问题
-- 新版本（v1.9.23+）：Home 启动 6s 静默检查（24h 一次，仅检查成功后才写 `tv_update_last_check_at` 冷却时间；若已在设置页点「去更新」不再重复叠推）
+- 新版本（v1.9.28+）：由偏好开关 `tv.autoCheckUpdate`（默认开启）控制，每次冷启动在确认 `tv.pactAccepted` 后延迟 10 秒自动静默检查更新（无 24h 冷却，未检出新版或失败不弹）；弹窗点「去更新」携带 `pendingUpdateAction` 跳转设置页直接开始下载并聚焦更新按钮
 - 旧版本（v1.9.13+）：设置页手动检查读同一清单——**清单内容即对旧版本的控制面**
 
 ## 10. 构建与发版
@@ -249,4 +250,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-11-30（v1.9.27·253：修复 TV 搜索页搜索历史/清空历史遥控焦点链路、新增手机端搜索历史同步与清空、重构 iOS 风格亮/暗色 4 Tab 手机扫码端）*
+*最后更新：2026-11-30（v1.9.28·254：新增 TV 首次启动版权/许可协议弹窗、冷启动 10 秒自动静默检查更新 + 去更新直达下载、偏好页新增自动检查更新开关）*

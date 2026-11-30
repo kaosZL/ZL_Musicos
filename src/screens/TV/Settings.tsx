@@ -24,15 +24,15 @@ import { startTvLanSession, stopTvLanSession, subscribeTvLanSession } from '@/co
 import { TV_PRESET_USER_API_CANDIDATES } from '@/config/tvPresetUserApi'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
-import { getActiveTVFocusScope, setTVDialogActive } from '@/components/TV/tvFocusManager'
+import { focusTVTargetByRef, getActiveTVFocusScope, isActiveTVFocusScope, setTVDialogActive } from '@/components/TV/tvFocusManager'
 import { registerTVBack } from '@/components/TV/tvBackManager'
 import { pushTVPlayerScreen } from '@/navigation/navigation'
-import { useNavigationComponentDidDisappear } from '@/navigation/hooks'
+import { useNavigationComponentDidAppear, useNavigationComponentDidDisappear } from '@/navigation/hooks'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { dot, tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
-import { TV_CURRENT_VERSION, checkTVUpdate, downloadTVUpdate, getDownloadedTVUpdatePath, installTVUpdate, type TVUpdateInfo } from './update'
+import { TV_CURRENT_VERSION, checkTVUpdate, consumePendingTVUpdateAction, downloadTVUpdate, getDownloadedTVUpdatePath, hasPendingTVUpdateAction, installTVUpdate, type PendingTVUpdateAction, type TVUpdateInfo } from './update'
 
 interface SourceItem {
   id: string
@@ -50,7 +50,7 @@ type TVUpdateStatus = 'idle' | 'checking' | 'latest' | 'available' | 'downloadin
 // 这个 token 记录「当前会话的归属实例」。
 
 const settingsScopeIds = new Set<string>()
-/** 当前栈顶活动屏是否已经是设置页（防止首页 6s 自动更新弹窗叠推第二层设置页） */
+/** 当前栈顶活动屏是否已经是设置页（防止首页 10s 自动更新弹窗叠推第二层设置页） */
 export const isTVSettingsScreenActive = () => {
   const active = getActiveTVFocusScope()
   return !!active && settingsScopeIds.has(active)
@@ -104,11 +104,17 @@ function TVSettings({ componentId }: { componentId: string }) {
   const musicInfo = usePlayerMusicInfo()
   const userApiList = useUserApiList()
   const apiStatus = useStatus()
+  const [openedForUpdate] = useState(() => hasPendingTVUpdateAction())
   const [importMessage, setImportMessage] = useState('')
   const [updateStatus, setUpdateStatus] = useState<TVUpdateStatus>('idle')
   const [updateInfo, setUpdateInfo] = useState<TVUpdateInfo | null>(null)
   const [updateProgress, setUpdateProgress] = useState({ total: 0, current: 0 })
   const [updateMessage, setUpdateMessage] = useState('')
+  const updateStatusRef = useRef<TVUpdateStatus>('idle')
+  updateStatusRef.current = updateStatus
+  const mountedRef = useRef(true)
+  const updatePaneYRef = useRef(0)
+  const focusUpdateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const firstSourceFocus = useTVFocusRef()
   const qualityButtonFocus = useTVFocusRef()
   const updateButtonFocus = useTVFocusRef()
@@ -129,8 +135,13 @@ function TVSettings({ componentId }: { componentId: string }) {
   const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
 
   useEffect(() => {
+    mountedRef.current = true
     settingsScopeIds.add(componentId)
-    return () => { settingsScopeIds.delete(componentId) }
+    return () => {
+      mountedRef.current = false
+      settingsScopeIds.delete(componentId)
+      if (focusUpdateTimerRef.current) clearTimeout(focusUpdateTimerRef.current)
+    }
   }, [componentId])
 
   useTVNavigationBack(componentId)
@@ -209,54 +220,100 @@ function TVSettings({ componentId }: { componentId: string }) {
     sourceScrollRef.current?.scrollTo({ y: Math.max(0, targetY - 24), animated: true })
   }
 
+  const scrollRightToUpdate = useCallback(() => {
+    rightScrollRef.current?.scrollTo({ y: Math.max(0, updatePaneYRef.current - tvSize(12)), animated: true })
+  }, [])
+
+  const focusUpdateButton = useCallback(() => {
+    const scrollAndFocus = () => {
+      if (!mountedRef.current) return
+      scrollRightToUpdate()
+      if (isActiveTVFocusScope(componentId)) {
+        void focusTVTargetByRef(updateButtonFocus.ref.current as FocusNode)
+      }
+    }
+    requestAnimationFrame(scrollAndFocus)
+    if (focusUpdateTimerRef.current) clearTimeout(focusUpdateTimerRef.current)
+    focusUpdateTimerRef.current = setTimeout(() => {
+      focusUpdateTimerRef.current = null
+      scrollAndFocus()
+    }, 280)
+  }, [componentId, scrollRightToUpdate, updateButtonFocus.ref])
+
+  useNavigationComponentDidAppear(componentId, useCallback(() => {
+    if (openedForUpdate) focusUpdateButton()
+  }, [focusUpdateButton, openedForUpdate]))
+
   const handleCheckUpdate = async() => {
+    updateStatusRef.current = 'checking'
     setUpdateStatus('checking')
     setUpdateMessage('')
     setUpdateProgress({ total: 0, current: 0 })
     try {
       const result = await checkTVUpdate()
+      // 若检查在途期间外部触发了自动下载，不覆盖正在进行的下载态
+      if (!mountedRef.current || updateStatusRef.current !== 'checking') return
       if (result.hasUpdate && result.info) {
         setUpdateInfo(result.info)
+        updateStatusRef.current = 'available'
         setUpdateStatus('available')
         setUpdateMessage(tvText.updateAvailable)
       } else {
         setUpdateInfo(null)
+        updateStatusRef.current = 'latest'
         setUpdateStatus('latest')
         setUpdateMessage(tvText.updateLatest)
       }
     } catch (err: unknown) {
+      if (!mountedRef.current || updateStatusRef.current !== 'checking') return
+      updateStatusRef.current = 'error'
       setUpdateStatus('error')
       setUpdateMessage(getUpdateErrorText(err))
     }
   }
 
-  const handleDownloadUpdate = async() => {
-    if (!updateInfo) {
+  const handleDownloadUpdate = async(infoOverride?: TVUpdateInfo) => {
+    const targetInfo = infoOverride ?? updateInfo
+    if (!targetInfo) {
       await handleCheckUpdate()
       return
     }
+    if (updateStatusRef.current === 'downloading' || updateStatusRef.current === 'installing') return
+    setUpdateInfo(targetInfo)
+    updateStatusRef.current = 'downloading'
     setUpdateStatus('downloading')
-    setUpdateMessage('')
-    setUpdateProgress({ total: updateInfo.asset.size, current: 0 })
+    setUpdateMessage('正在下载新版本安装包，请稍候…')
+    setUpdateProgress({ total: targetInfo.asset.size, current: 0 })
     try {
-      await downloadTVUpdate(updateInfo, (total, current) => {
-        setUpdateProgress({ total, current })
+      await downloadTVUpdate(targetInfo, (total, current) => {
+        if (mountedRef.current) setUpdateProgress({ total, current })
       })
+      if (!mountedRef.current) return
+      updateStatusRef.current = 'downloaded'
       setUpdateStatus('downloaded')
       setUpdateMessage(tvText.updateDownloaded)
+      focusUpdateButton()
     } catch (err: unknown) {
+      if (!mountedRef.current) return
+      updateStatusRef.current = 'error'
       setUpdateStatus('error')
       setUpdateMessage(getUpdateErrorText(err))
+      focusUpdateButton()
     }
   }
 
   const handleInstallUpdate = async() => {
+    updateStatusRef.current = 'installing'
     setUpdateStatus('installing')
     setUpdateMessage(tvText.installConfirmTip)
     try {
       await installTVUpdate(getDownloadedTVUpdatePath())
+      if (!mountedRef.current) return
+      updateStatusRef.current = 'downloaded'
       setUpdateStatus('downloaded')
     } catch (err: unknown) {
+      if (!mountedRef.current) return
+      updateStatusRef.current = 'error'
       setUpdateStatus('error')
       setUpdateMessage(getUpdateErrorText(err))
     }
@@ -274,12 +331,45 @@ function TVSettings({ componentId }: { componentId: string }) {
       case 'downloaded':
         await handleInstallUpdate()
         return
+      case 'error':
+        if (updateInfo) await handleDownloadUpdate(updateInfo)
+        else await handleCheckUpdate()
+        return
       default:
         await handleCheckUpdate()
     }
   }
 
+  const applyPendingUpdateRef = useRef<(pending: PendingTVUpdateAction) => void>(() => { })
+  applyPendingUpdateRef.current = (pending: PendingTVUpdateAction) => {
+    // 若二维码弹层正好打开，先收起避免遮挡更新进度并释放遮罩让路计数
+    setLanRunning(false)
+    setQrImage('')
+    setQrUrl('')
+    setUpdateInfo(pending.info)
+    focusUpdateButton()
+    if (updateStatusRef.current === 'downloading' || updateStatusRef.current === 'installing') return
+    if (updateStatusRef.current === 'downloaded' && updateInfo?.version === pending.info.version && getDownloadedTVUpdatePath()) return
+    if (pending.autoDownload) {
+      void handleDownloadUpdate(pending.info)
+      return
+    }
+    updateStatusRef.current = 'available'
+    setUpdateStatus('available')
+    setUpdateMessage(tvText.updateAvailable)
+  }
 
+  useEffect(() => {
+    const initialPending = consumePendingTVUpdateAction()
+    if (initialPending) applyPendingUpdateRef.current(initialPending)
+    const onPendingUpdate = () => {
+      if (!mountedRef.current || !isActiveTVFocusScope(componentId)) return
+      const pending = consumePendingTVUpdateAction()
+      if (pending) applyPendingUpdateRef.current(pending)
+    }
+    global.app_event.on('tvPendingUpdateReady', onPendingUpdate)
+    return () => { global.app_event.off('tvPendingUpdateReady', onPendingUpdate) }
+  }, [componentId])
 
   // 手机互联会话状态（v1.9.25 全局单例化：二维码只是展示窗口，会话独立于本组件存活）
   const [tvLanSession, setTvLanSessionState] = useState({ running: false, url: '', phoneConnected: false })
@@ -348,30 +438,40 @@ function TVSettings({ componentId }: { componentId: string }) {
     const openedAt = Date.now()
     let longTimer: ReturnType<typeof setTimeout> | null = null
     let longFired = false
+    let selectDownOnQr = false
     const clearLongTimer = () => { if (longTimer) { clearTimeout(longTimer); longTimer = null } }
     const unsub = onTVRemoteEvent(({ eventType, eventKeyAction, repeatCount }) => {
       if (eventType === 'select') {
-        if (eventKeyAction === 0 && repeatCount > 0 && !longFired && !isTVDialogVisible()) {
+        if (eventKeyAction === 0 && repeatCount > 0 && !longFired && selectDownOnQr && !isTVDialogVisible()) {
           // 固件有连发：立即按长按处理
           clearLongTimer()
           longFired = true
+          selectDownOnQr = false
           handleStopLanSession()
           return
         }
-        if (eventKeyAction === 0 && repeatCount === 0 && !isTVDialogVisible()) {
+        if (eventKeyAction === 0 && repeatCount === 0) {
+          if (isTVDialogVisible()) {
+            selectDownOnQr = false
+            return
+          }
           // 按下：起 550ms 兜底计时器
+          selectDownOnQr = true
           longFired = false
           clearLongTimer()
           longTimer = setTimeout(() => {
             longTimer = null
             longFired = true
+            selectDownOnQr = false
             handleStopLanSession()
           }, 550)
           return
         }
         if (eventKeyAction === 1) {
           clearLongTimer()
-          if (longFired) return // 长按触发后的松开：不收起弹层
+          const matchedDown = selectDownOnQr
+          selectDownOnQr = false
+          if (longFired || !matchedDown) return // 长按触发或由弹窗吃掉的按下：不收起弹层
           if (isTVDialogVisible()) return
           if (Date.now() - openedAt > 400) handleCloseLanImport() // 400ms 防抖：忽略打开弹层那次的余波
         }
@@ -523,7 +623,7 @@ function TVSettings({ componentId }: { componentId: string }) {
                     onFocus={() => { handleSourceItemFocus(focusKey) }}
                     onPress={() => { setApiSource(src.id) }}
                     onLongPress={() => { showSourceActionMenu(src) }}
-                    hasTVPreferredFocus={index === 0}
+                    hasTVPreferredFocus={index === 0 && !openedForUpdate}
                     nextFocusUp={index === 0 ? getActiveTabHandle() ?? undefined : getSourceHandle(prevSourceId) ?? undefined}
                     nextFocusRight={updateButtonFocus.getNodeHandle() ?? lanButtonFocus.getNodeHandle() ?? undefined}
                     nextFocusDown={getSourceHandle(nextSourceId) ?? undefined}
@@ -561,16 +661,18 @@ function TVSettings({ componentId }: { componentId: string }) {
             </Focusable>
           </TVSettingsPane>
 
-          <TVSettingsPane title={tvText.appUpdate} subtitle={tvText.appUpdateDesc} style={styles.updatePanel}>
-            <View style={styles.updateMeta}>
-              <TVText variant="caption" color={tvColors.subtext} numberOfLines={1}>{tvText.currentVersion}{dot}v{TV_CURRENT_VERSION}</TVText>
-              {updateInfo ? <TVText variant="caption" color={tvColors.primaryHigh} numberOfLines={1}>{tvText.latestVersion}{dot}v{updateInfo.version}</TVText> : null}
-              {updateInfo ? <TVText variant="caption" color={tvColors.subtext} numberOfLines={1}>{tvText.updatePackage}{dot}{updateInfo.asset.abi}{dot}{formatUpdateSize(updateInfo.asset.size)}</TVText> : null}
-              {updateProgressText ? <TVText variant="caption" color={tvColors.subtext} numberOfLines={1}>{tvText.downloadProgress}{dot}{updateProgressText}</TVText> : null}
-            </View>
-            <TVButton ref={updateButtonFocus.ref as any} label={updateButtonLabel} tone={updateStatus === 'available' || updateStatus === 'downloaded' ? 'primary' : 'dark'} onPress={() => { void handleUpdatePress() }} nextFocusUp={qualityButtonFocus.getNodeHandle() ?? undefined} nextFocusLeft={firstSourceFocus.getNodeHandle() ?? undefined} nextFocusDown={lanButtonFocus.getNodeHandle() ?? undefined} />
-            <TVText variant="caption" color={updateStatus === 'error' ? tvColors.warn : tvColors.primaryHigh} style={styles.message}>{updateMessage || tvText.installConfirmTip}</TVText>
-          </TVSettingsPane>
+          <View onLayout={event => { updatePaneYRef.current = event.nativeEvent.layout.y }}>
+            <TVSettingsPane title={tvText.appUpdate} subtitle={tvText.appUpdateDesc} style={styles.updatePanel}>
+              <View style={styles.updateMeta}>
+                <TVText variant="caption" color={tvColors.subtext} numberOfLines={1}>{tvText.currentVersion}{dot}v{TV_CURRENT_VERSION}</TVText>
+                {updateInfo ? <TVText variant="caption" color={tvColors.primaryHigh} numberOfLines={1}>{tvText.latestVersion}{dot}v{updateInfo.version}</TVText> : null}
+                {updateInfo ? <TVText variant="caption" color={tvColors.subtext} numberOfLines={1}>{tvText.updatePackage}{dot}{updateInfo.asset.abi}{dot}{formatUpdateSize(updateInfo.asset.size)}</TVText> : null}
+                {updateProgressText ? <TVText variant="caption" color={tvColors.subtext} numberOfLines={1}>{tvText.downloadProgress}{dot}{updateProgressText}</TVText> : null}
+              </View>
+              <TVButton ref={updateButtonFocus.ref as any} hasTVPreferredFocus={openedForUpdate} label={updateButtonLabel} tone={updateStatus === 'available' || updateStatus === 'downloaded' ? 'primary' : 'dark'} onTVFocusChange={focused => { if (focused) scrollRightToUpdate() }} onPress={() => { void handleUpdatePress() }} nextFocusUp={qualityButtonFocus.getNodeHandle() ?? undefined} nextFocusLeft={firstSourceFocus.getNodeHandle() ?? undefined} nextFocusDown={lanButtonFocus.getNodeHandle() ?? undefined} />
+              <TVText variant="caption" color={updateStatus === 'error' ? tvColors.warn : tvColors.primaryHigh} style={styles.message}>{updateMessage || tvText.installConfirmTip}</TVText>
+            </TVSettingsPane>
+          </View>
 
           <TVSettingsPane title={tvText.importApi} subtitle={tvText.inputRemoteApi} style={styles.importPanel}>
             {importMessage ? <TVText variant="caption" color={importMessage === tvText.importSuccess ? tvColors.primaryHigh : tvColors.warn} style={styles.message}>{importMessage}</TVText> : null}

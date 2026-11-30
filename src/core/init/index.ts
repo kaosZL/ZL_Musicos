@@ -1,4 +1,4 @@
-import { initSetting, showPactModal, updateSetting } from '@/core/common'
+import { initSetting, showPactModal } from '@/core/common'
 import registerPlaybackService from '@/plugins/player/service'
 import initTheme from './theme'
 import initI18n from './i18n'
@@ -27,9 +27,6 @@ const handlePushedHomeScreen = async() => {
   const isTVMode = getCachedIsTV()
 
   if (!isTVMode) await cheatTip()
-  if (isTVMode && !settingState.setting['common.isAgreePact']) {
-    updateSetting({ 'common.isAgreePact': true })
-  }
 
   if (settingState.setting['common.isAgreePact'] || isTVMode) {
     if (isFirstPush) {

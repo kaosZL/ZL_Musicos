@@ -13,6 +13,7 @@ export type TVPreferenceKey =
   | 'tv.showTouchBackButton'
   | 'tv.searchSystemIme'
   | 'tv.rememberLastSource'
+  | 'tv.autoCheckUpdate'
 
 export interface TVPreferenceItem {
   key: TVPreferenceKey
@@ -74,12 +75,17 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
   {
     id: 'source_startup',
     title: '音源与启动',
-    subtitle: '管理冷启动时的音源恢复策略',
+    subtitle: '管理冷启动时的音源恢复与自动更新策略',
     items: [
       {
         key: 'tv.rememberLastSource',
         title: '启动时记住上次使用的音源',
         desc: '开启后重启 App 自动恢复上次选中的自定义/预置音源；若已删除则自动回退到可用预置源',
+      },
+      {
+        key: 'tv.autoCheckUpdate',
+        title: '启动自动检查更新',
+        desc: '开启后每次启动约 10 秒自动静默检查新版本并弹窗提示，无新版本或离线不打扰',
       },
     ],
   },
@@ -162,4 +168,16 @@ export const resolveTVStartupApiSource = (params: {
  */
 export const shouldAutoPauseOnBackground = (isTV: boolean, backgroundPlayEnabled: boolean): boolean => {
   return isTV && !backgroundPlayEnabled
+}
+
+/** 首次安装或升级到含版权协议的版本后，未确认前必须展示 TV 版权与许可协议弹窗 */
+export const shouldShowTVPactModal = (pactAccepted: boolean): boolean => !pactAccepted
+
+/** 冷启动自动检查更新门控：需已同意协议、偏好开关开启、且本次启动尚未检查过 */
+export const shouldRunStartupAutoUpdate = (params: {
+  pactAccepted: boolean
+  autoCheckUpdate: boolean
+  alreadyCheckedThisSession: boolean
+}): boolean => {
+  return params.pactAccepted && params.autoCheckUpdate && !params.alreadyCheckedThisSession
 }
