@@ -45,6 +45,20 @@ export class AppEvent extends Event {
   }
 
   /**
+   * 手机扫码远程推送搜索关键词（搜索页接收后自动填入并触发搜索）
+   */
+  tvLanSearch(keyword: string) {
+    this.emit('tvLanSearch', keyword)
+  }
+
+  /**
+   * TV 搜索历史变更（电视端记录/删单条/清空 或 手机扫码远程清空后广播，供搜索页与手机互联快照同步）
+   */
+  tvSearchHistoryUpdated(history: string[]) {
+    this.emit('tvSearchHistoryUpdated', history)
+  }
+
+  /**
    * 音乐信息切换
    */
   musicToggled() {

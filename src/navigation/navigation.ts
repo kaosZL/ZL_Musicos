@@ -16,6 +16,7 @@ import {
   TV_DETAIL_SCREEN,
   TV_MYLIST_SCREEN,
   TV_RENAME_SCREEN,
+  TV_PREFERENCES_SCREEN,
   PACT_MODAL,
   SYNC_MODE_MODAL,
 } from './screenNames'
@@ -447,11 +448,12 @@ export const pushTVPlayerScreen = (componentId: string) => {
   })
 }
 
-export const pushTVSearchScreen = (componentId: string) => {
+export const pushTVSearchScreen = (componentId: string, initialKeyword?: string) => {
   const theme = themeState.theme
   void Navigation.push(componentId, {
     component: {
       name: TV_SEARCH_SCREEN,
+      passProps: initialKeyword ? { initialKeyword } : undefined,
       options: {
         topBar: {
           visible: false,
@@ -644,6 +646,37 @@ export const pushTVRenameScreen = (componentId: string, payload: { id: string, n
       passProps: {
         ...payload,
       },
+      options: {
+        topBar: {
+          visible: false,
+          height: 0,
+          drawBehind: false,
+        },
+        statusBar: {
+          drawBehind: true,
+          visible: false,
+          style: getStatusBarStyle(theme.isDark),
+        },
+        navigationBar: {
+          backgroundColor: TV_BACKGROUND_COLOR,
+        },
+        layout: {
+          componentBackgroundColor: TV_BACKGROUND_COLOR,
+        },
+        animations: {
+          push: TV_PUSH_ANIMATION,
+          pop: TV_POP_ANIMATION,
+        },
+      },
+    },
+  })
+}
+
+export const pushTVPreferencesScreen = (componentId: string) => {
+  const theme = themeState.theme
+  void Navigation.push(componentId, {
+    component: {
+      name: TV_PREFERENCES_SCREEN,
       options: {
         topBar: {
           visible: false,

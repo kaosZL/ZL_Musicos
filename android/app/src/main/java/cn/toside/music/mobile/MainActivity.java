@@ -7,11 +7,62 @@ import com.reactnativenavigation.NavigationActivity;
 import cn.toside.music.mobile.utils.UtilsEvent;
 
 public class MainActivity extends NavigationActivity {
+  /**
+   * 系统输入法（IME）激活期间放行标志（Issue #21）：
+   * TV 构建下默认全量截获方向/OK/返回键交 JS 焦点引擎；
+   * 当用户开启「搜索框调用电视自带输入法」并呼出软键盘时置 true，
+   * 把按键交还 Android 系统供输入法选字/上屏/返回收起，收起或页面退后台即刻复位。
+   */
+  private static volatile boolean imePassthrough = false;
+  // 记录在 !imePassthrough 下刚被消费的按键 DOWN，防止开启放行后同一按键的孤儿 repeat/UP 漏进 ReactEditText/IME
+  private long swallowedDownTime = -1;
+  private int swallowedKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+
+  public static void setImePassthrough(boolean enabled) {
+    imePassthrough = enabled;
+  }
+
+  @Override
+  protected void onStop() {
+    super.onStop();
+    // 应用退后台时兜底复位，杜绝异常退出导致返回 App 后遥控器失灵
+    imePassthrough = false;
+    swallowedDownTime = -1;
+    swallowedKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+  }
 
   @Override
   public boolean dispatchKeyEvent(KeyEvent event) {
+    if (BuildConfig.IS_TV_BUILD && imePassthrough) {
+      int code = event.getKeyCode();
+      // 1) 吞掉开启放行那一瞬间尚未松手的同一按键 repeat/UP（防止 KEYCODE_ENTER 的 UP 直接触发 ReactEditText.hideSoftKeyboard）
+      if (swallowedKeyCode != KeyEvent.KEYCODE_UNKNOWN && code == swallowedKeyCode && event.getDownTime() == swallowedDownTime) {
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+          swallowedDownTime = -1;
+          swallowedKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+        }
+        return true;
+      }
+      // 2) Android 会先把 BACK 交给 ImeInputStage（输入法窗口）；能落到 Activity.dispatchKeyEvent 说明输入法未消费
+      //    （软键盘已关/悬浮输入法/无输入法）→ 拦截 BACK 退出 IME 放行态并通知 JS blur，不再穿透 pop 整个搜索页
+      if (code == KeyEvent.KEYCODE_BACK) {
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+          imePassthrough = false;
+          UtilsEvent.sendImeExit();
+        }
+        return true;
+      }
+      return super.dispatchKeyEvent(event);
+    }
     boolean isTVRemoteEvent = dispatchTVRemoteEvent(event);
     if (BuildConfig.IS_TV_BUILD && isTVRemoteEvent && isHandledTVRemoteKey(event.getKeyCode())) {
+      if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+        swallowedDownTime = event.getDownTime();
+        swallowedKeyCode = event.getKeyCode();
+      } else if (event.getAction() == KeyEvent.ACTION_UP && event.getKeyCode() == swallowedKeyCode && event.getDownTime() == swallowedDownTime) {
+        swallowedDownTime = -1;
+        swallowedKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+      }
       return true;
     }
     return super.dispatchKeyEvent(event);

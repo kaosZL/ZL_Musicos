@@ -22,6 +22,7 @@ public class LanImportServer extends NanoHTTPD {
   private static volatile LanImportServer instance;
   private static volatile String sourcesJson = "{\"sources\":[]}";
   private static volatile String songlistsJson = "{\"lists\":[]}";
+  private static volatile String searchHistoryJson = "{\"history\":[]}";
   private static volatile LanListener listener;
   private static volatile byte[] pageHtml;
   private static volatile Context appContext;
@@ -157,6 +158,13 @@ public class LanImportServer extends NanoHTTPD {
     songlistsJson = (json == null || json.isEmpty()) ? "{\"lists\":[]}" : json;
   }
 
+  /**
+   * 电视端搜索历史快照（v1.9.27·253），供手机扫码搜歌页展示历史胶囊与联动清空。
+   */
+  public static void setSearchHistory(String json) {
+    searchHistoryJson = (json == null || json.isEmpty()) ? "{\"history\":[]}" : json;
+  }
+
   /** 数据同步状态快照（v1.9.25）：JS 侧推送，手机页轮询 /api/sync-status 读取。
    *  含 pendingMode 时表示电视正在等手机页选择「首次同步方式」。 */
   private static volatile String syncStatusJson = "{\"enabled\":false,\"connected\":false,\"message\":\"\",\"label\":\"未启用\",\"host\":\"\",\"pendingMode\":null}";
@@ -266,6 +274,9 @@ public class LanImportServer extends NanoHTTPD {
     if (Method.GET.equals(method) && "/api/sync-status".equals(uri)) {
       return json(syncStatusJson);
     }
+    if (Method.GET.equals(method) && "/api/search-history".equals(uri)) {
+      return json(searchHistoryJson);
+    }
     if (Method.GET.equals(method) && "/api/logs".equals(uri)) {
       // 使用 JSONArray 序列化，确保日志中的换行/制表/控制字符均合法转义，避免单条多行日志拖垮整个手机日志面板
       org.json.JSONArray arr = new org.json.JSONArray();
@@ -299,6 +310,17 @@ public class LanImportServer extends NanoHTTPD {
       if ("/api/activate".equals(uri)) {
         notify("activate", payload);
         return json("{\"ok\":true,\"message\":\"已提交\"}");
+      }
+      if ("/api/search".equals(uri)) {
+        // 手机扫码远程输歌名推到电视搜索（Issue #21）
+        notify("search", payload);
+        return json("{\"ok\":true,\"message\":\"已发送到电视搜索\"}");
+      }
+      if ("/api/search-history-clear".equals(uri)) {
+        // 手机扫码一键清空电视端搜索历史（先就地清快照确保紧随的 GET 一致，再通知 JS 清持久化与 UI）
+        searchHistoryJson = "{\"history\":[]}";
+        notify("search-history-clear", "");
+        return json("{\"ok\":true,\"message\":\"已清空电视端搜索历史\"}");
       }
       if ("/api/songlist".equals(uri)) {
         // 歌单导入：载荷里可能带 zip/crx/gzip 的 base64，先展开成文本再交给 JS 解析

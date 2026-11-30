@@ -16,6 +16,7 @@ import {
   TVDetail,
   TVMyList,
   TVRename,
+  TVPreferences,
 } from '@/screens'
 import { Provider } from '@/store/Provider'
 import TVRemoteFocusController from '@/components/TV/TVRemoteFocusController'
@@ -39,6 +40,7 @@ import {
   TV_DETAIL_SCREEN,
   TV_MYLIST_SCREEN,
   TV_RENAME_SCREEN,
+  TV_PREFERENCES_SCREEN,
 } from './screenNames'
 import VersionModal from './components/VersionModal'
 import PactModal from './components/PactModal'
@@ -80,6 +82,7 @@ export default () => {
   Navigation.registerComponent(TV_DETAIL_SCREEN, () => WrappedComponent(TVDetail))
   Navigation.registerComponent(TV_MYLIST_SCREEN, () => WrappedComponent(TVMyList))
   Navigation.registerComponent(TV_RENAME_SCREEN, () => WrappedComponent(TVRename))
+  Navigation.registerComponent(TV_PREFERENCES_SCREEN, () => WrappedComponent(TVPreferences))
 
   console.info('All screens have been registered...')
 }

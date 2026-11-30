@@ -6,6 +6,8 @@ import RNFS from 'react-native-fs'
 import { TV_PRESET_USER_API_CANDIDATES } from '@/config/tvPresetUserApi'
 import { parseUserApiScriptMeta } from '@/core/userApiWatchdog'
 import { syncActiveTVPresetCandidate } from '@/core/tvPresetUserApi'
+import settingState from '@/store/setting/state'
+import { debugLog } from '@/utils/nativeModules/utils'
 
 
 export const setUserApi = async(apiId: string) => {
@@ -15,12 +17,16 @@ export const setUserApi = async(apiId: string) => {
   const presetCandidate = TV_PRESET_USER_API_CANDIDATES.find(item => item.id === apiId)
   if (presetCandidate) {
     const script = await RNFS.readFileAssets(presetCandidate.assetPath, 'utf8')
+    // 异步 I/O 期间若用户已切换到其他音源，放弃加载以免覆盖新音源线程并卡死 apiInitPromise
+    if (settingState.setting['common.apiSource'] && settingState.setting['common.apiSource'] !== apiId) return
+    if (!script.trim()) throw new Error(`tv preset user api script is empty: ${presetCandidate.id}`)
     syncActiveTVPresetCandidate(presetCandidate.id)
     const meta = parseUserApiScriptMeta(script, {
       name: presetCandidate.name,
       author: presetCandidate.author,
       version: '1',
     })
+    debugLog(`[音源] 开始加载预置源: ${meta.name} (${presetCandidate.id})`)
     loadScript({
       id: presetCandidate.id,
       name: meta.name,
@@ -37,6 +43,9 @@ export const setUserApi = async(apiId: string) => {
   const target = state.list.find(api => api.id === apiId)
   if (!target) throw new Error('api not found')
   const script = await getUserApiScript(target.id)
+  if (settingState.setting['common.apiSource'] && settingState.setting['common.apiSource'] !== apiId) return
+  if (!script.trim()) throw new Error(`user api script is empty: ${target.id}`)
+  debugLog(`[音源] 开始加载自定义源: ${target.name} (${target.id})`)
   loadScript({ ...target, script })
 }
 

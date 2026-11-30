@@ -16,6 +16,11 @@ import { bootLog } from '@/utils/bootLog'
 import { cheatTip } from '@/utils/tools'
 import { getCachedIsTV } from '@/utils/tvMode'
 import { ensureTVPresetUserApi } from '@/core/tvPresetUserApi'
+import { state as userApiState } from '@/store/userApi/state'
+import { TV_PRESET_USER_API_CANDIDATES } from '@/config/tvPresetUserApi'
+import apiSourceInfo from '@/utils/musicSdk/api-source-info'
+import { resolveTVStartupApiSource } from '@/screens/TV/tvPreferences'
+import { debugLog } from '@/utils/nativeModules/utils'
 
 let isFirstPush = true
 const handlePushedHomeScreen = async() => {
@@ -57,8 +62,22 @@ export default async() => {
   bootLog('User Api inited.')
 
   if (getCachedIsTV()) {
-    await ensureTVPresetUserApi()
-    bootLog('TV preset User Api ensured.')
+    const startupDecision = resolveTVStartupApiSource({
+      rememberLastSource: setting['tv.rememberLastSource'] !== false,
+      savedApiSource: setting['common.apiSource'],
+      userApiIds: userApiState.list.map(item => item.id),
+      presetIds: TV_PRESET_USER_API_CANDIDATES.map(item => item.id),
+      removedSources: setting['common.tvRemovedSources'] ?? [],
+      builtinIds: apiSourceInfo.filter(item => !item.disabled).map(item => item.id),
+    })
+    if (startupDecision.mode === 'saved') {
+      debugLog(`[音源] 启动恢复上次音源: ${startupDecision.apiId}`)
+      setApiSource(startupDecision.apiId)
+      bootLog(`TV restored last Api: ${startupDecision.apiId}`)
+    } else {
+      await ensureTVPresetUserApi()
+      bootLog('TV preset User Api ensured.')
+    }
   } else {
     setApiSource(setting['common.apiSource'])
     bootLog('Api inited.')

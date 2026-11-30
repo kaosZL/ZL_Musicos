@@ -8,22 +8,27 @@ interface Props extends Omit<ComponentProps<typeof Focusable>, 'children'> {
   label: string
   iconName?: ComponentProps<typeof Icon>['name']
   primary?: boolean
+  light?: boolean
   size?: number
   style?: ViewStyle | ViewStyle[]
   textStyle?: TextStyle | TextStyle[]
   iconStyle?: TextStyle | TextStyle[]
 }
 
-const TVRoundControl = forwardRef<any, Props>(({ label, iconName, primary, size = 64, style, textStyle, iconStyle, ...props }, ref) => (
+const TVRoundControl = forwardRef<any, Props>(({ label, iconName, primary, light = false, size = 64, style, textStyle, iconStyle, ...props }, ref) => (
   <Focusable
     ref={ref}
     style={[
       styles.root,
       { width: size, height: size, borderRadius: size / 2 },
-      primary ? styles.primary : styles.normal,
+      light
+        ? (primary ? styles.primaryLight : styles.normalLight)
+        : (primary ? styles.primary : styles.normal),
       style,
     ]}
-    focusStyle={primary ? styles.primaryFocus : styles.focus}
+    focusStyle={light
+      ? (primary ? styles.primaryFocusLight : styles.focusLight)
+      : (primary ? styles.primaryFocus : styles.focus)}
     {...props}
   >
     {iconName
@@ -31,7 +36,7 @@ const TVRoundControl = forwardRef<any, Props>(({ label, iconName, primary, size 
           <Icon
             name={iconName}
             rawSize={Math.round(size * (primary ? 0.42 : 0.46))}
-            color={primary ? tvColors.bgDeep : tvColors.text}
+            color={light ? (primary ? '#FFFFFF' : '#111827') : (primary ? tvColors.bgDeep : tvColors.text)}
             style={[styles.icon, { width: size, height: size, lineHeight: size }, iconStyle]}
           />
         )
@@ -45,7 +50,9 @@ const TVRoundControl = forwardRef<any, Props>(({ label, iconName, primary, size 
                 lineHeight: size,
                 fontSize: Math.round(size * (primary ? 0.44 : 0.48)),
               },
-              primary ? styles.primaryText : null,
+              light
+                ? (primary ? styles.primaryTextLight : styles.textLight)
+                : (primary ? styles.primaryText : null),
               textStyle,
             ]}
             numberOfLines={1}
@@ -71,6 +78,14 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     backgroundColor: tvColors.text,
     borderColor: tvColors.text,
   },
+  normalLight: {
+    backgroundColor: 'rgba(15,23,42,0.08)',
+    borderColor: 'rgba(15,23,42,0.16)',
+  },
+  primaryLight: {
+    backgroundColor: '#111827',
+    borderColor: '#111827',
+  },
   focus: {
     backgroundColor: 'rgba(255,255,255,0.22)',
     borderColor: tvColors.text,
@@ -79,12 +94,25 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     backgroundColor: '#ffffff',
     borderColor: tvColors.primaryHigh,
   },
+  focusLight: {
+    backgroundColor: 'rgba(29,78,216,0.16)',
+    borderColor: '#1D4ED8',
+    borderWidth: 2,
+  },
+  primaryFocusLight: {
+    backgroundColor: '#1D4ED8',
+    borderColor: '#1E40AF',
+    borderWidth: 2,
+  },
   text: {
     color: tvColors.text,
     fontWeight: '900',
     includeFontPadding: false,
     textAlign: 'center',
     textAlignVertical: 'center',
+  },
+  textLight: {
+    color: '#111827',
   },
   icon: {
     includeFontPadding: false,
@@ -93,6 +121,9 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   primaryText: {
     color: tvColors.bgDeep,
+  },
+  primaryTextLight: {
+    color: '#FFFFFF',
   },
 }
 

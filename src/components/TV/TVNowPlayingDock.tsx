@@ -7,18 +7,19 @@ interface Props {
   progressPercent: number
   now: string
   total: string
+  light?: boolean
   style?: ViewStyle | ViewStyle[]
   controlsStyle?: ViewStyle | ViewStyle[]
 }
 
-const TVNowPlayingDock = ({ progressPercent, now, total, style, controlsStyle, children }: PropsWithChildren<Props>) => (
+const TVNowPlayingDock = ({ progressPercent, now, total, light = false, style, controlsStyle, children }: PropsWithChildren<Props>) => (
   <View style={[styles.root, style]}>
-    <View style={styles.progressTrack}>
-      <View style={[styles.progressBar, { width: `${Math.max(0, Math.min(progressPercent, 100))}%` }]} />
+    <View style={[styles.progressTrack, light ? styles.progressTrackLight : null]}>
+      <View style={[styles.progressBar, light ? styles.progressBarLight : null, { width: `${Math.max(0, Math.min(progressPercent, 100))}%` }]} />
     </View>
     <View style={styles.timeRow}>
-      <TVText variant="caption">{now}</TVText>
-      <TVText variant="caption">{total}</TVText>
+      <TVText variant="caption" color={light ? '#374151' : undefined}>{now}</TVText>
+      <TVText variant="caption" color={light ? '#374151' : undefined}>{total}</TVText>
     </View>
     <View style={[styles.controls, controlsStyle]}>{children}</View>
   </View>
@@ -35,10 +36,16 @@ const styles: Record<string, ViewStyle> = {
     backgroundColor: 'rgba(255,255,255,0.18)',
     overflow: 'hidden',
   },
+  progressTrackLight: {
+    backgroundColor: 'rgba(15,23,42,0.14)',
+  },
   progressBar: {
     height: '100%',
     borderRadius: 999,
     backgroundColor: tvColors.text,
+  },
+  progressBarLight: {
+    backgroundColor: '#111827',
   },
   timeRow: {
     flexDirection: 'row',

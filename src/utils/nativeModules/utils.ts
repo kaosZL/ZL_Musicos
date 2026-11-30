@@ -52,6 +52,27 @@ export const debugLog = (message: string) => {
   try { UtilsModule.debugLog(message) } catch { /* 原生侧不可用时静默 */ }
 }
 
+// 系统输入法弹出期间放行遥控器按键给 Android 系统（Issue #21）
+export const setImePassthrough = (enabled: boolean) => {
+  try { UtilsModule.setImePassthrough(enabled) } catch { /* 原生侧不可用时静默 */ }
+}
+
+// 原生侧因返回键退出 IME 放行态时通知 JS 侧同步 blur 与复位
+export const onImeExit = (handler: () => void): (() => void) => {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+    const eventEmitter = new NativeEventEmitter(UtilsModule)
+    const eventListener = eventEmitter.addListener('ime-exit', () => {
+      handler()
+    })
+    return () => {
+      eventListener.remove()
+    }
+  } catch {
+    return () => { }
+  }
+}
+
 export const isTVDevice = UtilsModule.isTVDevice as () => Promise<boolean>
 
 export const requestTVFocus = UtilsModule.requestTVFocus as (reactTag: number) => void
@@ -163,6 +184,10 @@ export const pushLanSyncStatus = async(syncStatusJson: string): Promise<void> =>
 
 export const pushLanSonglistExport = async(json: string): Promise<void> => {
   await UtilsModule.pushLanSonglistExport(json)
+}
+
+export const pushLanSearchHistory = async(historyJson: string): Promise<void> => {
+  try { await UtilsModule.pushLanSearchHistory(historyJson) } catch { /* 原生侧不可用时静默 */ }
 }
 
 export const onLanSourceEvent = (handler: (event: { action: string, payload: string }) => void): (() => void) => {

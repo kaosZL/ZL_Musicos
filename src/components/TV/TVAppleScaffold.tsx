@@ -9,32 +9,45 @@ import TVFadeOverlay from './TVFadeOverlay'
 interface Props {
   image?: string | null
   immersive?: boolean
+  themeMode?: 'dark' | 'light'
   style?: ViewStyle | ViewStyle[]
   contentStyle?: ViewStyle | ViewStyle[]
 }
 
-const TVAppleScaffold = ({ image, immersive, style, contentStyle, children }: PropsWithChildren<Props>) => {
+const TVAppleScaffold = ({ image, immersive, themeMode = 'dark', style, contentStyle, children }: PropsWithChildren<Props>) => {
   const { isUhd, s } = useTVScale()
+  const isLight = themeMode === 'light'
   const ambientInset = isUhd ? s(78) : s(150)
   const blurRadius = isUhd ? (immersive ? 32 : 26) : (immersive ? 58 : 48)
 
   return (
-    <View style={[styles.root, style]}>
+    <View style={[styles.root, isLight ? styles.rootLight : null, style]}>
       {image ? (
         <ImageBackground
           source={{ uri: image, headers: defaultHeaders }}
           blurRadius={blurRadius}
           resizeMode="cover"
-          style={[styles.ambientImage, { left: -ambientInset, right: -ambientInset, top: -ambientInset, bottom: -ambientInset }, immersive ? styles.immersiveAmbientImage : null]}
+          style={[
+            styles.ambientImage,
+            { left: -ambientInset, right: -ambientInset, top: -ambientInset, bottom: -ambientInset },
+            immersive ? styles.immersiveAmbientImage : null,
+            isLight ? styles.lightAmbientImage : null,
+          ]}
         >
-          <View style={[styles.ambientScrim, immersive ? styles.immersiveAmbientScrim : null]} />
+          <View style={[styles.ambientScrim, immersive ? styles.immersiveAmbientScrim : null, isLight ? styles.lightAmbientScrim : null]} />
         </ImageBackground>
       ) : null}
-      <View style={[styles.baseWash, image ? styles.imageBaseWash : null, immersive && image ? styles.immersiveBaseWash : null]} />
-      <View style={[styles.softWash, image ? styles.imageSoftWash : null]} />
-      <View style={[styles.vignette, image ? styles.imageVignette : null, immersive && image ? styles.immersiveVignette : null]} />
-      <TVFadeOverlay height={s(180)} peak={0.36} direction="down" />
-      <TVFadeOverlay height={immersive ? s(310) : s(260)} peak={immersive ? 0.46 : 0.44} direction="up" />
+      {isLight ? (
+        <View style={styles.lightBaseWash} />
+      ) : (
+        <>
+          <View style={[styles.baseWash, image ? styles.imageBaseWash : null, immersive && image ? styles.immersiveBaseWash : null]} />
+          <View style={[styles.softWash, image ? styles.imageSoftWash : null]} />
+          <View style={[styles.vignette, image ? styles.imageVignette : null, immersive && image ? styles.immersiveVignette : null]} />
+          <TVFadeOverlay height={s(180)} peak={0.36} direction="down" />
+          <TVFadeOverlay height={immersive ? s(310) : s(260)} peak={immersive ? 0.46 : 0.44} direction="up" />
+        </>
+      )}
       <View style={[styles.content, contentStyle]}>{children}</View>
       <TVDialogHost />
     </View>
@@ -45,6 +58,23 @@ const styles: Record<string, ViewStyle> = {
   root: {
     flex: 1,
     backgroundColor: tvColors.bgDeep,
+  },
+  rootLight: {
+    backgroundColor: '#F5F6FA',
+  },
+  lightAmbientImage: {
+    opacity: 0.16,
+  },
+  lightAmbientScrim: {
+    backgroundColor: 'rgba(245,246,250,0.78)',
+  },
+  lightBaseWash: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(245,246,250,0.72)',
   },
   ambientImage: {
     position: 'absolute',

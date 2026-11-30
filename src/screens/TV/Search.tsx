@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type MutableRefObject } from 'react'
-import { FlatList, ScrollView, TextInput, View, findNodeHandle, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
+import { AppState, FlatList, Image, Keyboard, Pressable, ScrollView, TextInput, View, findNodeHandle, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
@@ -8,17 +8,25 @@ import TVMusicRow from '@/components/TV/TVMusicRow'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import TVSearchKeyboard from '@/components/TV/TVSearchKeyboard'
 import Focusable from '@/components/TV/Focusable'
+import { showTVDialog, isTVDialogVisible } from '@/components/TV/TVDialog'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { search } from '@/core/search/music'
+import { cancelOnlineTipSearch, getCachedOnlineHotSearch, getCachedOnlineTipSearch, getOnlineHotSearch, getOnlineTipSearch } from '@/core/searchSuggest'
+import { mergeHotWords, mergeSearchSuggestions } from '@/core/searchSuggestLogic'
 import { matchHotSearch, matchExactPinyin, type HotSearchItem } from '@/config/hotSongs'
 import searchMusicState from '@/store/search/music/state'
 import { pushTVPlayerScreen } from '@/navigation/navigation'
+import { useNavigationComponentDidDisappear } from '@/navigation/hooks'
 import { getListMusics, setTempList } from '@/core/list'
 import { playList } from '@/core/player/player'
-import { getData, saveData } from '@/plugins/storage'
+import { clearTVSearchHistory, loadTVSearchHistory, recordTVSearchHistory, removeTVSearchHistory } from '@/core/tvSearchHistory'
+import { useSettingValue } from '@/store/setting/hook'
+import { startTvLanSession } from '@/core/tvLan'
+import { debugLog, generateQRCodeBase64, onImeExit, onTVRemoteEvent, setImePassthrough } from '@/utils/nativeModules/utils'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
-import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
+import { focusTVTargetByRef, getActiveTVFocusScope, isActiveTVFocusScope, setTVDialogActive } from '@/components/TV/tvFocusManager'
+import { registerTVBack } from '@/components/TV/tvBackManager'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { usePlayerMusicInfo } from '@/store/player/hook'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
@@ -45,12 +53,30 @@ const getHandleFromMap = (mapRef: MutableRefObject<FocusRefMap>, key?: string | 
   return node ? findNodeHandle(node) : null
 }
 
-function TVSearch({ componentId }: { componentId: string }) {
+const searchScopeIds = new Set<string>()
+/** 当前栈顶活动屏是否已经是搜索页（供手机远程搜歌决定直接触发还是先跳搜索页） */
+export const isTVSearchScreenActive = () => {
+  const active = getActiveTVFocusScope()
+  return !!active && searchScopeIds.has(active)
+}
+
+function TVSearch({ componentId, initialKeyword }: { componentId: string, initialKeyword?: string }) {
   const musicInfo = usePlayerMusicInfo()
-  const [text, setText] = useState('')
+  const searchSystemIme = !!useSettingValue('tv.searchSystemIme')
+  const [text, setText] = useState(initialKeyword ?? '')
+  const [onlineHotWords, setOnlineHotWords] = useState<string[]>(() => getCachedOnlineHotSearch())
+  const [onlineTipState, setOnlineTipState] = useState<{ query: string, list: string[] }>({ query: '', list: [] })
+  const [qrImage, setQrImage] = useState('')
+  const [qrUrl, setQrUrl] = useState('')
   const [searchHistory, setSearchHistory] = useState<string[]>([])
+  const searchHistoryRef = useRef<string[]>([])
   const historyRefs = useRef<FocusRefMap>({})
+  const notifiedHistoryNodes = useRef<FocusRefMap>({})
   const clearHistoryFocus = useTVFocusRef()
+  const notifiedClearHistoryNodeRef = useRef<FocusNode>(null)
+  const focusedHistoryKeyRef = useRef<string | null>(null)
+  const firstHotLabelRef = useRef('')
+  const prevKeyboardTopUpsRef = useRef<Array<number | undefined>>([])
   const [results, setResults] = useState<LX.Music.MusicInfoOnline[]>([])
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -59,6 +85,8 @@ function TVSearch({ componentId }: { componentId: string }) {
   const sourceOptions = searchMusicState.sources
   const [source, setSource] = useState<typeof searchMusicState.source>(sourceOptions.includes(searchMusicState.source) ? searchMusicState.source : sourceOptions[0])
   const queueFocusRefresh = useTVFocusRefresh()
+  const inputBoxFocus = useTVFocusRef()
+  const lanSearchFocus = useTVFocusRef()
   const searchButtonFocus = useTVFocusRef()
   const firstResultFocus = useTVFocusRef()
   const firstKeyboardKeyFocus = useRef<FocusNode>(null)
@@ -69,55 +97,294 @@ function TVSearch({ componentId }: { componentId: string }) {
   const loadMoreFocus = useTVFocusRef()
   const playAllFocus = useTVFocusRef()
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null)
+  const imeActiveRef = useRef(false)
   const listRef = useRef<FlatList<LX.Music.MusicInfoOnline>>(null)
   const resultRefs = useRef<FocusRefMap>({})
   const notifiedResultNodes = useRef<FocusRefMap>({})
   const hotRefs = useRef<FocusRefMap>({})
+  const notifiedHotNodes = useRef<FocusRefMap>({})
   const mountedRef = useRef(true)
+  const tipSeqRef = useRef(0)
   const pendingLoadMoreTargetRef = useRef<{ index: number, key: string, until: number } | null>(null)
   const loadMoreFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const qrOpeningRef = useRef(false)
+  const qrOpenSeqRef = useRef(0)
+
+  useEffect(() => {
+    searchScopeIds.add(componentId)
+    return () => { searchScopeIds.delete(componentId) }
+  }, [componentId])
+
+  // 系统输入法放行回收（多层防死锁：keyboardDidHide / 原生 BACK 退出 / AppState 退后台 / onBlur / onSubmitEditing / 离屏 / 卸载或关开关）
+  const releaseImePassthrough = useCallback(() => {
+    const wasActive = imeActiveRef.current
+    imeActiveRef.current = false
+    setImePassthrough(false)
+    if (wasActive) debugLog('搜索: 释放系统输入法按键放行')
+  }, [])
+
+  const activateSystemIme = useCallback(() => {
+    if (!searchSystemIme) return
+    imeActiveRef.current = true
+    // 始终无条件同步原生侧（防止 Activity.onStop 复位原生标志后 JS 侧引用陈旧而跳过设置）
+    setImePassthrough(true)
+    debugLog('搜索: 开启系统输入法按键放行')
+    if (inputRef.current?.isFocused?.()) {
+      // RN TextInputState.focusTextInput 对已聚焦实例是 no-op：先 blur 再下一帧 focus 重新唤起软键盘
+      inputRef.current.blur()
+      requestAnimationFrame(() => {
+        if (mountedRef.current && imeActiveRef.current) inputRef.current?.focus()
+      })
+      return
+    }
+    inputRef.current?.focus()
+  }, [searchSystemIme])
+
+  // 手机扫码输歌名二维码弹层（复用全局单例局域网服务）
+  const handleCloseQr = useCallback(() => {
+    qrOpenSeqRef.current += 1
+    qrOpeningRef.current = false
+    setQrImage('')
+    setQrUrl('')
+  }, [])
+
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      qrOpenSeqRef.current += 1
+      qrOpeningRef.current = false
+      releaseImePassthrough()
       if (loadMoreFocusTimerRef.current) clearTimeout(loadMoreFocusTimerRef.current)
     }
-  }, [])
-  const getHistoryHandle = (id?: string | null) => getHandleFromMap(historyRefs, id)
-  const bindHistoryRef = (id: string) => (node: FocusNode) => { historyRefs.current[id] = node }
+  }, [releaseImePassthrough])
 
-  const TV_SEARCH_HISTORY_KEY = 'tv_search_history'
-  // 搜索历史：加载 & 记录。
-  // 持久化必须走项目自带的 storage 插件：RN 环境没有 localStorage，
-  // 直接用 globalThis.localStorage 是静默空操作，历史离开页面就丢（09-19 审查发现）
   useEffect(() => {
-    void getData<string[]>(TV_SEARCH_HISTORY_KEY).then(saved => {
-      if (Array.isArray(saved) && saved.length) setSearchHistory(saved.filter(k => typeof k === 'string'))
-    }).catch(() => { })
+    if (!searchSystemIme) {
+      releaseImePassthrough()
+      return
+    }
+    // 开关在搜索页栈内被动态开启后，立即刷新一次焦点句柄，使 inputBoxHandle 生效
+    queueFocusRefresh()
+    const kbSub = Keyboard.addListener('keyboardDidHide', () => {
+      releaseImePassthrough()
+      inputRef.current?.blur()
+    })
+    const appSub = AppState.addEventListener('change', state => {
+      if (state !== 'active') {
+        releaseImePassthrough()
+        inputRef.current?.blur()
+      }
+    })
+    const offImeExit = onImeExit(() => {
+      releaseImePassthrough()
+      inputRef.current?.blur()
+    })
+    return () => {
+      kbSub.remove()
+      appSub.remove()
+      offImeExit()
+    }
+  }, [queueFocusRefresh, releaseImePassthrough, searchSystemIme])
+
+  const handleDisappear = useCallback(() => {
+    releaseImePassthrough()
+    inputRef.current?.blur()
+    handleCloseQr()
+  }, [handleCloseQr, releaseImePassthrough])
+  useNavigationComponentDidDisappear(componentId, handleDisappear)
+
+  const handleOpenLanSearch = useCallback(async() => {
+    if (qrOpeningRef.current) return
+    releaseImePassthrough()
+    inputRef.current?.blur()
+    qrOpeningRef.current = true
+    const seq = ++qrOpenSeqRef.current
+    try {
+      const session = await startTvLanSession()
+      const searchQrUrl = `${session.url}#search`
+      const qr = await generateQRCodeBase64(searchQrUrl, 560)
+      if (!mountedRef.current || seq !== qrOpenSeqRef.current || !isActiveTVFocusScope(componentId)) return
+      setQrUrl(searchQrUrl)
+      setQrImage(qr)
+    } catch (err: unknown) {
+      if (!mountedRef.current || seq !== qrOpenSeqRef.current || !isActiveTVFocusScope(componentId)) return
+      const detail = err instanceof Error ? err.message : ''
+      showTVDialog({
+        title: tvText.lanStartFailed,
+        message: detail ? `${tvText.lanStartFailed}：${detail}` : tvText.lanStartFailed,
+        buttons: [{ label: tvText.knowIt, tone: 'primary' }],
+      })
+    } finally {
+      if (seq === qrOpenSeqRef.current) qrOpeningRef.current = false
+    }
+  }, [componentId, releaseImePassthrough])
+
+  useEffect(() => {
+    if (!qrImage) return
+    setTVDialogActive(true)
+    const openedAt = Date.now()
+    let selectDownOnQr = false
+    const unsub = onTVRemoteEvent(({ eventType, eventKeyAction, repeatCount }) => {
+      if (eventType !== 'select' || repeatCount > 0) return
+      if (!isActiveTVFocusScope(componentId)) return
+      if (eventKeyAction === 0) {
+        selectDownOnQr = !isTVDialogVisible() && Date.now() - openedAt > 400
+        return
+      }
+      if (eventKeyAction === 1 && selectDownOnQr) {
+        selectDownOnQr = false
+        if (!isTVDialogVisible()) handleCloseQr()
+      }
+    })
+    const unregisterBack = registerTVBack({
+      z: 200,
+      componentId,
+      handler: () => {
+        if (isTVDialogVisible()) return false
+        handleCloseQr()
+        return true
+      },
+    })
+    return () => {
+      setTVDialogActive(false)
+      unsub()
+      unregisterBack()
+    }
+  }, [componentId, handleCloseQr, qrImage])
+  const getHistoryHandle = (id?: string | null) => getHandleFromMap(historyRefs, id)
+  const bindHistoryRef = (id: string) => (node: FocusNode) => {
+    historyRefs.current[id] = node
+    // 不可在 !node 时清除 notifiedHistoryNodes：内联 ref 回调在每次 commit 都会先传 null 再传同节点，
+    // 清掉缓存会造成每帧触发 queueFocusRefresh 的 60FPS 死循环（见 TVSearchKeyboard.tsx 注释）
+    if (!node) return
+    if (notifiedHistoryNodes.current[id] !== node) {
+      notifiedHistoryNodes.current[id] = node
+      queueFocusRefresh()
+    }
+  }
+  const bindClearHistoryRef = useCallback((node: FocusNode) => {
+    clearHistoryFocus.ref.current = node as any
+    if (!node) return
+    if (notifiedClearHistoryNodeRef.current !== node) {
+      notifiedClearHistoryNodeRef.current = node
+      queueFocusRefresh()
+    }
+  }, [clearHistoryFocus.ref, queueFocusRefresh])
+
+  const focusFallbackAfterHistoryClear = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (!mountedRef.current || !isActiveTVFocusScope(componentId)) return
+      const hotNode = firstHotLabelRef.current ? hotRefs.current[firstHotLabelRef.current] : null
+      void focusTVTargetByRef(hotNode ?? firstKeyboardKeyFocus.current ?? (searchButtonFocus.ref.current as FocusNode))
+      queueFocusRefresh()
+    })
+  }, [componentId, queueFocusRefresh, searchButtonFocus.ref])
+
+  // 搜索历史：加载、双向同步（手机扫码远程清空/搜索实时更新，且处理远程清空导致的焦点悬空）
+  useEffect(() => {
+    let alive = true
+    void loadTVSearchHistory().then(saved => {
+      if (!alive) return
+      searchHistoryRef.current = saved
+      setSearchHistory(saved)
+    })
+    const onHistoryUpdated = (next: string[]) => {
+      if (!mountedRef.current) return
+      const hadHistory = searchHistoryRef.current.length > 0
+      searchHistoryRef.current = next
+      setSearchHistory(next)
+      const activeHistKey = focusedHistoryKeyRef.current
+      if (hadHistory && next.length === 0) {
+        if (activeHistKey && isActiveTVFocusScope(componentId)) {
+          focusedHistoryKeyRef.current = null
+          focusFallbackAfterHistoryClear()
+        } else {
+          queueFocusRefresh()
+        }
+      } else if (activeHistKey && activeHistKey !== '__clear__' && !next.includes(activeHistKey)) {
+        focusedHistoryKeyRef.current = null
+        if (isActiveTVFocusScope(componentId)) {
+          requestAnimationFrame(() => {
+            if (!mountedRef.current || !isActiveTVFocusScope(componentId)) return
+            void focusTVTargetByRef(historyRefs.current[next[0]] ?? (clearHistoryFocus.ref.current as FocusNode))
+            queueFocusRefresh()
+          })
+        }
+      }
+    }
+    global.app_event.on('tvSearchHistoryUpdated', onHistoryUpdated)
+    return () => {
+      alive = false
+      global.app_event.off('tvSearchHistoryUpdated', onHistoryUpdated)
+    }
+  }, [clearHistoryFocus.ref, componentId, focusFallbackAfterHistoryClear, queueFocusRefresh])
+
+  // 联网实时热搜（会话级缓存，静默容错不影响首屏与离线使用）
+  useEffect(() => {
+    let alive = true
+    void getOnlineHotSearch().then(words => {
+      if (alive && words.length) setOnlineHotWords(words)
+    })
+    return () => { alive = false }
   }, [])
+
+  // 本地秒出 + 联网 240ms 防抖搜索联想（支持首字母/全拼/中文，请求序号守卫防旧响应覆盖）
+  useEffect(() => {
+    const query = text.trim()
+    const key = query.toLowerCase()
+    const seq = ++tipSeqRef.current
+    if (!query) {
+      cancelOnlineTipSearch()
+      setOnlineTipState(prev => (prev.query ? { query: '', list: [] } : prev))
+      return
+    }
+    const cached = getCachedOnlineTipSearch(query)
+    if (cached) {
+      cancelOnlineTipSearch()
+      setOnlineTipState({ query: key, list: cached })
+      return
+    }
+    const timer = setTimeout(() => {
+      void getOnlineTipSearch(query).then(list => {
+        if (!mountedRef.current || seq !== tipSeqRef.current) return
+        setOnlineTipState({ query: key, list })
+      })
+    }, 240)
+    return () => {
+      clearTimeout(timer)
+      cancelOnlineTipSearch()
+    }
+  }, [text])
 
   const recordSearch = useCallback((keyword: string) => {
     const k = keyword.trim()
     if (!k) return
-    setSearchHistory(prev => {
-      const next = [k, ...prev.filter(h => h !== k)].slice(0, 8)
-      void saveData(TV_SEARCH_HISTORY_KEY, next).catch(() => { })
-      return next
-    })
+    void recordTVSearchHistory(k)
   }, [])
 
-  // 历史管理（09-20 需求）：长按单条删除、一键清空
+  // 历史管理（09-20 需求）：长按单条删除、一键清空（清空或删光后主动把焦点迁回热搜/键盘，防止焦点悬空）
   const removeHistory = useCallback((keyword: string) => {
-    setSearchHistory(prev => {
-      const next = prev.filter(h => h !== keyword)
-      void saveData(TV_SEARCH_HISTORY_KEY, next).catch(() => { })
-      return next
+    void removeTVSearchHistory(keyword).then(next => {
+      if (!mountedRef.current || !isActiveTVFocusScope(componentId)) return
+      if (next.length === 0) {
+        focusFallbackAfterHistoryClear()
+      } else {
+        requestAnimationFrame(() => {
+          if (!mountedRef.current || !isActiveTVFocusScope(componentId)) return
+          void focusTVTargetByRef(historyRefs.current[next[0]] ?? (clearHistoryFocus.ref.current as FocusNode))
+          queueFocusRefresh()
+        })
+      }
     })
-  }, [])
+  }, [clearHistoryFocus.ref, componentId, focusFallbackAfterHistoryClear, queueFocusRefresh])
+
   const clearHistory = useCallback(() => {
-    setSearchHistory([])
-    void saveData(TV_SEARCH_HISTORY_KEY, []).catch(() => { })
-  }, [])
+    void clearTVSearchHistory().then(() => {
+      if (!mountedRef.current || !isActiveTVFocusScope(componentId)) return
+      focusFallbackAfterHistoryClear()
+    })
+  }, [componentId, focusFallbackAfterHistoryClear])
   const sourceRefs = useRef<FocusRefMap>({})
 
   const sourceTabs = useMemo(() => {
@@ -146,7 +413,15 @@ function TVSearch({ componentId }: { componentId: string }) {
   const getHotHandle = (id?: string | null) => getHandleFromMap(hotRefs, id)
   const getResultHandle = (key?: string | null) => getHandleFromMap(resultRefs, key)
   const getResultKey = useCallback((item: LX.Music.MusicInfoOnline) => `${item.source}_${item.id}`, [])
-  const bindHotRef = (id: string) => (node: FocusNode) => { hotRefs.current[id] = node }
+  const bindHotRef = (id: string) => (node: FocusNode) => {
+    hotRefs.current[id] = node
+    // 不可在 !node 时清 notifiedHotNodes，避免内联 ref 回调在每次 commit 先 null 后同节点触发 60FPS 死循环
+    if (!node) return
+    if (notifiedHotNodes.current[id] !== node) {
+      notifiedHotNodes.current[id] = node
+      queueFocusRefresh()
+    }
+  }
   const bindResultRef = (key: string, syncFirstResult = false) => (node: FocusNode) => {
     resultRefs.current[key] = node
     if (!node) return
@@ -178,6 +453,8 @@ function TVSearch({ componentId }: { componentId: string }) {
   // 慢的旧请求晚到会把新关键词的结果整表清掉（搜 A 慢、改搜 B 先回时必现）
   const searchSeqRef = useRef(0)
   const handleSearch = async(targetPage = 1, keywordOverride?: string, sourceOverride?: typeof source) => {
+    releaseImePassthrough()
+    inputRef.current?.blur()
     let keyword = (keywordOverride ?? text).trim()
     if (keywordOverride == null && /^[a-zA-Z]+$/.test(keyword)) {
       const exact = matchExactPinyin(keyword)
@@ -309,58 +586,194 @@ function TVSearch({ componentId }: { componentId: string }) {
   // submit 经 ref 转发拿最新一次渲染的 handleSearch，避免空依赖闭包读到旧 text
   const handleSearchRef = useRef(handleSearch)
   handleSearchRef.current = handleSearch
+  const initialSearchDoneRef = useRef(false)
+  useEffect(() => {
+    const cleaned = initialKeyword?.trim()
+    if (!cleaned || initialSearchDoneRef.current) return
+    initialSearchDoneRef.current = true
+    setText(cleaned)
+    void handleSearchRef.current(1, cleaned)
+  }, [initialKeyword])
+
+  useEffect(() => {
+    const onRemoteSearch = (keyword: string) => {
+      if (!isActiveTVFocusScope(componentId)) return
+      const cleaned = keyword.trim()
+      if (!cleaned) return
+      releaseImePassthrough()
+      inputRef.current?.blur()
+      handleCloseQr()
+      setText(cleaned)
+      void handleSearchRef.current(1, cleaned)
+    }
+    global.app_event.on('tvLanSearch', onRemoteSearch)
+    return () => { global.app_event.off('tvLanSearch', onRemoteSearch) }
+  }, [componentId, handleCloseQr, releaseImePassthrough])
   const handleKeyboardKey = useCallback((key: string) => { setText(value => `${value}${key}`) }, [])
   const handleKeyboardBackspace = useCallback(() => { setText(value => value.slice(0, -1)) }, [])
   const handleKeyboardClear = useCallback(() => { setText('') }, [])
   const handleKeyboardSubmit = useCallback(() => { void handleSearchRef.current() }, [])
   const hasMore = !!pageInfo.maxPage && pageInfo.page < pageInfo.maxPage
-  const suggestions: HotSearchItem[] = matchHotSearch(text)
+  const trimmedQueryKey = text.trim().toLowerCase()
+  const localSuggestions = useMemo(() => matchHotSearch(text, 8), [text])
+  const suggestions: HotSearchItem[] = useMemo(() => {
+    if (!trimmedQueryKey) return []
+    const activeOnlineTips = onlineTipState.query === trimmedQueryKey ? onlineTipState.list : []
+    return mergeSearchSuggestions(localSuggestions, activeOnlineTips, 8)
+  }, [localSuggestions, onlineTipState, trimmedQueryKey])
   const showSuggest = suggestions.length > 0
-  const displayItems: HotSearchItem[] = showSuggest ? suggestions : hotWords.map(word => ({ keyword: word, label: word, pinyin: word, abbr: word }))
+  const fallbackHotItems = useMemo(() => mergeHotWords(onlineHotWords, hotWords, 8), [onlineHotWords])
+  const displayItems: HotSearchItem[] = showSuggest ? suggestions : fallbackHotItems
+  firstHotLabelRef.current = displayItems[0]?.label ?? ''
+  const hasHistory = searchHistory.length > 0
   const firstHotHandle = getHotHandle(displayItems[0]?.label) ?? undefined
   const lastHotHandle = getHotHandle(displayItems[displayItems.length - 1]?.label) ?? firstHotHandle
+  const firstHistoryHandle = getHistoryHandle(searchHistory[0]) ?? undefined
+  const lastHistoryHandle = getHistoryHandle(searchHistory[searchHistory.length - 1]) ?? firstHistoryHandle
+  const clearHistoryHandle = clearHistoryFocus.getNodeHandle() ?? undefined
+  const inputBoxHandle = searchSystemIme ? (inputBoxFocus.getNodeHandle() ?? undefined) : undefined
+  const lanSearchHandle = lanSearchFocus.getNodeHandle() ?? undefined
   const searchButtonHandle = searchButtonFocus.getNodeHandle() ?? undefined
   const firstResultHandle = firstResultFocus.getNodeHandle() ?? undefined
   const keyboardHandle = getKeyboardHandle() ?? undefined
-  const keyboardTopRowFocusUps = Array.from({ length: 10 }, (_, colIndex) => {
+  const rawKeyboardTopRowFocusUps = Array.from({ length: 10 }, (_, colIndex) => {
+    if (hasHistory) {
+      if (colIndex === 9) return clearHistoryHandle ?? lastHistoryHandle ?? lastHotHandle
+      const histIndex = Math.min(searchHistory.length - 1, Math.floor(colIndex * searchHistory.length / 9))
+      return getHistoryHandle(searchHistory[histIndex]) ?? firstHistoryHandle ?? clearHistoryHandle ?? lastHotHandle
+    }
     const hotIndex = Math.min(displayItems.length - 1, Math.floor(colIndex * displayItems.length / 10))
     return getHotHandle(displayItems[hotIndex]?.label) ?? lastHotHandle
   })
+  // 保持数组引用稳定：只有句柄真正变化时才换数组，防止每次敲字击穿 memo(TVSearchKeyboard)
+  const keyboardTopRowFocusUps = (
+    prevKeyboardTopUpsRef.current.length === rawKeyboardTopRowFocusUps.length &&
+    prevKeyboardTopUpsRef.current.every((val, idx) => val === rawKeyboardTopRowFocusUps[idx])
+  )
+    ? prevKeyboardTopUpsRef.current
+    : (prevKeyboardTopUpsRef.current = rawKeyboardTopRowFocusUps)
 
   return (
     <TVAppleScaffold image={musicInfo.pic}>
-      <TVTopTabs items={createTVTabs(componentId, 'search')} activeId="search" nextFocusDown={getInputHandle() ?? searchButtonHandle} activeTabRef={activeTabFocus} onActiveTabReady={queueFocusRefresh} />
+      <TVTopTabs items={createTVTabs(componentId, 'search')} activeId="search" backComponentId={componentId} nextFocusDown={inputBoxHandle ?? searchButtonHandle ?? lanSearchHandle} activeTabRef={activeTabFocus} onActiveTabReady={queueFocusRefresh} />
       <View style={styles.root}>
         <TVGlassPanel style={styles.leftPanel}>
-          <TVText variant="pageTitle" style={styles.pageTitle}>{tvText.searchTitle}</TVText>
+          <View style={styles.leftHeader}>
+            <TVText variant="pageTitle" style={styles.pageTitle}>{tvText.searchTitle}</TVText>
+            <TVButton
+              ref={lanSearchFocus.ref as any}
+              label="扫码输歌"
+              tone="ghost"
+              style={styles.lanSearchBtn}
+              onPress={() => { void handleOpenLanSearch() }}
+              nextFocusUp={getActiveTabHandle() ?? undefined}
+              nextFocusDown={searchButtonHandle ?? inputBoxHandle}
+              nextFocusRight={firstResultHandle}
+            />
+          </View>
           <View style={styles.inputRow}>
-            <TVTextInput ref={inputRef} value={text} onChangeText={setText} placeholder={tvText.searchPlaceholder} placeholderTextColor={tvColors.dimText} style={styles.input} nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusRight={searchButtonHandle} nextFocusDown={firstHotHandle} onSubmitEditing={() => { void handleSearch() }} />
-            <TVButton ref={searchButtonFocus.ref as any} label={loading ? tvText.searching : tvText.search} tone="dark" onPress={() => { void handleSearch() }} hasTVPreferredFocus nextFocusLeft={getInputHandle() ?? undefined} nextFocusRight={firstResultHandle} nextFocusDown={firstHotHandle} />
+            {searchSystemIme ? (
+              <Focusable
+                ref={inputBoxFocus.ref as any}
+                style={styles.inputWrap}
+                onPress={activateSystemIme}
+                nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? undefined}
+                nextFocusRight={searchButtonHandle}
+                nextFocusDown={firstHotHandle}
+              >
+                <TVTextInput
+                  ref={inputRef}
+                  value={text}
+                  onChangeText={setText}
+                  placeholder="按 OK 调起电视输入法"
+                  placeholderTextColor={tvColors.dimText}
+                  style={styles.inputInner}
+                  returnKeyType="search"
+                  onFocus={() => {
+                    if (searchSystemIme) {
+                      imeActiveRef.current = true
+                      setImePassthrough(true)
+                    }
+                  }}
+                  onBlur={releaseImePassthrough}
+                  onSubmitEditing={event => {
+                    releaseImePassthrough()
+                    inputRef.current?.blur()
+                    const submitted = event.nativeEvent.text?.trim() ?? ''
+                    if (submitted) {
+                      setText(submitted)
+                      void handleSearch(1, submitted)
+                    } else {
+                      void handleSearch(1)
+                    }
+                  }}
+                />
+              </Focusable>
+            ) : (
+              <TVTextInput ref={inputRef} value={text} onChangeText={setText} placeholder={tvText.searchPlaceholder} placeholderTextColor={tvColors.dimText} style={styles.input} nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? undefined} nextFocusRight={searchButtonHandle} nextFocusDown={firstHotHandle} onSubmitEditing={event => {
+                const submitted = event.nativeEvent.text?.trim() ?? ''
+                if (submitted) {
+                  setText(submitted)
+                  void handleSearch(1, submitted)
+                } else {
+                  void handleSearch(1)
+                }
+              }} />
+            )}
+            <TVButton ref={searchButtonFocus.ref as any} label={loading ? tvText.searching : tvText.search} tone="dark" onPress={() => { void handleSearch() }} hasTVPreferredFocus nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? undefined} nextFocusLeft={inputBoxHandle ?? getInputHandle() ?? undefined} nextFocusRight={firstResultHandle} nextFocusDown={firstHotHandle} />
           </View>
           <TVText variant="cardTitle" style={styles.blockTitle}>{showSuggest ? '猜你想搜' : tvText.hotSearch}</TVText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hotWrap} contentContainerStyle={styles.hotContent}>
             {displayItems.map((item, index) => (
-              <Focusable key={item.label} ref={bindHotRef(item.label) as any} style={showSuggest ? [styles.hotItem, styles.suggestItem] : styles.hotItem} onPress={() => { void handleSearch(1, item.keyword) }} nextFocusLeft={getHotHandle(displayItems[index - 1]?.label) ?? undefined} nextFocusRight={getHotHandle(displayItems[index + 1]?.label) ?? firstResultHandle} nextFocusUp={getInputHandle() ?? searchButtonHandle} nextFocusDown={keyboardHandle}>
+              <Focusable key={item.label} ref={bindHotRef(item.label) as any} style={showSuggest ? [styles.hotItem, styles.suggestItem] : styles.hotItem} onPress={() => { void handleSearch(1, item.keyword) }} nextFocusLeft={getHotHandle(displayItems[index - 1]?.label) ?? undefined} nextFocusRight={getHotHandle(displayItems[index + 1]?.label) ?? firstResultHandle} nextFocusUp={inputBoxHandle ?? searchButtonHandle} nextFocusDown={hasHistory ? (firstHistoryHandle ?? clearHistoryHandle ?? keyboardHandle) : keyboardHandle}>
                 <TVText variant="body">{item.label}</TVText>
               </Focusable>
             ))}
           </ScrollView>
-          {searchHistory.length > 0 && (
+          {hasHistory && (
             <>
-              <TVText variant="cardTitle" style={styles.blockTitle}>搜索历史</TVText>
+              <View style={styles.historyHeader}>
+                <TVText variant="cardTitle" style={styles.historyTitle}>搜索历史</TVText>
+                <Focusable
+                  ref={bindClearHistoryRef as any}
+                  style={styles.clearHistoryBtn}
+                  onTVFocusChange={focused => {
+                    if (focused) focusedHistoryKeyRef.current = '__clear__'
+                    else if (focusedHistoryKeyRef.current === '__clear__') focusedHistoryKeyRef.current = null
+                  }}
+                  onPress={clearHistory}
+                  nextFocusLeft={firstHistoryHandle ?? lastHistoryHandle ?? undefined}
+                  nextFocusRight={firstResultHandle}
+                  nextFocusUp={firstHotHandle ?? inputBoxHandle ?? searchButtonHandle}
+                  nextFocusDown={firstHistoryHandle ?? keyboardHandle}
+                >
+                  <TVText variant="caption" color={tvColors.warn} style={styles.clearHistoryText}>清空历史</TVText>
+                </Focusable>
+              </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hotWrap} contentContainerStyle={styles.hotContent}>
                 {searchHistory.map((kw, index) => (
-                  <Focusable key={`hist_${kw}`} ref={bindHistoryRef(kw) as any} style={styles.hotItem} onPress={() => { void handleSearch(1, kw) }} onLongPress={() => { removeHistory(kw) }} nextFocusLeft={getHistoryHandle(searchHistory[index - 1]) ?? lastHotHandle ?? undefined} nextFocusRight={getHistoryHandle(searchHistory[index + 1]) ?? clearHistoryFocus.getNodeHandle() ?? undefined} nextFocusUp={lastHotHandle ?? undefined} nextFocusDown={keyboardHandle}>
+                  <Focusable
+                    key={`hist_${kw}`}
+                    ref={bindHistoryRef(kw) as any}
+                    style={styles.hotItem}
+                    onTVFocusChange={focused => {
+                      if (focused) focusedHistoryKeyRef.current = kw
+                      else if (focusedHistoryKeyRef.current === kw) focusedHistoryKeyRef.current = null
+                    }}
+                    onPress={() => { void handleSearch(1, kw) }}
+                    onLongPress={() => { removeHistory(kw) }}
+                    nextFocusLeft={getHistoryHandle(searchHistory[index - 1]) ?? undefined}
+                    nextFocusRight={getHistoryHandle(searchHistory[index + 1]) ?? clearHistoryHandle ?? firstResultHandle}
+                    nextFocusUp={clearHistoryHandle ?? firstHotHandle ?? undefined}
+                    nextFocusDown={keyboardHandle}
+                  >
                     <TVText variant="body">{kw}</TVText>
                   </Focusable>
                 ))}
-                <Focusable ref={clearHistoryFocus.ref as any} style={styles.hotItem} onPress={() => { clearHistory() }} nextFocusLeft={getHistoryHandle(searchHistory[searchHistory.length - 1]) ?? lastHotHandle} nextFocusRight={firstResultHandle} nextFocusUp={lastHotHandle} nextFocusDown={keyboardHandle}>
-                  <TVText variant="body" color={tvColors.warn}>清空历史</TVText>
-                </Focusable>
               </ScrollView>
             </>
           )}
-          <TVSearchKeyboard firstKeyRef={firstKeyboardKeyFocus} onFirstKeyReady={queueFocusRefresh} onKeyPress={handleKeyboardKey} onBackspace={handleKeyboardBackspace} onClear={handleKeyboardClear} onSubmit={handleKeyboardSubmit} nextFocusUp={lastHotHandle} topRowFocusUpTargets={keyboardTopRowFocusUps} nextFocusRight={firstResultHandle} />
+          <TVSearchKeyboard firstKeyRef={firstKeyboardKeyFocus} onFirstKeyReady={queueFocusRefresh} onKeyPress={handleKeyboardKey} onBackspace={handleKeyboardBackspace} onClear={handleKeyboardClear} onSubmit={handleKeyboardSubmit} nextFocusUp={hasHistory ? (lastHistoryHandle ?? clearHistoryHandle ?? lastHotHandle) : lastHotHandle} topRowFocusUpTargets={keyboardTopRowFocusUps} nextFocusRight={firstResultHandle} />
         </TVGlassPanel>
         <TVGlassPanel style={styles.resultPanel}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sourceTabWrap} contentContainerStyle={styles.sourceTabContent}>
@@ -409,6 +822,16 @@ function TVSearch({ componentId }: { componentId: string }) {
           />
         </TVGlassPanel>
       </View>
+      {qrImage ? (
+        <Pressable focusable={false} onPress={handleCloseQr} style={styles.qrOverlay}>
+          <View style={styles.qrCard}>
+            <Image source={{ uri: qrImage }} style={styles.qrBigImage} />
+          </View>
+          <TVText variant="body" style={styles.qrOverlayHint}>手机扫码打开页面，在「远程搜歌」输入中文歌名即可推到电视搜索</TVText>
+          <TVText variant="caption" style={styles.qrUrlText} numberOfLines={2}>{qrUrl}</TVText>
+          <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕关闭二维码</TVText>
+        </Pressable>
+      ) : null}
     </TVAppleScaffold>
   )
 }
@@ -416,10 +839,18 @@ function TVSearch({ componentId }: { componentId: string }) {
 const styles: Record<string, ViewStyle | TextStyle | any> = {
   root: { flex: 1, flexDirection: 'row', gap: tvSize(24) },
   leftPanel: { width: tvSize(420), paddingHorizontal: tvSize(30), paddingVertical: tvSize(18) },
-  pageTitle: { fontSize: tvFont(34), lineHeight: tvFont(40) },
+  leftHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tvSize(10) },
+  pageTitle: { fontSize: tvFont(32), lineHeight: tvFont(38), flexShrink: 1 },
+  lanSearchBtn: { minHeight: tvSize(38), paddingHorizontal: tvSize(12), paddingVertical: tvSize(6) },
   inputRow: { flexDirection: 'row', gap: tvSize(12), marginTop: tvSize(12) },
+  inputWrap: { flex: 1, minHeight: tvSize(46), backgroundColor: 'rgba(255,255,255,0.10)', borderRadius: tvSize(20), paddingHorizontal: tvSize(14), justifyContent: 'center', borderWidth: 1, borderColor: tvColors.border },
+  inputInner: { color: tvColors.text, fontSize: tvFont(17), paddingVertical: 0 },
   input: { flex: 1, minHeight: tvSize(46), color: tvColors.text, backgroundColor: 'rgba(255,255,255,0.10)', borderRadius: tvSize(20), paddingHorizontal: tvSize(16), fontSize: tvFont(17), borderWidth: 1, borderColor: tvColors.border },
   blockTitle: { marginTop: tvSize(12), fontSize: tvFont(20) },
+  historyHeader: { marginTop: tvSize(10), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tvSize(10) },
+  historyTitle: { fontSize: tvFont(20) },
+  clearHistoryBtn: { minHeight: tvSize(28), borderRadius: 999, paddingHorizontal: tvSize(11), paddingVertical: tvSize(3), alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(241,195,109,0.12)', borderWidth: 1, borderColor: 'rgba(241,195,109,0.36)' },
+  clearHistoryText: { fontWeight: '700' },
   hotWrap: { marginTop: tvSize(8), marginBottom: tvSize(12), minHeight: tvSize(40), flexGrow: 0 },
   hotContent: { flexDirection: 'row', gap: tvSize(8), alignItems: 'center', minHeight: tvSize(40), paddingRight: tvSize(8) },
   hotItem: { minHeight: tvSize(32), borderRadius: 999, paddingHorizontal: tvSize(13), alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.10)', borderWidth: 1, borderColor: tvColors.border },
@@ -436,6 +867,11 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
   sourceTabActive: { backgroundColor: 'rgba(0,103,192,0.25)', borderColor: tvColors.primary },
   sourceTabText: { color: tvColors.subtext },
   sourceTabTextActive: { color: tvColors.text, fontWeight: '700' },
+  qrOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2,3,8,0.92)', alignItems: 'center', justifyContent: 'center', zIndex: 900, elevation: 40, gap: tvSize(18), paddingHorizontal: tvSize(80) },
+  qrCard: { backgroundColor: '#FFFFFF', borderRadius: tvSize(24), padding: tvSize(28), elevation: 50 },
+  qrBigImage: { width: tvSize(420), height: tvSize(420) },
+  qrOverlayHint: { textAlign: 'center' },
+  qrUrlText: { textAlign: 'center', color: 'rgba(247,248,251,0.72)', marginTop: tvSize(6) },
 }
 
 export default memo(TVSearch)

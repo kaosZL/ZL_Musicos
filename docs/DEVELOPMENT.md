@@ -24,13 +24,16 @@ src/
     tvBackManager.ts          ★ 返回键唯一分发器（z 级路由，见 §3）
     TVDialog.tsx             全局弹窗（打开时接管按键，setTVDialogActive；初始焦点见 tvDialogState.ts）
     tvDialogState.ts         弹窗连环关闭仲裁 + 初始按钮焦点解析（纯逻辑，有单测）
-    TVAppleScaffold          屏幕脚手架：模糊背景 + 渐变压暗（TVFadeOverlay）
+    TVTouchBackButton.tsx    触屏辅助返回胶囊（平板/车机模式，不入 TV 焦点引擎）
+    TVAppleScaffold          屏幕脚手架：模糊背景 + 渐变压暗（支持 dark/light 主题）
     TVKeepScreenOn           播放保活（跟随 isPlay 持有 FLAG_KEEP_SCREEN_ON）
   config/
     setting.ts               设置加载/写入（数组配置合并走 settingMerge.ts）
     settingMerge.ts          配置合并纯逻辑（放行原始类型数组，如 common.tvRemovedSources，有单测）
   screens/TV/               各 TV 屏幕
-    Player.tsx               播放页（最复杂，见 §6）
+    Player.tsx               播放页（最复杂，见 §6；支持深色/浅色主题、音源标识显隐与触屏返回）
+    Preferences.tsx          「偏好」功能开关页（数据驱动注册表，见 tvPreferences.ts）
+    tvPreferences.ts         偏好开关清单 + 播放页音源名解析 + 冷启动音源恢复 + 后台播放纯逻辑（有单测）
     update.ts                应用内更新（检查/下载/安装，见 §9）
     updateUrlChain.ts        下载镜像候选链（纯逻辑，有单测）
     lyricFilter.ts           歌词行展示过滤（纯逻辑，有单测）
@@ -41,6 +44,10 @@ src/
     userApi                  user API 脚本装载
     boardCovers.ts           五平台排行榜官方封面拉取与会话级缓存（KW/KG/TX/WY/MG）
     boardCoverParser.ts      各平台榜单封面 URL 解析器（纯逻辑，有单测）
+    searchSuggest.ts         TV 搜索联网热搜与实时联想（KW 优先 + TX 降级 + 缓存）
+    searchSuggestLogic.ts    热搜/联想解析与本地+联网融合纯逻辑（有单测）
+    tvSearchHistory.ts       TV 搜索历史串行读写与双向事件同步
+    tvSearchHistoryLogic.ts  搜索历史规范化/去重/截断纯逻辑（有单测）
     tvLan.ts                 手机互联会话全局单例（见 §8）
     tvPresetUserApi.ts       预置音源加载与失败兜底（见 §7）
     userApiWatchdog.ts       音源初始化 12s 超时看门狗与删源回退纯逻辑（见 §7）
@@ -157,17 +164,17 @@ if (Date.now() - controlFocusTimeRef.current < 500) return  // Issue #9 空窗�
 - 音质设置键 `player.playQuality`（128k/320k/flac/flac24bit），设置页「播放」面板写入
 - 取链链路：`getMusicUrl` → `getPlayQuality`（按歌逐首降档：目标档起沿 flac24bit→flac→320k 找「歌有 && 源支持」，否则 128k）→ `handleGetOnlineMusicUrl`（**同源降档双保险**：取链失败先降档重试再换源）→ 失败换源 `getOnlineOtherSourceMusicUrl`
 - URL 有按 (musicInfo, quality) 维度的本地缓存（getStoreMusicUrl）
-- 电视端启动（`core/init/index.ts`）：`ensureTVPresetUserApi()` **每次启动都加载第一个未被删除的预置源并设为当前音源**（lulu 原版设计，用户自选的音源不跨启动保留）。预置脚本打包在 `assets/script/`，**没有更新机制**，要跟进上游需手动替换文件
+- 电视端启动（`core/init/index.ts`）：v1.9.27 起受偏好开关 `tv.rememberLastSource`（**默认开启**）控制——若上次选用的音源（用户自定义源或未删除的预置/内置源）仍有效，冷启动直接通过 `setApiSource()` 恢复；仅当开关关闭或上次音源已失效/被删时才回退 `ensureTVPresetUserApi()` 加载第一个未删除预置源。预置脚本打包在 `assets/script/`，**没有更新机制**，要跟进上游需手动替换文件
 - 预置源初始化失败或超时（`status=false` 且 id 为 `tv_preset_*`）时，`tryNextTVPresetUserApiCandidate(failedId)` 自动切到下一个未删除的预置源；只有全部候选耗尽后才将 `global.lx.apiInitPromise` 落定为 `false` 并弹窗提示
 - **初始化超时看门狗（v1.9.26，修复 [Issue #17](https://github.com/kaosZL/ZL_Musicos/issues/17)）**：`userApiWatchdog.ts` 在 `loadScript` 时启动 12 秒计时器；脚本异步抛错或未回报 `inited` 事件时，自动销毁卡死 QuickJS 线程、记录 `debugLog` 并走统一失败/预置源兜底链路，不再永久卡「加载中」。设置页与手机页已移除无实际实现的 `id=''` 伪「聚合音源」占位项，删源自动回退到下一个真实可用源
 
 ## 8. 局域网手机互联（LanImportServer）
 
-NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码（设置页出居中二维码 + 网址文本）打开 `lan_input.html`：导入音源脚本/链接、歌单链接/清单/洛雪文件、歌单新建（`/api/songlist-create`）/改名/删除/导出、**运行日志**（`/api/logs` 3s 轮询，环 200 条，logLock 同步）。JS 侧入口 `UtilsModule.debugLog(message)`。
+NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码打开 iOS 风格毛玻璃 4 Tab 页（`lan_input.html`，内置亮/暗色一键切换；搜索页二维码附带 `#search` 直达搜歌 Tab）：远程搜歌（`/api/search`）与电视搜索历史双向同步/清空（`GET /api/search-history`、`POST /api/search-history-clear`）、导入音源脚本/链接、歌单链接/清单/洛雪文件、歌单新建（`/api/songlist-create`）/改名/删除/导出、**运行日志**（`/api/logs` 3s 按 Tab 节流轮询，环 200 条，logLock 同步）。JS 侧入口 `UtilsModule.debugLog(message)`。
 
 **按键让路计数（v1.9.25）**：`setTVDialogActive` 为计数式获取/释放——TVDialog 与二维码弹层各持一份，任一关闭只释放自己的，焦点控制器在「还有遮挡层」期间持续让路。旧实现是布尔+二维码弹层逐按键重断言，弹窗关闭与重断言之间存在穿透窗口（实测「结果弹窗按 OK 后焦点卡住」）。
 
-**手机互联会话全局单例（v1.9.25）**：`src/core/tvLan.ts`——服务启停、手机事件处理、三类快照（音源/歌单/同步）推送全部与组件生命周期解耦。二维码弹层只是「展示窗口」：收起弹层 / 退出设置页都**不断开**手机页；唯一断开方式 = 设置页长按「手机互联」按钮 → 确认 → `stopTvLanSession()`。设置页只负责生成/展示二维码与会话状态行。手机事件的结果反馈走全局 TVDialog + `app_event.songlistImportResult` 广播（不再依赖设置页局部 state）。
+**手机互联会话全局单例（v1.9.25）**：`src/core/tvLan.ts`——服务启停、手机事件处理、四类快照（音源/歌单/同步/搜索历史）推送全部与组件生命周期解耦。二维码弹层只是「展示窗口」：收起弹层 / 退出设置页都**不断开**手机页；唯一断开方式 = 设置页长按「手机互联」按钮 → 确认 → `stopTvLanSession()`。设置页只负责生成/展示二维码与会话状态行。手机事件的结果反馈走全局 TVDialog + `app_event.songlistImportResult` 广播（不再依赖设置页局部 state）。
 
 **数据同步（v1.9.25，老板拍板：全部操作集中在手机页）**：复用上游同步客户端（`src/plugins/sync/*`，启动自连见 `src/core/init/sync.ts`）。手机页「数据同步」区 = 唯一控制台：`/api/sync-config`（保存 host/连接码 + 连接或断开）、`/api/sync-status`（轮询状态快照，JS 侧 `pushLanSyncStatus` 推送）。**首次同步方式选择 TV 化**：`src/core/sync.ts` 的 `selectSyncMode` 在 TV 上不弹触屏版 SyncModeModal（遥控器不可操作），改为把 `pendingMode` 写进 sync store（`syncStatusUpdated` 广播）→ 手机页轮询看到后渲染选项 → `/api/sync-mode` 回传 → 走既有 `app_event.selectSyncMode` resolve；**60 秒未选自动 cancel**（防手机页已关、握手悬挂）。同步语义警示（lx 桌面版 issue #1543）：删除操作双向同步（含断开期间，按上次快照合并重连）；合并两选项仅排列顺序不同；覆盖会替换被覆盖方。
 
@@ -227,6 +234,8 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 | 数组配置被 `setting.ts` 静默丢弃 | 上游 `mergeSetting` 只放行原始类型（string/boolean/number/null），`common.tvRemovedSources: string[]` 写入与重启恢复全部被跳过 → v1.9.26·250 抽离 `settingMerge.ts` 放行原始类型数组并做元素等值比较与浅拷贝 |
 | 二次删除确认弹窗按 OK 变成取消 | `[取消(dark), 删除(danger)]` 无 `primary` 时 TVDialog 默认焦在索引 0 → 二次危险确认按钮显式标 `autoFocus: true`（优先级高于 `primary`，一级操作菜单不标仍安全落取消） |
 | `FlatList` 点击「加载更多」焦点跳回首行 | 追加新页后 `ListFooterComponent` 被顶出视口或卸载，原生回退把焦点推到第 1 首并触发回顶滚动 → `Detail.tsx` / `Search.tsx` 补齐 `getItemLayout` + `pendingLoadMoreTargetRef` 屏蔽窗口 + 异步轮询 `focusTVTargetByRef` 将焦点精准落在新页首条（如第 31 首） |
+| 电视输入法弹出时按键被 `MainActivity` 抢走 | `MainActivity.dispatchKeyEvent` 在 TV 构建下截获方向/OK/返回键 → 呼出系统 IME 期间通过 `UtilsModule.setImePassthrough(true)` 放行给系统，且在 `keyboardDidHide`、`onBlur`、`onSubmitEditing`、页面失焦/卸载及 `Activity.onStop()` 全部兜底复位 `false`，杜绝按键死锁 |
+| 自定义音源在播放页显示 `USER_API_xxx` | `getSourceName(apiSource)` 找不到自定义源 ID 时会直接 `toUpperCase()` → 必须经 `resolvePlayerSourceLabel` 查 `userApiList` 真实名称，兜底平台缩写（KW/KG/TX/WY/MG），绝不裸露内部 ID |
 
 ## 12. 修改守则
 
@@ -240,4 +249,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-11-27（v1.9.26·250：修复预置音源删除失效与二次确认默认焦点、修复榜单详情/搜索「加载更多」焦点跳回首行、接入五平台排行榜官方封面并替换首字占位）*
+*最后更新：2026-11-30（v1.9.27·253：修复 TV 搜索页搜索历史/清空历史遥控焦点链路、新增手机端搜索历史同步与清空、重构 iOS 风格亮/暗色 4 Tab 手机扫码端）*

@@ -1,0 +1,106 @@
+import { test, eq } from './harness'
+import {
+  TV_PREFERENCE_GROUPS,
+  resolvePlayerSourceLabel,
+  resolveTVStartupApiSource,
+  shouldAutoPauseOnBackground,
+} from '../src/screens/TV/tvPreferences'
+
+test('偏好注册表：包含全部 6 项开关且 key 唯一无重复', () => {
+  const keys = TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key))
+  eq(keys.length, 6)
+  eq(new Set(keys).size, 6)
+  eq(keys, [
+    'tv.playerLightTheme',
+    'tv.showPlayerSource',
+    'tv.backgroundPlay',
+    'tv.showTouchBackButton',
+    'tv.searchSystemIme',
+    'tv.rememberLastSource',
+  ])
+})
+
+test('播放页音源标签（Issue #19）：自定义音源显示可读脚本名，绝不暴露 USER_API 内部 ID', () => {
+  // 匹配到用户导入的音源名
+  eq(resolvePlayerSourceLabel({
+    apiSource: 'user_api_0.83719284',
+    musicSource: 'kw',
+    userApis: [{ id: 'user_api_0.83719284', name: '独家音源 v8' }],
+  }), '独家音源 v8')
+
+  // 自定义音源已删除或未命中名称时：回退到歌曲平台缩写，绝不返回 USER_API_...
+  eq(resolvePlayerSourceLabel({
+    apiSource: 'user_api_0.99999',
+    musicSource: 'tx',
+    userApis: [],
+  }), 'TX')
+
+  // 无歌曲平台且无用户源匹配时返回空串
+  eq(resolvePlayerSourceLabel({
+    apiSource: 'user_api_0.99999',
+    musicSource: null,
+    userApis: [],
+  }), '')
+
+  // 预置源与内置平台源正常映射
+  eq(resolvePlayerSourceLabel({ apiSource: 'tv_preset_juhe', musicSource: 'kw' }), '聚合音源')
+  eq(resolvePlayerSourceLabel({ apiSource: 'wy', musicSource: 'wy' }), 'WY')
+})
+
+test('冷启动音源恢复（Issue #17）：默认记住上次有效音源，失效或关闭时回退预置源', () => {
+  // 开启且上次选中自定义音源仍存在 → 恢复自定义源
+  eq(resolveTVStartupApiSource({
+    rememberLastSource: true,
+    savedApiSource: 'user_api_v8',
+    userApiIds: ['user_api_v8'],
+    presetIds: ['tv_preset_juhe', 'tv_preset_grass'],
+    removedSources: [],
+    builtinIds: [],
+  }), { mode: 'saved', apiId: 'user_api_v8' })
+
+  // 开启且上次选中预置源未被删除 → 恢复该预置源
+  eq(resolveTVStartupApiSource({
+    rememberLastSource: true,
+    savedApiSource: 'tv_preset_grass',
+    userApiIds: [],
+    presetIds: ['tv_preset_juhe', 'tv_preset_grass'],
+    removedSources: ['tv_preset_juhe'],
+    builtinIds: [],
+  }), { mode: 'saved', apiId: 'tv_preset_grass' })
+
+  // 开启但上次音源已被用户删除 → 自动回退预置源链路
+  eq(resolveTVStartupApiSource({
+    rememberLastSource: true,
+    savedApiSource: 'tv_preset_juhe',
+    userApiIds: [],
+    presetIds: ['tv_preset_juhe', 'tv_preset_grass'],
+    removedSources: ['tv_preset_juhe'],
+    builtinIds: [],
+  }), { mode: 'preset' })
+
+  eq(resolveTVStartupApiSource({
+    rememberLastSource: true,
+    savedApiSource: 'user_api_deleted',
+    userApiIds: [],
+    presetIds: ['tv_preset_juhe'],
+    removedSources: [],
+    builtinIds: [],
+  }), { mode: 'preset' })
+
+  // 开关关闭 → 沿用旧行为走预置源
+  eq(resolveTVStartupApiSource({
+    rememberLastSource: false,
+    savedApiSource: 'user_api_v8',
+    userApiIds: ['user_api_v8'],
+    presetIds: ['tv_preset_juhe'],
+    removedSources: [],
+    builtinIds: [],
+  }), { mode: 'preset' })
+})
+
+test('后台继续播放开关（Issue #16）：仅 TV 且关闭后台播放时自动暂停', () => {
+  eq(shouldAutoPauseOnBackground(true, false), true)
+  eq(shouldAutoPauseOnBackground(true, true), false)
+  eq(shouldAutoPauseOnBackground(false, false), false)
+  eq(shouldAutoPauseOnBackground(false, true), false)
+})

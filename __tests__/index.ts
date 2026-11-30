@@ -7,5 +7,7 @@ import './playerLayout.test'
 import './controlDeckGate.test'
 import './userApiWatchdog.test'
 import './phase2Regression.test'
+import './tvPreferences.test'
+import './searchSuggest.test'
 
 void run()

@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View, type TextStyle, type ViewStyle } from 'react-native'
-import { onTVRemoteEvent, debugLog } from '@/utils/nativeModules/utils'
+import { onTVRemoteEvent, debugLog, setImePassthrough } from '@/utils/nativeModules/utils'
 import { setTVDialogActive } from './tvFocusManager'
 import { registerTVBack } from './tvBackManager'
 import { resolveDismissedDialogRequest, resolveInitialDialogButtonIndex } from './tvDialogState'
@@ -103,6 +103,8 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
 
   useEffect(() => {
     if (!visible) return
+    // 弹窗出现时强制关闭系统输入法按键放行，避免弹窗被 IME 吞键死锁
+    setImePassthrough(false)
     visibleDialogCount += 1
     setTVDialogActive(true)
     // 默认聚焦显式 autoFocus 或主按钮（tone=primary，无则第一个）：

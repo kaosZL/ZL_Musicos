@@ -12,6 +12,7 @@ public class UtilsEvent {
   public static final String SCREEN_SIZE_CHANGED = "screen-size-changed";
   public static final String TV_REMOTE_EVENT = "tv-remote-event";
   public static final String LAN_SOURCE_EVENT = "lan-source-event";
+  public static final String IME_EXIT_EVENT = "ime-exit";
 
   private static ReactApplicationContext sharedReactContext;
 
@@ -51,5 +52,13 @@ public class UtilsEvent {
     sharedReactContext
       .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
       .emit(LAN_SOURCE_EVENT, params);
+  }
+
+  public static void sendImeExit() {
+    if (sharedReactContext == null || !sharedReactContext.hasActiveCatalystInstance()) return;
+
+    sharedReactContext
+      .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+      .emit(IME_EXIT_EVENT, Arguments.createMap());
   }
 }
