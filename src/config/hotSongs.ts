@@ -25,7 +25,7 @@ const RAW = `晴天|qingtian|qt|周杰伦
 她说|tashuo|ts|林俊杰
 曹操|caocao|cc|林俊杰
 可惜没如果|keximeiruguo|kmrg|林俊杰
-不为谁而作的歌|buweishuierzodege too long|skip|林俊杰
+不为谁而作的歌|buweishuierzuodege|bwsezdg|林俊杰
 十年|shinian|sn|陈奕迅
 浮夸|fukua|fk|陈奕迅
 好久不见|haojiubujian|hjbj|陈奕迅
@@ -36,7 +36,7 @@ K歌之王|kgzw|kgzw|陈奕迅
 光年之外|guangnianzhiwai|gnzw|邓紫棋
 泡沫|paomo|pm|邓紫棋
 句号|juhao|jh|邓紫棋
-来自天堂的魔鬼|laizitiandangdemogui too long|skip|邓紫棋
+来自天堂的魔鬼|laizitiantangdemogui|lzttdmg|邓紫棋
 演员|yanyuan|yy|薛之谦
 丑八怪|choubaguai|cbg|薛之谦
 认真的雪|renzhandexue|rzdx|薛之谦
@@ -48,11 +48,11 @@ K歌之王|kgzw|kgzw|陈奕迅
 温柔|wenrou|wr|五月天
 后来的我们|houlaidewomen|hldwm|五月天
 吻别|wenbie|wb|张学友
-一千个伤心的理由|yiqiangeshangxinliyou too long|skip|张学友
-她来听我的演唱会|talaitingwodeyanchanghui too long|skip|张学友
+一千个伤心的理由|yiqiangeshangxindeliyou|yqgsxdly|张学友
+她来听我的演唱会|talaitingwodeyanchanghui|tltwdych|张学友
 忘情水|wangqingshui|wqs|刘德华
 冰雨|bingyu|by|刘德华
-男人哭吧不是罪|narenkubabushizui|nrkbb sz|刘德华
+男人哭吧不是罪|nanrenkubabushizui|nrkbbsz|刘德华
 红豆|hongdou|hd|王菲
 传奇|chuanqi|cq|王菲
 匆匆那年|congcongnanian|ccnn|王菲
@@ -63,7 +63,7 @@ K歌之王|kgzw|kgzw|陈奕迅
 勇气|yongqi|yq|梁静茹
 宁夏|ningxia|nx|梁静茹
 暖暖|nuannuan|nn|梁静茹
-可惜不是你|kexibushini|kxbu shini|梁静茹
+可惜不是你|kexibushini|kxbsn|梁静茹
 会呼吸的痛|huihuxidetong|hhxdt|梁静茹
 听海|tinghai|th|张惠妹
 记得|jide|jd|张惠妹
@@ -100,7 +100,7 @@ K歌之王|kgzw|kgzw|陈奕迅
 天下|tianxia|tx|张杰
 这就是爱|zhejiushiai|zjsa|张杰
 烟火里的尘埃|yanhuolidechenai|yhldca|华晨宇
-月亮代表我的心|yueliangdaibiaowodexin|yldb wdx|邓丽君
+月亮代表我的心|yueliangdaibiaowodexin|yldbwdx|邓丽君
 甜蜜蜜|tianmimi|tmm|邓丽君
 小城故事|xiaochenggushi|xcgs|邓丽君
 我只在乎你|wozhizaizuni|wzzzn|邓丽君
@@ -114,7 +114,7 @@ K歌之王|kgzw|kgzw|陈奕迅
 我的梦|wodemeng|wdm|张靓颖
 说谎|shuohuang|sh|林宥嘉
 成全|chengquan|cq|林宥嘉
-全世界谁倾听你|quanshishuishuitingni too long|skip|林宥嘉
+全世界谁倾听你|quanshijieshuiqingtingni|qsjsqtn|林宥嘉
 执着|zhizhuo|zz|田震
 野花|yehua|yh|田震
 千千阙歌|qianqianquege|qqqg|陈慧娴
@@ -125,17 +125,17 @@ K歌之王|kgzw|kgzw|陈奕迅
 风继续吹|fengjixuchui|fjxc|张国荣
 海阔天空|haikuotiankong|hktk|Beyond
 光辉岁月|guanghuisuiyue|ghsy|Beyond
-真的爱你|zhendaini|zda n|Beyond
+真的爱你|zhendeaini|zdan|Beyond
 喜欢你|xihuanni|xhn|Beyond
 后来|houlai|hl|刘若英
-很爱很爱你|henaihenaini|hah a n|刘若英
-为爱痴狂|weiaichikuang|wa ck|任贤齐
+很爱很爱你|henaihenaini|hahan|刘若英
+为爱痴狂|weiaichikuang|wack|任贤齐
 心太软|xintairuan|xtr|任贤齐
-对面的女孩看过来|duimiandenvhaikanguolai too long|skip|任贤齐
+对面的女孩看过来|duimiandenvhaikanguolai|dmdnhkgl|任贤齐
 伤心太平洋|shangxintaipingyang|sxtpy|任贤齐
 朋友|pengyou|py|周华健
 花心|huaxin|hx|周华健
-让我欢喜让我忧|rangwohuanxirangwoyou too long|skip|周华健
+让我欢喜让我忧|rangwohuanxirangwoyou|rwhxrwy|周华健
 痴心绝对|chixinjuedui|cxjd|李圣杰
 手放开|shoufangkai|sfk|李圣杰
 爱如潮水|airuchaoshui|arcs|张信哲
@@ -146,24 +146,24 @@ K歌之王|kgzw|kgzw|陈奕迅
 需要人陪|xuyaorenpei|xyrp|王力宏
 爱很简单|aihenjiandan|ahjd|陶喆
 普通朋友|putongpengyou|ptpy|陶喆
-小镇姑娘|xiaozhenniangniang|xznn|陶喆
+小镇姑娘|xiaozhenguniang|xzgn|陶喆
 爱你|aini|an|王心凌
 睫毛弯弯|jiemaowanwan|jmww|王心凌
-第一次爱的人|diyiciaianderen|dycad r|王心凌
-说爱你|shuoini|shni|蔡依林
+第一次爱的人|diyiciaideren|dycadr|王心凌
+说爱你|shuoaini|san|蔡依林
 日不落|ribuluo|rbl|蔡依林
 倒带|daodai|dd|蔡依林
 中国话|zhongguohua|zgh|SHE
 不想长大|buxiangzhangda|bxzd|SHE
 隐形的翅膀|yinxingdechibang|yxdcb|张韶涵
-欧若拉|oruola|orl|张韶涵
+欧若拉|ouruola|orl|张韶涵
 遗失的美好|yishidemeihao|ysdmh|张韶涵
 暧昧|aimei|am|杨丞琳
 左边|zuobian|zb|杨丞琳
 雨爱|yuai|ya|杨丞琳
 我们的爱|womendeai|wmda|飞儿乐队
 千年之恋|qiannianzhilian|qnzl|飞儿乐队
-死了都要爱|sile douyaoai|sldya|信乐团
+死了都要爱|siledouyaoai|sldya|信乐团
 离歌|lige|lg|信乐团
 当|dang|d|动力火车
 大约在冬季|dayuezaidongji|dyzdj|齐秦
@@ -175,14 +175,14 @@ K歌之王|kgzw|kgzw|陈奕迅
 光阴的故事|guangyindegushi|gydgs|罗大佑
 水手|shuishou|ss|郑智化
 星星点灯|xingxingdiandeng|xxdd|郑智化
-一无所有|yiwusuoyou|yw sy|崔健
+一无所有|yiwusuoyou|ywsy|崔健
 花房姑娘|huafangguniang|hfgn|崔健
 同桌的你|tongzhuodeni|tzdn|老狼
-睡在我上铺的兄弟|shuizaiwoshangpudexiongdi too long|skip|老狼
+睡在我上铺的兄弟|shuizaiwoshangpudexiongdi|szwspdxd|老狼
 一生有你|yishengyouni|ysyn|水木年华
 最美|zuimei|zm|羽泉
 奔跑|benpao|bp|羽泉
-夜空中最亮的星|yekongzhongzuiliangdexing too long|skip|逃跑计划
+夜空中最亮的星|yekongzhongzuiliangdexing|ykzzldx|逃跑计划
 追梦赤子心|zhumengchizixin|zmczx|GALA
 小情歌|xiaoqingge|xqg|苏打绿
 无与伦比的美丽|wuyulunbidemeili|wylbdml|苏打绿
@@ -199,20 +199,20 @@ K歌之王|kgzw|kgzw|陈奕迅
 城府|chengfu|cf|许嵩
 灰色头像|huisetouxiang|hstx|许嵩
 雅俗共赏|yasugongshang|ysgs|许嵩
-永不失联的爱|yongbushilianai|yobsl a|单依纯
-可可托海的牧羊人|keketuohaidemuyangren too long|skip|王琪
+永不失联的爱|yongbushiliandeai|ybslda|单依纯
+可可托海的牧羊人|keketuohaidemuyangren|kkthdmyr|王琪
 点歌的人|diangederen|dgdr|海来阿木
 不过人间|buguorenjian|bgrj|海来阿木
-我们不一样|womengbuyiyang|wmbyy|大壮
+我们不一样|womenbuyiyang|wmbyy|大壮
 飞鸟和蝉|feiniaohechan|fnhc|任然
 思念|sinian|sn|毛阿敏
 爱的奉献|aidedefengxian|addfx|韦唯
-好一朵美丽的茉莉花|haoyiduomeilidemolihua too long|skip|宋祖英
+好一朵美丽的茉莉花|haoyiduomeilidemolihua|hydmldmlh|宋祖英
 茉莉花|molihua|mlh|宋祖英
-难忘今宵|nawangjinxiao|nwjx|李谷一
+难忘今宵|nanwangjinxiao|nwjx|李谷一
 我的中国心|wodezhongguoxin|wdzgx|张明敏
 千年等一回|qianniandengyihui|qndyh|高胜美
-向天再借五百年|xiangtianzaijiewubainian too long|skip|韩磊
+向天再借五百年|xiangtianzaijiewubainian|xtzjwbn|韩磊
 好汉歌|haohange|hhg|刘欢
 从头再来|congtouzailai|ctzl|刘欢
 弯弯的月亮|wanwandeyueliang|wwdyl|刘欢
@@ -225,7 +225,7 @@ K歌之王|kgzw|kgzw|陈奕迅
 秋天不回来|qiutianbuhuilai|qtbhl|王强
 套马杆|taomagan|tmg|乌兰图雅
 小苹果|xiaopingguo|xpg|筷子兄弟
-学猫叫|xuemiaojiao|xmj|小潘潘
+学猫叫|xuemaojiao|xmj|小潘潘
 卡路里|kaluli|kll|火箭少女
 生僻字|shengpizi|spz|陈柯宇
 少年|shaonian|sn|梦然
@@ -240,14 +240,14 @@ K歌之王|kgzw|kgzw|陈奕迅
 上海滩|shanghaitan|sht|叶丽仪
 沧海一声笑|canghaiyishengxiao|chysx|罗大佑
 月亮惹的祸|yueliangredehuo|ylrdh|张宇
-用心良苦|yongxinliangzuo|yxlz|张宇
-吻得太逼真|wende taibizhen|wdtbz|张栋梁
-当你孤单你会想起谁|dangnigudanni huiqishei too long|skip|张栋梁
+用心良苦|yongxinliangku|yxlk|张宇
+吻得太逼真|wendetaibizhen|wdtbz|张栋梁
+当你孤单你会想起谁|dangnigudannihuixiangqishei|dngdnhxqs|张栋梁
 下个路口见|xiagelukoujian|xglkj|李宇春
 无价之姐|wujiazhijie|wjzj|李宇春
 我的滑板鞋|wodehuabanxie|wdhbx|庞麦郎
-突然的自我|turandeziwo|t e dz w|伍佰
-挪威的森林|nuowedesenlin|nwesl|伍佰
+突然的自我|turandeziwo|trdzw|伍佰
+挪威的森林|nuoweidesenlin|nwdsl|伍佰
 痛哭的人|tongkuderen|tkdr|伍佰`
 
 export interface HotSong {

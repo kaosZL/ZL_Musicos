@@ -11,6 +11,8 @@ import Focusable from '@/components/TV/Focusable'
 import { showTVDialog, isTVDialogVisible } from '@/components/TV/TVDialog'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { search } from '@/core/search/music'
+import { cancelOnlineTipSearch, getCachedOnlineHotSearch, getCachedOnlineTipSearch, getOnlineHotSearch, getOnlineTipSearch } from '@/core/searchSuggest'
+import { mergeHotWords, mergeSearchSuggestions } from '@/core/searchSuggestLogic'
 import { matchHotSearch, matchExactPinyin, type HotSearchItem } from '@/config/hotSongs'
 import searchMusicState from '@/store/search/music/state'
 import { pushTVPlayerScreen } from '@/navigation/navigation'
@@ -62,6 +64,8 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
   const musicInfo = usePlayerMusicInfo()
   const searchSystemIme = !!useSettingValue('tv.searchSystemIme')
   const [text, setText] = useState(initialKeyword ?? '')
+  const [onlineHotWords, setOnlineHotWords] = useState<string[]>(() => getCachedOnlineHotSearch())
+  const [onlineTipState, setOnlineTipState] = useState<{ query: string, list: string[] }>({ query: '', list: [] })
   const [qrImage, setQrImage] = useState('')
   const [qrUrl, setQrUrl] = useState('')
   const [searchHistory, setSearchHistory] = useState<string[]>([])
@@ -92,7 +96,9 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
   const resultRefs = useRef<FocusRefMap>({})
   const notifiedResultNodes = useRef<FocusRefMap>({})
   const hotRefs = useRef<FocusRefMap>({})
+  const notifiedHotNodes = useRef<FocusRefMap>({})
   const mountedRef = useRef(true)
+  const tipSeqRef = useRef(0)
   const pendingLoadMoreTargetRef = useRef<{ index: number, key: string, until: number } | null>(null)
   const loadMoreFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const qrOpeningRef = useRef(false)
@@ -252,6 +258,43 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
     }).catch(() => { })
   }, [])
 
+  // 联网实时热搜（会话级缓存，静默容错不影响首屏与离线使用）
+  useEffect(() => {
+    let alive = true
+    void getOnlineHotSearch().then(words => {
+      if (alive && words.length) setOnlineHotWords(words)
+    })
+    return () => { alive = false }
+  }, [])
+
+  // 本地秒出 + 联网 240ms 防抖搜索联想（支持首字母/全拼/中文，请求序号守卫防旧响应覆盖）
+  useEffect(() => {
+    const query = text.trim()
+    const key = query.toLowerCase()
+    const seq = ++tipSeqRef.current
+    if (!query) {
+      cancelOnlineTipSearch()
+      setOnlineTipState(prev => (prev.query ? { query: '', list: [] } : prev))
+      return
+    }
+    const cached = getCachedOnlineTipSearch(query)
+    if (cached) {
+      cancelOnlineTipSearch()
+      setOnlineTipState({ query: key, list: cached })
+      return
+    }
+    const timer = setTimeout(() => {
+      void getOnlineTipSearch(query).then(list => {
+        if (!mountedRef.current || seq !== tipSeqRef.current) return
+        setOnlineTipState({ query: key, list })
+      })
+    }, 240)
+    return () => {
+      clearTimeout(timer)
+      cancelOnlineTipSearch()
+    }
+  }, [text])
+
   const recordSearch = useCallback((keyword: string) => {
     const k = keyword.trim()
     if (!k) return
@@ -302,7 +345,18 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
   const getHotHandle = (id?: string | null) => getHandleFromMap(hotRefs, id)
   const getResultHandle = (key?: string | null) => getHandleFromMap(resultRefs, key)
   const getResultKey = useCallback((item: LX.Music.MusicInfoOnline) => `${item.source}_${item.id}`, [])
-  const bindHotRef = (id: string) => (node: FocusNode) => { hotRefs.current[id] = node }
+  const bindHotRef = (id: string) => (node: FocusNode) => {
+    if (!node) {
+      delete hotRefs.current[id]
+      delete notifiedHotNodes.current[id]
+      return
+    }
+    hotRefs.current[id] = node
+    if (notifiedHotNodes.current[id] !== node) {
+      notifiedHotNodes.current[id] = node
+      queueFocusRefresh()
+    }
+  }
   const bindResultRef = (key: string, syncFirstResult = false) => (node: FocusNode) => {
     resultRefs.current[key] = node
     if (!node) return
@@ -495,9 +549,16 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
   const handleKeyboardClear = useCallback(() => { setText('') }, [])
   const handleKeyboardSubmit = useCallback(() => { void handleSearchRef.current() }, [])
   const hasMore = !!pageInfo.maxPage && pageInfo.page < pageInfo.maxPage
-  const suggestions: HotSearchItem[] = matchHotSearch(text)
+  const trimmedQueryKey = text.trim().toLowerCase()
+  const localSuggestions = useMemo(() => matchHotSearch(text, 8), [text])
+  const suggestions: HotSearchItem[] = useMemo(() => {
+    if (!trimmedQueryKey) return []
+    const activeOnlineTips = onlineTipState.query === trimmedQueryKey ? onlineTipState.list : []
+    return mergeSearchSuggestions(localSuggestions, activeOnlineTips, 8)
+  }, [localSuggestions, onlineTipState, trimmedQueryKey])
   const showSuggest = suggestions.length > 0
-  const displayItems: HotSearchItem[] = showSuggest ? suggestions : hotWords.map(word => ({ keyword: word, label: word, pinyin: word, abbr: word }))
+  const fallbackHotItems = useMemo(() => mergeHotWords(onlineHotWords, hotWords, 8), [onlineHotWords])
+  const displayItems: HotSearchItem[] = showSuggest ? suggestions : fallbackHotItems
   const firstHotHandle = getHotHandle(displayItems[0]?.label) ?? undefined
   const lastHotHandle = getHotHandle(displayItems[displayItems.length - 1]?.label) ?? firstHotHandle
   const inputBoxHandle = searchSystemIme ? (inputBoxFocus.getNodeHandle() ?? undefined) : undefined
