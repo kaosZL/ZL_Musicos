@@ -19,7 +19,7 @@ export default {
       const _types = {}
       let size
       let privilege = privileges[index]
-      if (privilege.id !== item.id) privilege = privileges.find(p => p.id === item.id)
+      if (!privilege || privilege.id !== item.id) privilege = privileges.find(p => p.id === item.id)
       if (!privilege) return
 
       if (privilege.maxBrLevel == 'hires') {
@@ -91,6 +91,7 @@ export default {
     return list
   },
   async getList(ids = [], retryNum = 0) {
+    if (!ids.length) return { source: 'wy', list: [] }
     if (retryNum > 2) return Promise.reject(new Error('try max num'))
 
     const requestObj = httpFetch('https://music.163.com/weapi/v3/song/detail', {

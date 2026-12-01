@@ -10,7 +10,7 @@ export default {
   _requestObj_tags: null,
   _requestObj_list: null,
   limit_list: 30,
-  limit_song: 30,
+  limit_song: 50,
   successCode: '000000',
   cachedDetailInfo: {},
   cachedUrl: {},
@@ -100,15 +100,15 @@ export default {
       headers: this.defaultHeaders,
     })
     return requestObj_listDetailInfo.promise.then(({ body }) => {
-      if (body.code !== this.successCode) return this.getListDetail(id, ++tryNum)
+      if (body.code !== this.successCode) return this.getListDetailInfo(id, ++tryNum)
       // console.log(JSON.stringify(body))
       // console.log(body)
       const cachedDetailInfo = this.cachedDetailInfo[id] = {
         name: body.data.title,
-        img: body.data.imgItem.img,
+        img: body.data.imgItem?.img ?? '',
         desc: body.data.summary,
         author: body.data.ownerName,
-        play_count: formatPlayCount(body.data.opNumItem.playNum),
+        play_count: formatPlayCount(body.data.opNumItem?.playNum ?? 0),
       }
       return cachedDetailInfo
     })
@@ -137,11 +137,13 @@ export default {
     // https://h5.nf.migu.cn/app/v4/p/share/playlist/index.html?id=184187437&channel=0146921
     // http://c.migu.cn/00bTY6?ifrom=babddaadfde4ebeda289d671ab62f236
     // https://music.migu.cn/v5/#/playlist?playlistId=221573417
-    if (/\/playlist[/?]/.test(id)) {
+    // https://music.migu.cn/v3/music/playlist/184187437?page=1
+    // 注意：先匹配路径段 /playlist/<id>，避免被 /\/playlist[/?]/ 拦截误判
+    if (this.regExps.listDetailLink.test(id)) {
+      id = id.replace(this.regExps.listDetailLink, '$1')
+    } else if (/\/playlist[/?]/.test(id)) {
       id = /(?:playlistId|id)=(\d+)/.exec(id)?.[1]
       if (!id) throw new Error('list detail id parse failed')
-    } else if (this.regExps.listDetailLink.test(id)) {
-      id = id.replace(this.regExps.listDetailLink, '$1')
     } else if ((/[?&:/]/.test(id))) {
       const url = this.cachedUrl[id]
       return url ? this.getListDetail(url, page) : this.getDetailUrl(id, page)

@@ -108,8 +108,15 @@ const getListDetailLimit = async(source: LX.OnlineSource, id: string, page: numb
 
   return musicSdk[source]?.songList.getListDetail(id, sourcePage + 1).then((result: ListDetailInfo) => {
     if (listCache !== cache.get(listKey)) return
+    const originalLimit = result.limit
     result.list = deduplicationList(result.list.map(m => toNewMusicInfo(m)) as LX.Music.MusicInfoOnline[])
     let p = page
+    sourcePage++
+    // 单页全量接口（如 TX/KG）去重后若条目少于原 total，同步修正 total 避免 getListDetailAll 额外重拉
+    if (sourcePage === 1 && originalLimit > 0 && result.total <= originalLimit) {
+      result.total = result.list.length
+    }
+    const maxSourcePage = originalLimit > 0 ? Math.ceil(result.total / originalLimit) : 1
     const tempList = listCache.get(tempListKey) as ListDetailInfo['list']
     if (tempList) {
       listCache.delete(tempListKey)
@@ -124,10 +131,10 @@ const getListDetailLimit = async(source: LX.OnlineSource, id: string, page: numb
       })
       p++
     }
-    sourcePage++
-    do {
-      if (result.list.length < LIST_LOAD_LIMIT && sourcePage < Math.ceil(result.total / result.limit)) {
-        listCache.set(tempListKey, result.list.splice(0, LIST_LOAD_LIMIT))
+    const targetPageKey = `sdetail__${source}__${id}__${page}`
+    while (result.list.length > 0 || !listCache.has(targetPageKey)) {
+      if (p > page && result.list.length < LIST_LOAD_LIMIT && sourcePage < maxSourcePage) {
+        if (result.list.length) listCache.set(tempListKey, result.list.splice(0, LIST_LOAD_LIMIT))
         break
       }
       listCache.set(`sdetail__${source}__${id}__${p}`, {
@@ -140,8 +147,8 @@ const getListDetailLimit = async(source: LX.OnlineSource, id: string, page: numb
         sourcePage,
       })
       p++
-    } while (result.list.length > 0)
-    return (listCache.get(`sdetail__${source}__${id}__${page}`) as DetailPageCache).data
+    }
+    return (listCache.get(targetPageKey) as DetailPageCache).data
   }) ?? Promise.reject(new Error('source not found'))
 }
 

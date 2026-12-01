@@ -652,7 +652,8 @@ export default {
       // console.log(location)
       if (location.includes('global_collection_id')) return this.getUserListDetail2(location.replace(/^.*?global_collection_id=(\w+)(?:&.*$|#.*$|$)/, '$1'))
       if (location.includes('gcid_')) {
-        let gcid = link.match(/gcid_\w+/)?.[0]
+        // 修复：重定向后的 gcid_ 在 location 里，不在原短链 link 里
+        let gcid = location.match(/gcid_\w+/)?.[0]
         if (gcid) {
           const global_collection_id = await this.decodeGcid(gcid)
           if (global_collection_id) return this.getUserListDetail2(global_collection_id)
@@ -673,7 +674,13 @@ export default {
       // console.log('location', location)
       // return this.getUserListDetail(link, page, ++retryNum)
     }
-    if (typeof body == 'string') return this.getUserListDetail2(body.replace(/^[\s\S]+?"global_collection_id":"(\w+)"[\s\S]+?$/, '$1'))
+    if (typeof body == 'string') {
+      const globalId = body.match(/"global_collection_id"\s*:\s*"(\w+)"/)?.[1] || body.match(/\b(collection_\w+)\b/)?.[1]
+      if (globalId) return this.getUserListDetail2(globalId)
+      const specialId = body.match(/specialid["']?\s*[:=]\s*["']?(\d+)/)?.[1]
+      if (specialId) return this.getListDetailBySpecialId(specialId, page)
+      return Promise.reject(new Error('get list error'))
+    }
     if (body.errcode !== 0) return this.getUserListDetail(link, page, ++retryNum)
     return this.getUserListDetailByLink(body, link)
   },
@@ -682,6 +689,8 @@ export default {
     id = id.toString()
     if (id.includes('special/single/')) {
       id = id.replace(this.regExps.listDetailLink, '$1')
+    } else if (/\/plist\/list\/(\d+)/.test(id)) {
+      id = id.match(/\/plist\/list\/(\d+)/)[1]
     } else if (/https?:/.test(id)) {
       // fix https://www.kugou.com/songlist/xxx/?uid=xxx&chl=qq_client&cover=http%3A%2F%2Fimge.kugou.com%xxx.jpg&iszlist=1
       return this.getUserListDetail(id.replace(/^.*?http/, 'http'), page)
@@ -817,7 +826,7 @@ export default {
     let ids = new Set()
     let list = []
     rawList.forEach(item => {
-      if (!item) return
+      if (!item || !item.audio_info) return
       if (ids.has(item.audio_info.audio_id)) return
       ids.add(item.audio_info.audio_id)
       const types = []
@@ -857,8 +866,8 @@ export default {
       list.push({
         singer: decodeName(item.author_name),
         name: decodeName(item.songname),
-        albumName: decodeName(item.album_info.album_name),
-        albumId: item.album_info.album_id,
+        albumName: decodeName(item.album_info?.album_name ?? ''),
+        albumId: item.album_info?.album_id,
         songmid: item.audio_info.audio_id,
         source: 'kg',
         interval: formatPlayTime(parseInt(item.audio_info.timelength) / 1000),

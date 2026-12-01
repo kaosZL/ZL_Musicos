@@ -11,5 +11,6 @@ import './tvPreferences.test'
 import './searchSuggest.test'
 import './tvMusicHall.test'
 import './tvPlayerCoda.test'
+import './tvSonglistImport.test'
 
 void run()
