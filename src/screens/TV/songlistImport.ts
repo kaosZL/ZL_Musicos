@@ -1,10 +1,12 @@
 import { createList, getListMusics, overwriteListMusics } from '@/core/list'
 import { getListDetail, getListDetailAll } from '@/core/songlist'
 import { saveTVUserListCover } from '@/core/tvListCovers'
+import { debugLog } from '@/utils/nativeModules/utils'
 import { userLists } from '@/utils/listManage'
 import { deduplicationList, filterMusicList, fixNewMusicInfoQuality, toNewMusicInfo } from '@/utils'
 import { findMusic } from '@/utils/musicSdk'
 import { LIST_IDS } from '@/config/constant'
+import { extractSonglistIdFromUrl, resolveSonglistSourceFromUrl } from './songlistImportLogic'
 import { getSourceName } from './utils'
 import { tvText } from './labels'
 
@@ -50,14 +52,6 @@ const URL_RXP = /https?:\/\/[^\s"'<>）)】\]，,]+/gi
 const LINE_SPLITTERS = [' - ', ' – ', ' ‐ ', ' — ', ' -', '- ', '\t', '｜', '|', '／', '/', '、', '，', ',', '·']
 const INDEX_PREFIX_RXP = /^\s*[(（\[]?\d{1,3}[)）\]]?\s*[.、,，)）:：]\s*/
 
-const SOURCE_HOST_RULES: Array<{ source: LX.OnlineSource, host: RegExp }> = [
-  { source: 'wy', host: /(^|\.)music\.163\.com$|(^|\.)163cn\.tv$|(^|\.)music\.126\.net$/ },
-  { source: 'tx', host: /(^|\.)y\.qq\.com$|(^|\.)c\.y\.qq\.com$|(^|\.)i\.y\.qq\.com$/ },
-  { source: 'kg', host: /(^|\.)kugou\.com$/ },
-  { source: 'kw', host: /(^|\.)kuwo\.cn$/ },
-  { source: 'mg', host: /(^|\.)music\.migu\.cn$|(^|\.)migu\.cn$/ },
-]
-
 // findMusic 来自 .js 模块，这里显式收窄签名，避免类型推断带来的不确定性
 const runFindMusic = findMusic as unknown as (info: {
   name: string
@@ -92,30 +86,6 @@ const makeUniqueListId = (base?: string) => {
     index += 1
   }
   return id
-}
-
-const resolveSourceFromUrl = (url: string): LX.OnlineSource | null => {
-  let host = ''
-  try {
-    host = new URL(url).hostname.toLowerCase()
-  } catch {
-    return null
-  }
-  for (const rule of SOURCE_HOST_RULES) {
-    if (rule.host.test(host)) return rule.source
-  }
-  return null
-}
-
-/** 从链接里尽力抠出数字 ID，作为 SDK 解析失败时的兜底 */
-const extractListId = (url: string) => {
-  const byQuery = /[?&](?:id|disstid|tid)=(\d+)/.exec(url)
-  if (byQuery) return byQuery[1]
-  const byPath = /\/(?:playlist|playsquare|playlist_detail|songlist|special|toplist)\/(\d+)/.exec(url)
-  if (byPath) return byPath[1]
-  const byHtml = /\/(\d+)\.html/.exec(url)
-  if (byHtml) return byHtml[1]
-  return ''
 }
 
 const normalizeMusicItems = (items: any[], legacy: boolean): LX.Music.MusicInfo[] => {
@@ -398,8 +368,9 @@ const importFromLinks = async(
 
   for (let i = 0; i < links.length; i++) {
     const url = links[i]
-    const source = resolveSourceFromUrl(url)
+    const source = resolveSonglistSourceFromUrl(url)
     if (!source) {
+      debugLog(`歌单导入: 未识别的平台链接 ${url}`)
       failed += 1
       continue
     }
@@ -412,8 +383,9 @@ const importFromLinks = async(
       name = detail?.info?.name ?? ''
       cover = detail?.info?.img ?? ''
       list = (await getListDetailAll(source, url)) as LX.Music.MusicInfoOnline[]
-    } catch {
-      const fallbackId = extractListId(url)
+    } catch (err: unknown) {
+      debugLog(`歌单导入: ${source} 链接直拉失败(${err instanceof Error ? err.message : String(err)})，尝试 ID 兜底`)
+      const fallbackId = extractSonglistIdFromUrl(url)
       if (!fallbackId) {
         failed += 1
         continue
@@ -423,15 +395,18 @@ const importFromLinks = async(
         name = detail?.info?.name ?? ''
         cover = detail?.info?.img ?? ''
         list = (await getListDetailAll(source, fallbackId)) as LX.Music.MusicInfoOnline[]
-      } catch {
+      } catch (fallbackErr: unknown) {
+        debugLog(`歌单导入: ${source} ID(${fallbackId}) 兜底仍失败: ${fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)}`)
         failed += 1
         continue
       }
     }
     if (!list.length) {
+      debugLog(`歌单导入: ${source} 返回 0 首歌曲（可能为私密或已删除歌单）`)
       failed += 1
       continue
     }
+    debugLog(`歌单导入: ${source} 成功拉取「${name || '未命名'}」共 ${list.length} 首`)
     items.push({
       name: name || `${getSourceName(source)} 歌单 ${items.length + 1}`,
       source,
