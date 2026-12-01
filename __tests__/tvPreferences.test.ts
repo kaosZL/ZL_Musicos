@@ -7,13 +7,17 @@ import {
   shouldRunStartupAutoUpdate,
   shouldShowTVPactModal,
 } from '../src/screens/TV/tvPreferences'
+import {
+  normalizeTVThemeMode,
+  resolveEffectiveTVTheme,
+} from '../src/theme/tvPalette'
 
 test('偏好注册表：包含全部 7 项开关且 key 唯一无重复', () => {
   const keys = TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key))
   eq(keys.length, 7)
   eq(new Set(keys).size, 7)
   eq(keys, [
-    'tv.playerLightTheme',
+    'tv.themeMode',
     'tv.showPlayerSource',
     'tv.backgroundPlay',
     'tv.showTouchBackButton',
@@ -21,6 +25,18 @@ test('偏好注册表：包含全部 7 项开关且 key 唯一无重复', () => 
     'tv.rememberLastSource',
     'tv.autoCheckUpdate',
   ])
+})
+
+test('三态外观主题解析：支持深色 / 浅色 / 根据系统，并无缝兼容旧版布尔开关', () => {
+  eq(normalizeTVThemeMode('', false), 'dark')
+  eq(normalizeTVThemeMode('', true), 'light')
+  eq(normalizeTVThemeMode('system', false), 'system')
+  eq(normalizeTVThemeMode('dark', true), 'dark')
+  eq(resolveEffectiveTVTheme('dark', 'light'), 'dark')
+  eq(resolveEffectiveTVTheme('light', 'dark'), 'light')
+  eq(resolveEffectiveTVTheme('system', 'light'), 'light')
+  eq(resolveEffectiveTVTheme('system', 'dark'), 'dark')
+  eq(resolveEffectiveTVTheme('system', null), 'dark')
 })
 
 test('播放页音源标签（Issue #19）：自定义音源显示可读脚本名，绝不暴露 USER_API 内部 ID', () => {

@@ -168,7 +168,7 @@ const TVPactModal = ({ visible, onAccept }: Props) => {
             style={[
               styles.btnBase,
               { backgroundColor: palette.dangerBg, borderColor: palette.dangerBorder },
-              focusedIdx === 0 && { backgroundColor: palette.focusDangerBg, borderColor: palette.focusRing, transform: [{ scale: 1.05 }] },
+              focusedIdx === 0 && { backgroundColor: palette.focusDangerBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] },
             ]}
           >
             <Text style={[styles.btnText, { color: focusedIdx === 0 ? '#FFFFFF' : palette.dangerText }, focusedIdx === 0 && styles.btnTextFocused]} numberOfLines={1}>不同意并退出</Text>
@@ -178,7 +178,7 @@ const TVPactModal = ({ visible, onAccept }: Props) => {
             style={[
               styles.btnBase,
               { backgroundColor: palette.accentBg, borderColor: palette.accentBorder },
-              focusedIdx === 1 && { backgroundColor: palette.focusBg, borderColor: palette.focusRing, transform: [{ scale: 1.05 }] },
+              focusedIdx === 1 && { backgroundColor: palette.focusBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] },
             ]}
           >
             <Text style={[styles.btnText, { color: focusedIdx === 1 ? palette.focusText : palette.accentText }, focusedIdx === 1 && styles.btnTextFocused]} numberOfLines={1}>同意并继续</Text>

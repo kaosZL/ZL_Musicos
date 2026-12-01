@@ -33,8 +33,12 @@ const TVRoundControl = forwardRef<any, Props>(({ label, iconName, primary, light
   >
     {focused => {
       const iconColor = light
-        ? (focused || primary ? '#FFFFFF' : '#111827')
-        : (focused || primary ? tvColors.focusText : tvColors.text)
+        ? (primary
+            ? (focused ? '#007AFF' : '#FFFFFF')
+            : (focused ? '#FFFFFF' : '#141824'))
+        : (primary
+            ? (focused ? '#0066E6' : '#0B101B')
+            : (focused ? '#0B101B' : tvColors.text))
       return iconName
         ? (
             <Icon
@@ -78,36 +82,37 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     borderColor: 'rgba(255,255,255,0.16)',
   },
   primary: {
-    backgroundColor: 'rgba(247,248,251,0.88)',
-    borderColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(247,249,252,0.90)',
+    borderColor: 'rgba(255,255,255,0.94)',
   },
   normalLight: {
-    backgroundColor: 'rgba(15,23,42,0.08)',
-    borderColor: 'rgba(15,23,42,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.82)',
+    borderColor: 'rgba(15,23,42,0.10)',
   },
   primaryLight: {
-    backgroundColor: '#111827',
-    borderColor: '#111827',
+    backgroundColor: '#007AFF',
+    borderColor: '#007AFF',
   },
-  // Apple Music TV 播放控制圆钮：获焦实心反色 + 轻微放大
+  // Apple Music TV 播放控制圆钮：深色纯白抬升，浅色苹果蓝/悬浮纯白高对比
   focus: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
+    backgroundColor: '#F7F9FC',
+    borderColor: '#FFFFFF',
     transform: [{ scale: 1.08 }],
   },
   primaryFocus: {
     backgroundColor: '#FFFFFF',
-    borderColor: tvColors.primary,
+    borderColor: '#4DA3FF',
     transform: [{ scale: 1.08 }],
   },
   focusLight: {
-    backgroundColor: '#111827',
-    borderColor: '#1D4ED8',
+    backgroundColor: '#007AFF',
+    borderColor: '#66B2FF',
     transform: [{ scale: 1.08 }],
   },
   primaryFocusLight: {
-    backgroundColor: '#1D4ED8',
-    borderColor: '#1E40AF',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#007AFF',
+    borderWidth: 3,
     transform: [{ scale: 1.08 }],
   },
   text: {

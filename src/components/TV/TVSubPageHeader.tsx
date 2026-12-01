@@ -92,7 +92,7 @@ const TVSubPageHeader = forwardRef<any, Props>(({
               styles.pillFocused,
               {
                 backgroundColor: palette.focusBg,
-                borderColor: palette.focusRing,
+                borderColor: palette.focusBorder,
               },
             ]}
             onPress={handleBack}

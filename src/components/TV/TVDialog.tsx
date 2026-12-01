@@ -194,8 +194,8 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
                   styles.btnBase,
                   getToneStyle(button.tone, palette),
                   focused && (isDanger
-                    ? { backgroundColor: palette.focusDangerBg, borderColor: palette.focusRing, transform: [{ scale: 1.05 }] }
-                    : { backgroundColor: palette.focusBg, borderColor: palette.focusRing, transform: [{ scale: 1.05 }] }),
+                    ? { backgroundColor: palette.focusDangerBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] }
+                    : { backgroundColor: palette.focusBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] }),
                 ]}
               >
                 <Text

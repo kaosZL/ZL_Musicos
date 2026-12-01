@@ -333,20 +333,20 @@ const TVSourceManagerModal = ({
                       styles.sourceRow,
                       { backgroundColor: palette.cardBg, borderColor: palette.border },
                       src.active ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
-                      rowFocused ? { backgroundColor: palette.focusBg, borderColor: palette.focusRing } : null,
+                      rowFocused ? { backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder } : null,
                     ]}
                   >
                     <View style={styles.sourceInfo}>
                       <TVText
                         variant="cardTitle"
-                        color={rowFocused ? palette.focusText : palette.text}
+                        color={rowFocused ? palette.focusSurfaceText : palette.text}
                         numberOfLines={1}
                       >
                         {src.name}
                       </TVText>
                       <TVText
                         variant="caption"
-                        color={rowFocused ? palette.focusSubtext : palette.subtext}
+                        color={rowFocused ? palette.focusSurfaceSubtext : palette.subtext}
                         style={styles.sourceDesc}
                         numberOfLines={1}
                       >
@@ -358,11 +358,11 @@ const TVSourceManagerModal = ({
                       { backgroundColor: palette.pillBg, borderColor: palette.line },
                       src.active
                         ? (rowFocused
-                            ? { backgroundColor: palette.focusAccent, borderColor: palette.focusAccent }
+                            ? { backgroundColor: palette.focusSurfaceAccent, borderColor: palette.focusSurfaceAccent }
                             : { backgroundColor: palette.accentBg, borderColor: palette.accentBorder })
                         : null,
                       !src.active && rowFocused
-                        ? { backgroundColor: palette.isLight ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.09)', borderColor: palette.isLight ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.16)' }
+                        ? { backgroundColor: palette.focusSurfacePillBg, borderColor: palette.focusSurfacePillBorder }
                         : null,
                     ]}
                     >
@@ -371,8 +371,8 @@ const TVSourceManagerModal = ({
                           styles.statusText,
                           {
                             color: src.active
-                              ? (rowFocused ? (palette.isLight ? '#0F172A' : '#FFFFFF') : palette.accentText)
-                              : (rowFocused ? palette.focusSubtext : palette.subtext),
+                              ? (rowFocused ? '#FFFFFF' : palette.accentText)
+                              : (rowFocused ? palette.focusSurfacePillText : palette.subtext),
                           },
                           src.active ? styles.statusTextBold : null,
                         ]}
@@ -388,7 +388,7 @@ const TVSourceManagerModal = ({
                     style={[
                       styles.manageBtn,
                       { backgroundColor: palette.pillBg, borderColor: palette.border },
-                      manageFocused ? [styles.manageBtnFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }] : null,
+                      manageFocused ? [styles.manageBtnFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }] : null,
                     ]}
                   >
                     <Text
@@ -414,7 +414,7 @@ const TVSourceManagerModal = ({
             style={[
               styles.footerBtn,
               { backgroundColor: palette.accentBg, borderColor: palette.accentBorder },
-              zone === 'footer' && footerIdx === 0 ? [styles.footerBtnFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }] : null,
+              zone === 'footer' && footerIdx === 0 ? [styles.footerBtnFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }] : null,
             ]}
           >
             <Text
@@ -433,7 +433,7 @@ const TVSourceManagerModal = ({
             style={[
               styles.footerBtn,
               { backgroundColor: palette.pillBg, borderColor: palette.border },
-              zone === 'footer' && footerIdx === 1 ? [styles.footerBtnFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }] : null,
+              zone === 'footer' && footerIdx === 1 ? [styles.footerBtnFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }] : null,
             ]}
           >
             <Text

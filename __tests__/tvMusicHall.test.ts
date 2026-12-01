@@ -8,14 +8,20 @@ import {
 import {
   extractPrimarySingerName,
   formatPublishDate,
+  isTVSingerFollowed,
+  mergeTVSingerSearchResults,
   parseTxSingerAlbums,
   parseTxSingerDetail,
   parseTxSingerList,
+  parseTxSingerListPage,
+  parseTxSmartboxSingers,
   parseTxSongsEnvelope,
   parseWySingerAlbums,
   parseWySingerDetail,
   parseWySingerList,
+  parseWySingerListPage,
   parseWySingerSearch,
+  parseWySingerSearchPage,
   parseWySongsList,
 } from '../src/core/tvSingerParser'
 
@@ -200,4 +206,66 @@ test('WY 歌手列表 / 搜索 / 详情 / 歌曲 / 专辑解析', () => {
   }, 'G.E.M.邓紫棋')
   eq(albums.total, 63)
   eq(albums.list[0]?.songCount, 10)
+})
+
+test('歌手分页、TX Smartbox 搜索合并与跨平台关注联动判定', () => {
+  const txPage = parseTxSingerListPage({
+    singerList: {
+      data: {
+        total: 3364,
+        singerlist: [
+          { singer_mid: '0025NhlN2yWrP4', singer_name: '周杰伦' },
+          { singer_mid: '001BLpXF2DyJe2', singer_name: '林俊杰' },
+        ],
+      },
+    },
+  }, 0)
+  eq(txPage.total, 3364)
+  eq(txPage.hasMore, true)
+
+  const wyPage = parseWySingerListPage({
+    more: true,
+    artists: [{ id: 6452, name: '周杰伦', picUrl: 'https://p1.music.126.net/j.jpg', musicSize: 520 }],
+  })
+  eq(wyPage.hasMore, true)
+  eq(wyPage.list[0]?.musicCount, 520)
+
+  const txSmart = parseTxSmartboxSingers({
+    data: {
+      singer: {
+        itemlist: [
+          { mid: '0025NhlN2yWrP4', name: '周杰伦', pic: 'http://y.gtimg.cn/j.jpg' },
+          { mid: '00203xA13apUJN', name: '周杰伦战队' },
+        ],
+      },
+    },
+  })
+  eq(txSmart.length, 2)
+  ok(txSmart[0].avatar.includes('0025NhlN2yWrP4'))
+
+  const wySearch = parseWySingerSearchPage({
+    result: {
+      artistCount: 40,
+      artists: [
+        { id: 999, name: 'Jay Fans' },
+        { id: 6452, name: '周杰伦', musicSize: 520 },
+      ],
+    },
+  }, 0)
+  eq(wySearch.hasMore, true)
+  eq(wySearch.total, 40)
+
+  // 合并去重 + 精确同名置顶
+  const merged = mergeTVSingerSearchResults(wySearch.list, txSmart, '周杰伦')
+  eq(merged.map(s => s.name), ['周杰伦', 'Jay Fans', '周杰伦战队'])
+
+  // 跨平台同名歌手关注状态双向同步
+  ok(isTVSingerFollowed(
+    [{ id: '0025NhlN2yWrP4', source: 'tx', name: '周杰伦', avatar: '' }],
+    { id: '6452', source: 'wy', name: '周杰伦' },
+  ))
+  eq(isTVSingerFollowed(
+    [{ id: '0025NhlN2yWrP4', source: 'tx', name: '周杰伦', avatar: '' }],
+    { id: '3684', source: 'wy', name: '林俊杰' },
+  ), false)
 })

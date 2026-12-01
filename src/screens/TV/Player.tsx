@@ -11,6 +11,7 @@ import TVTouchBackButton from '@/components/TV/TVTouchBackButton'
 import TVAuroraBackdrop from '@/components/TV/TVAuroraBackdrop'
 import TVKaraokeLyricLine from '@/components/TV/TVKaraokeLyricLine'
 import { getTVLayoutMetrics, tvColors, tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 import { pop } from '@/navigation'
 import { useIsPlay, usePlayMusicInfo, usePlayerMusicInfo, useProgress } from '@/store/player/hook'
 import { useUserApiList } from '@/store/userApi/hook'
@@ -59,7 +60,8 @@ function TVPlayer({ componentId }: { componentId: string }) {
   const apiSource = useSettingValue('common.apiSource')
   const playMode = useSettingValue('player.togglePlayMethod')
   const playbackRate = useSettingValue('player.playbackRate') || 1
-  const isLightTheme = !!useSettingValue('tv.playerLightTheme')
+  const palette = useTVTheme()
+  const isLightTheme = palette.isLight
   const showPlayerSource = useSettingValue('tv.showPlayerSource')
   const userApiList = useUserApiList()
   const prevFocus = useTVFocusRef()
@@ -348,21 +350,21 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     overflow: 'visible',
   },
   playbackBackdropLight: {
-    backgroundColor: '#F5F6FA',
+    backgroundColor: '#F2F4F8',
   },
   backdropImage: {
     position: 'absolute',
     opacity: 0.42,
   },
   backdropImageLight: {
-    opacity: 0.14,
+    opacity: 0.28,
   },
   backdropImageScrim: {
     flex: 1,
     backgroundColor: 'rgba(5,6,10,0.72)',
   },
   backdropImageScrimLight: {
-    backgroundColor: 'rgba(255,255,255,0.78)',
+    backgroundColor: 'rgba(244,246,251,0.56)',
   },
   backdropLightWash: {
     position: 'absolute',
@@ -370,7 +372,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     right: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: 'rgba(247,248,251,0.48)',
+    backgroundColor: 'rgba(246,248,252,0.24)',
   },
   backdropDeepWash: {
     position: 'absolute',

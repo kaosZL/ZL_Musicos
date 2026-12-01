@@ -7,7 +7,7 @@
  */
 
 export type TVPreferenceKey =
-  | 'tv.playerLightTheme'
+  | 'tv.themeMode'
   | 'tv.showPlayerSource'
   | 'tv.backgroundPlay'
   | 'tv.showTouchBackButton'
@@ -17,6 +17,7 @@ export type TVPreferenceKey =
 
 export interface TVPreferenceItem {
   key: TVPreferenceKey
+  kind?: 'switch' | 'themeMode'
   title: string
   desc: string
   onLabel?: string
@@ -34,14 +35,13 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
   {
     id: 'playback_visual',
     title: '播放与外观',
-    subtitle: '控制播放页主题、信息展示与后台播放策略',
+    subtitle: '控制全局主题外观、播放信息展示与后台播放策略',
     items: [
       {
-        key: 'tv.playerLightTheme',
-        title: '全局界面主题（深色 / 浅色切换）',
-        desc: '控制整个软件（首页、音乐馆、歌单、搜索、设置与播放页）的明暗外观，浅色模式白天观看更清晰',
-        onLabel: '浅色亮白',
-        offLabel: '深色沉浸',
+        key: 'tv.themeMode',
+        kind: 'themeMode',
+        title: '全局界面主题',
+        desc: '控制整个软件（首页、音乐馆、歌单、搜索、设置与播放页）的外观模式，支持深色、浅色或跟随系统自动切换',
       },
       {
         key: 'tv.showPlayerSource',

@@ -36,7 +36,7 @@ const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'childr
       active ? { backgroundColor: palette.tabActiveBg, borderColor: palette.tabActiveBorder } : null,
       compact ? styles.tabCompact : null,
     ]}
-    focusStyle={[styles.tabFocus, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
+    focusStyle={[styles.tabFocus, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
     onPress={() => {
       if (item.noop) return
       blurActiveTVTarget()

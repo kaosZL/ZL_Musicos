@@ -1,11 +1,46 @@
 /**
- * TV 全局深色 / 浅色外观色板（纯逻辑、零 React Native 依赖，供全端组件与单测共用）。
+ * TV 全局深色 / 浅色 / 跟随系统外观色板（纯逻辑、零 React Native 依赖，供全端组件与单测共用）。
  *
- * 设计要点（对齐 Apple tvOS Dark / Light Appearance）：
- * - 深色模式：纯白高对比获焦底（#F7F8FB）+ 深墨黑文字（#0A0D15）
- * - 浅色模式：深墨黑高对比获焦底（#0F172A）+ 纯白文字（#FFFFFF）+ 亮蓝外环（#1D4ED8），
- *   避免在浅白界面上用白色获焦底导致 3 米外看不见焦点。
+ * 设计规范（对齐 Apple tvOS / Apple Music / Material 3 TV）：
+ * - 深色模式：深邃暗夜幕布 + 通透玻璃层 + 经典 Apple tvOS 珍珠白抬升焦点（#F7F9FC）+ 深墨黑文字；
+ * - 浅色模式：柔和瓷白画布 + 空气感磨砂白玻璃（让封面氛围色自然透出）+ 分层亮色焦点：
+ *   · 按钮 / 顶栏 Tab / 筛选胶囊 / 键盘按键：鲜明 Apple System Blue（#007AFF）+ 纯白文字，明亮通透；
+ *   · 大卡片 / 歌曲行 / 榜单卡 / 歌手卡 / 设置偏好行：悬浮纯白表面（#FFFFFF）+ 2.5dp 苹果蓝高光环（#007AFF）
+ *     + 深墨黑加粗文字，告别浅色界面贴黑补丁的违和感。
  */
+
+export type TVThemeMode = 'dark' | 'light' | 'system'
+export type TVThemeModeSetting = '' | TVThemeMode
+
+export interface TVThemeModeOption {
+  id: TVThemeMode
+  label: string
+}
+
+export const TV_THEME_MODE_OPTIONS: TVThemeModeOption[] = [
+  { id: 'dark', label: '深色' },
+  { id: 'light', label: '浅色' },
+  { id: 'system', label: '根据系统' },
+]
+
+/** 将持久化配置规范化为三态模式，无缝兼容升级前仅写过 tv.playerLightTheme 的老用户 */
+export const normalizeTVThemeMode = (
+  rawMode?: string | null,
+  legacyLightTheme = false,
+): TVThemeMode => {
+  if (rawMode === 'dark' || rawMode === 'light' || rawMode === 'system') return rawMode
+  return legacyLightTheme ? 'light' : 'dark'
+}
+
+/** 结合系统颜色方案解析当前实际生效的外观（dark | light） */
+export const resolveEffectiveTVTheme = (
+  mode: TVThemeMode,
+  systemScheme?: 'light' | 'dark' | null,
+): 'light' | 'dark' => {
+  if (mode === 'light') return 'light'
+  if (mode === 'dark') return 'dark'
+  return systemScheme === 'light' ? 'light' : 'dark'
+}
 
 export interface TVPalette {
   isLight: boolean
@@ -35,11 +70,22 @@ export interface TVPalette {
   warnText: string
   warnBg: string
   warnBorder: string
+  /** 按钮 / 顶栏 Tab / 筛选胶囊 / 键盘按键 / 弹窗按钮获焦样式 */
   focusBg: string
   focusText: string
   focusSubtext: string
   focusAccent: string
+  focusBorder: string
   focusRing: string
+  /** 大卡片 / 歌曲行 / 榜单卡 / 歌手卡 / 设置偏好行获焦样式（浅色悬浮纯白+亮蓝环，深色经典纯白抬升） */
+  focusSurfaceBg: string
+  focusSurfaceBorder: string
+  focusSurfaceText: string
+  focusSurfaceSubtext: string
+  focusSurfaceAccent: string
+  focusSurfacePillBg: string
+  focusSurfacePillBorder: string
+  focusSurfacePillText: string
   focusDangerBg: string
   focusWarnBg: string
   focusWarnText: string
@@ -59,102 +105,122 @@ export interface TVPalette {
 
 export const TV_DARK_PALETTE: TVPalette = {
   isLight: false,
-  bgDeep: '#060810',
-  text: '#F7F8FB',
-  subtext: '#C4C9D4',
-  dimText: '#7D8493',
-  accent: '#8AADFF',
-  accentText: '#D8E6FF',
-  accentBg: 'rgba(138,173,255,0.20)',
-  accentBorder: 'rgba(138,173,255,0.52)',
-  glass: 'rgba(255,255,255,0.082)',
-  glassAccent: 'rgba(145,164,196,0.13)',
-  glassAccentBorder: 'rgba(216,230,255,0.24)',
-  panelBg: 'rgba(10,14,24,0.58)',
-  cardBg: 'rgba(255,255,255,0.068)',
-  rowBg: 'rgba(20,24,36,0.55)',
-  subtleBg: 'rgba(255,255,255,0.045)',
-  pillBg: 'rgba(255,255,255,0.075)',
-  pillActiveBg: 'rgba(138,173,255,0.22)',
-  pillActiveBorder: 'rgba(138,173,255,0.52)',
-  border: 'rgba(255,255,255,0.16)',
-  line: 'rgba(255,255,255,0.12)',
-  dangerText: '#FFD2D2',
-  dangerBg: 'rgba(255,107,107,0.16)',
-  dangerBorder: 'rgba(255,107,107,0.42)',
-  warnText: '#FFE7B3',
-  warnBg: 'rgba(241,195,109,0.16)',
-  warnBorder: 'rgba(241,195,109,0.42)',
-  focusBg: '#F7F8FB',
-  focusText: '#0A0D15',
+  bgDeep: '#070911',
+  text: '#F5F7FA',
+  subtext: '#B4BCCB',
+  dimText: '#788296',
+  accent: '#4DA3FF',
+  accentText: '#8CC5FF',
+  accentBg: 'rgba(77,163,255,0.18)',
+  accentBorder: 'rgba(77,163,255,0.48)',
+  glass: 'rgba(255,255,255,0.085)',
+  glassAccent: 'rgba(130,162,216,0.14)',
+  glassAccentBorder: 'rgba(176,208,255,0.26)',
+  panelBg: 'rgba(14,18,30,0.62)',
+  cardBg: 'rgba(255,255,255,0.072)',
+  rowBg: 'rgba(255,255,255,0.055)',
+  subtleBg: 'rgba(255,255,255,0.048)',
+  pillBg: 'rgba(255,255,255,0.09)',
+  pillActiveBg: 'rgba(77,163,255,0.22)',
+  pillActiveBorder: 'rgba(77,163,255,0.56)',
+  border: 'rgba(255,255,255,0.14)',
+  line: 'rgba(255,255,255,0.10)',
+  dangerText: '#FFD1D1',
+  dangerBg: 'rgba(255,95,95,0.16)',
+  dangerBorder: 'rgba(255,95,95,0.44)',
+  warnText: '#FFE4A8',
+  warnBg: 'rgba(245,196,81,0.16)',
+  warnBorder: 'rgba(245,196,81,0.42)',
+  focusBg: '#F7F9FC',
+  focusText: '#0B101B',
   focusSubtext: '#475569',
-  focusAccent: '#1D4ED8',
+  focusAccent: '#0066E6',
+  focusBorder: '#FFFFFF',
   focusRing: '#FFFFFF',
-  focusDangerBg: '#FF5B5B',
+  focusSurfaceBg: '#F7F9FC',
+  focusSurfaceBorder: '#FFFFFF',
+  focusSurfaceText: '#0B101B',
+  focusSurfaceSubtext: '#475569',
+  focusSurfaceAccent: '#0066E6',
+  focusSurfacePillBg: 'rgba(11,16,27,0.10)',
+  focusSurfacePillBorder: 'rgba(11,16,27,0.16)',
+  focusSurfacePillText: '#0B101B',
+  focusDangerBg: '#FF4D4F',
   focusWarnBg: '#F5C451',
-  focusWarnText: '#0A0D15',
+  focusWarnText: '#0B101B',
   modalBackdrop: 'rgba(2,4,10,0.82)',
-  modalCardBg: 'rgba(18,21,32,0.98)',
-  inputBg: 'rgba(255,255,255,0.08)',
+  modalCardBg: 'rgba(18,22,34,0.97)',
+  inputBg: 'rgba(255,255,255,0.085)',
   trackOff: 'rgba(255,255,255,0.18)',
-  trackOffFocused: 'rgba(15,23,42,0.22)',
-  thumbOff: 'rgba(247,248,251,0.68)',
-  coverSurface: 'rgba(145,164,196,0.14)',
-  tabInactiveText: 'rgba(247,248,251,0.72)',
+  trackOffFocused: 'rgba(11,16,27,0.22)',
+  thumbOff: 'rgba(245,247,250,0.72)',
+  coverSurface: 'rgba(140,164,204,0.15)',
+  tabInactiveText: 'rgba(245,247,250,0.72)',
   tabActiveBg: 'rgba(255,255,255,0.14)',
-  tabActiveBorder: 'rgba(255,255,255,0.22)',
-  posterTitle: 'rgba(247,248,251,0.88)',
+  tabActiveBorder: 'rgba(255,255,255,0.24)',
+  posterTitle: 'rgba(245,247,250,0.90)',
   posterTitleFocused: '#FFFFFF',
 }
 
 export const TV_LIGHT_PALETTE: TVPalette = {
   isLight: true,
-  bgDeep: '#EDF1F8',
-  text: '#0F172A',
-  subtext: '#475569',
-  dimText: '#64748B',
-  accent: '#2563EB',
-  accentText: '#1D4ED8',
-  accentBg: 'rgba(37,99,235,0.11)',
-  accentBorder: 'rgba(37,99,235,0.36)',
-  glass: 'rgba(255,255,255,0.82)',
-  glassAccent: 'rgba(239,246,255,0.92)',
-  glassAccentBorder: 'rgba(37,99,235,0.22)',
-  panelBg: 'rgba(255,255,255,0.88)',
-  cardBg: 'rgba(255,255,255,0.80)',
-  rowBg: 'rgba(255,255,255,0.74)',
-  subtleBg: 'rgba(15,23,42,0.045)',
-  pillBg: 'rgba(15,23,42,0.06)',
-  pillActiveBg: 'rgba(37,99,235,0.14)',
-  pillActiveBorder: 'rgba(37,99,235,0.42)',
-  border: 'rgba(15,23,42,0.12)',
-  line: 'rgba(15,23,42,0.09)',
-  dangerText: '#B91C1C',
-  dangerBg: 'rgba(220,38,38,0.10)',
-  dangerBorder: 'rgba(220,38,38,0.32)',
+  bgDeep: '#F2F4F8',
+  text: '#141824',
+  subtext: '#4B5568',
+  dimText: '#717C90',
+  accent: '#007AFF',
+  accentText: '#0062D6',
+  accentBg: 'rgba(0,122,255,0.10)',
+  accentBorder: 'rgba(0,122,255,0.30)',
+  glass: 'rgba(255,255,255,0.68)',
+  glassAccent: 'rgba(240,247,255,0.82)',
+  glassAccentBorder: 'rgba(0,122,255,0.22)',
+  panelBg: 'rgba(255,255,255,0.64)',
+  cardBg: 'rgba(255,255,255,0.74)',
+  rowBg: 'rgba(255,255,255,0.70)',
+  subtleBg: 'rgba(255,255,255,0.52)',
+  pillBg: 'rgba(255,255,255,0.82)',
+  pillActiveBg: 'rgba(0,122,255,0.13)',
+  pillActiveBorder: 'rgba(0,122,255,0.38)',
+  border: 'rgba(15,23,42,0.09)',
+  line: 'rgba(15,23,42,0.07)',
+  dangerText: '#C62828',
+  dangerBg: 'rgba(229,57,53,0.10)',
+  dangerBorder: 'rgba(229,57,53,0.30)',
   warnText: '#B45309',
-  warnBg: 'rgba(217,119,6,0.12)',
-  warnBorder: 'rgba(217,119,6,0.34)',
-  focusBg: '#0F172A',
+  warnBg: 'rgba(217,119,6,0.11)',
+  warnBorder: 'rgba(217,119,6,0.32)',
+  // 按钮 / 顶栏 / 筛选胶囊 / 键盘按键：清澈 Apple Blue 高亮，告别浅色黑块
+  focusBg: '#007AFF',
   focusText: '#FFFFFF',
-  focusSubtext: '#CBD5E1',
-  focusAccent: '#93C5FD',
-  focusRing: '#2563EB',
-  focusDangerBg: '#DC2626',
-  focusWarnBg: '#D97706',
-  focusWarnText: '#FFFFFF',
-  modalBackdrop: 'rgba(15,23,42,0.46)',
-  modalCardBg: '#FFFFFF',
-  inputBg: 'rgba(15,23,42,0.06)',
-  trackOff: 'rgba(15,23,42,0.18)',
-  trackOffFocused: 'rgba(255,255,255,0.30)',
+  focusSubtext: 'rgba(255,255,255,0.86)',
+  focusAccent: '#FFFFFF',
+  focusBorder: '#66B2FF',
+  focusRing: '#007AFF',
+  // 大卡片 / 列表行 / 设置与偏好行：悬浮纯白 + 鲜明苹果蓝高光边框，干净通透
+  focusSurfaceBg: '#FFFFFF',
+  focusSurfaceBorder: '#007AFF',
+  focusSurfaceText: '#0F172A',
+  focusSurfaceSubtext: '#475569',
+  focusSurfaceAccent: '#007AFF',
+  focusSurfacePillBg: 'rgba(0,122,255,0.11)',
+  focusSurfacePillBorder: 'rgba(0,122,255,0.34)',
+  focusSurfacePillText: '#0062D6',
+  focusDangerBg: '#E53935',
+  focusWarnBg: '#F59E0B',
+  focusWarnText: '#0B101B',
+  modalBackdrop: 'rgba(15,23,42,0.38)',
+  modalCardBg: 'rgba(255,255,255,0.97)',
+  inputBg: 'rgba(255,255,255,0.86)',
+  trackOff: 'rgba(15,23,42,0.16)',
+  trackOffFocused: 'rgba(15,23,42,0.22)',
   thumbOff: '#FFFFFF',
-  coverSurface: '#E2E8F0',
-  tabInactiveText: '#475569',
-  tabActiveBg: 'rgba(37,99,235,0.13)',
-  tabActiveBorder: 'rgba(37,99,235,0.34)',
-  posterTitle: '#0F172A',
-  posterTitleFocused: '#1D4ED8',
+  coverSurface: 'rgba(226,232,240,0.86)',
+  tabInactiveText: '#4B5568',
+  tabActiveBg: 'rgba(0,122,255,0.12)',
+  tabActiveBorder: 'rgba(0,122,255,0.32)',
+  posterTitle: '#141824',
+  posterTitleFocused: '#0062D6',
 }
 
 export const getTVPalette = (isLight: boolean): TVPalette => (

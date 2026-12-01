@@ -22,7 +22,7 @@ test('流光背景调色：主色派生 4 组和谐光球并区分深色/浅色�
   const dark = buildAuroraPalette('#E11D48', false)
   const light = buildAuroraPalette('#E11D48', true)
   ok(dark.orb1 !== dark.orb2 && dark.orb2 !== dark.orb3)
-  ok(light.baseBg === '#F4F6FB' && light.orbOpacityScale < dark.orbOpacityScale)
+  ok(light.baseBg === '#F2F4F8' && light.orbOpacityScale < dark.orbOpacityScale)
 
   const fallback = buildAuroraPalette(null, false)
   ok(/^#[0-9a-f]{6}$/.test(fallback.orb1))
@@ -86,13 +86,16 @@ test('逐字歌词回退与进度：兼容字面毫秒与百分秒匹配，前�
   eq(progress[1], 0.5)
 })
 
-test('全局深/浅色板与歌单封面解析：浅色模式焦点反色防隐身，保留 http 封面并优先展示收藏封面', () => {
+test('全局深/浅色板与歌单封面解析：分层大厂焦点配色、保留 http 封面并优先展示收藏封面', () => {
   const dark = getTVPalette(false)
   const light = getTVPalette(true)
-  eq(dark.focusBg, '#F7F8FB')
-  eq(dark.focusText, '#0A0D15')
-  eq(light.focusBg, '#0F172A')
+  eq(dark.focusBg, '#F7F9FC')
+  eq(dark.focusText, '#0B101B')
+  eq(light.focusBg, '#007AFF')
   eq(light.focusText, '#FFFFFF')
+  eq(light.focusSurfaceBg, '#FFFFFF')
+  eq(light.focusSurfaceBorder, '#007AFF')
+  eq(light.focusSurfaceText, '#0F172A')
 
   eq(
     resolvePlaylistCover('http://y.gtimg.cn/playlist.jpg', [{ meta: { picUrl: 'https://a.jpg' } }]),

@@ -133,6 +133,17 @@ export const parseTxSingerList = (body: any): TVSingerSummary[] => {
   return result
 }
 
+export const parseTxSingerListPage = (
+  body: any,
+  sin = 0,
+): { list: TVSingerSummary[], total: number, hasMore: boolean } => {
+  const list = parseTxSingerList(body)
+  const rawTotal = body?.singerList?.data?.total
+  const total = typeof rawTotal === 'number' && rawTotal > 0 ? rawTotal : sin + list.length
+  const hasMore = list.length > 0 && sin + list.length < total
+  return { list, total, hasMore }
+}
+
 export const parseWySingerList = (body: any): TVSingerSummary[] => {
   const list = Array.isArray(body?.artists) ? body.artists : []
   const result: TVSingerSummary[] = []
@@ -156,9 +167,99 @@ export const parseWySingerList = (body: any): TVSingerSummary[] => {
   return result
 }
 
+export const parseWySingerListPage = (
+  body: any,
+): { list: TVSingerSummary[], hasMore: boolean } => {
+  const list = parseWySingerList(body)
+  return { list, hasMore: body?.more === true && list.length > 0 }
+}
+
 export const parseWySingerSearch = (body: any): TVSingerSummary[] => {
   const list = Array.isArray(body?.result?.artists) ? body.result.artists : []
   return parseWySingerList({ artists: list })
+}
+
+export const parseWySingerSearchPage = (
+  body: any,
+  offset = 0,
+): { list: TVSingerSummary[], total: number, hasMore: boolean } => {
+  const list = parseWySingerSearch(body)
+  const rawTotal = body?.result?.artistCount
+  const total = typeof rawTotal === 'number' && rawTotal > 0 ? rawTotal : offset + list.length
+  const hasMore = list.length > 0 && offset + list.length < total
+  return { list, total, hasMore }
+}
+
+export const parseTxSmartboxSingers = (body: any): TVSingerSummary[] => {
+  const rawList = Array.isArray(body?.data?.singer?.itemlist) ? body.data.singer.itemlist : []
+  const result: TVSingerSummary[] = []
+  const seen = new Set<string>()
+  for (const item of rawList) {
+    const id = typeof item?.mid === 'string' ? (item.mid as string).trim() : ''
+    const rawName = typeof item?.name === 'string' ? item.name : (typeof item?.singer === 'string' ? item.singer : '')
+    const name = rawName.trim()
+    if (!id || !name || seen.has(id)) continue
+    seen.add(id)
+    result.push({
+      id,
+      source: 'tx',
+      name,
+      avatar: buildTxSingerAvatar(id) || normalizeHttpUrl(item?.pic),
+    })
+  }
+  return result
+}
+
+const normalizeSingerNameKey = (name: string): string => (
+  name.trim().toLowerCase().replace(/\s+/g, ' ')
+)
+
+/** 判断目标歌手是否已在关注列表中（同时兼容同源 ID 与跨平台同名匹配，保证音乐馆与搜索页双向同步） */
+export const isTVSingerFollowed = (
+  followedList: readonly TVSingerSummary[],
+  target: Pick<TVSingerSummary, 'id' | 'source' | 'name'>,
+): boolean => {
+  const targetId = (target.id ?? '').trim()
+  const targetNameKey = normalizeSingerNameKey(target.name ?? '')
+  return followedList.some(item => (
+    (!!targetId && item.source === target.source && item.id === targetId) ||
+    (!!targetNameKey && normalizeSingerNameKey(item.name) === targetNameKey)
+  ))
+}
+
+/**
+ * 合并多平台歌手搜索结果：
+ * - 按规范化名称 + 来源 ID 去重，优先保留 primary 中信息更完整的条目；
+ * - 若存在与搜索词完全同名的歌手，置顶展示，避免被同名翻唱/战队挤下去。
+ */
+export const mergeTVSingerSearchResults = (
+  primary: readonly TVSingerSummary[],
+  secondary: readonly TVSingerSummary[],
+  keyword = '',
+): TVSingerSummary[] => {
+  const merged: TVSingerSummary[] = []
+  const seenIds = new Set<string>()
+  const seenNames = new Set<string>()
+  const pushList = (items: readonly TVSingerSummary[]) => {
+    for (const item of items) {
+      if (!item?.id || !item?.name) continue
+      const idKey = `${item.source}_${item.id}`
+      const nameKey = normalizeSingerNameKey(item.name)
+      if (seenIds.has(idKey) || (nameKey && seenNames.has(nameKey))) continue
+      seenIds.add(idKey)
+      if (nameKey) seenNames.add(nameKey)
+      merged.push(item)
+    }
+  }
+  pushList(primary)
+  pushList(secondary)
+
+  const queryKey = normalizeSingerNameKey(keyword)
+  if (!queryKey || merged.length <= 1) return merged
+  const exactIdx = merged.findIndex(item => normalizeSingerNameKey(item.name) === queryKey)
+  if (exactIdx <= 0) return merged
+  const [exact] = merged.splice(exactIdx, 1)
+  return [exact, ...merged]
 }
 
 export const parseTxSingerDetail = (body: any, fallback: TVSingerSummary): TVSingerDetail => {

@@ -92,7 +92,7 @@ const TVMusicRow = forwardRef<any, Props>(({
         active ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
         style,
       ]}
-      focusStyle={{ backgroundColor: palette.focusBg, borderColor: palette.focusRing }}
+      focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
       {...props}
       onFocus={handleRowFocus}
       onTVFocusChange={handleRowTVFocusChange}
@@ -100,7 +100,7 @@ const TVMusicRow = forwardRef<any, Props>(({
       {focused => (
         <>
           <View style={styles.indexBox}>
-            <TVText variant="body" color={focused ? palette.focusAccent : (active ? palette.accentText : palette.dimText)} style={focused ? styles.indexFocused : undefined}>
+            <TVText variant="body" color={focused ? palette.focusSurfaceAccent : (active ? palette.accentText : palette.dimText)} style={focused ? styles.indexFocused : undefined}>
               {typeof index === 'number' ? String(index + 1).padStart(2, '0') : '\u266b'}
             </TVText>
           </View>
@@ -109,21 +109,21 @@ const TVMusicRow = forwardRef<any, Props>(({
               style={[
                 styles.art,
                 { backgroundColor: palette.coverSurface, borderColor: palette.line },
-                focused ? { backgroundColor: palette.isLight ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.08)', borderColor: palette.isLight ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.14)' } : null,
+                focused ? { backgroundColor: 'rgba(15,23,42,0.06)', borderColor: 'rgba(15,23,42,0.12)' } : null,
               ]}
             >
               {resolvedImage
                 ? <Image url={resolvedImage} resizeMode="cover" style={styles.artImage as ImageStyle} />
-                : <TVText variant="body" color={focused ? palette.focusAccent : palette.accentText} style={styles.artPlaceholder}>{artFallback === 'icon' ? '♪' : title.slice(0, 1)}</TVText>}
+                : <TVText variant="body" color={focused ? palette.focusSurfaceAccent : palette.accentText} style={styles.artPlaceholder}>{artFallback === 'icon' ? '♪' : title.slice(0, 1)}</TVText>}
             </View>
           ) : null}
           <View style={styles.info}>
-            <TVText variant="cardTitle" color={focused ? palette.focusText : palette.text} numberOfLines={1}>{title}</TVText>
-            {subtitle ? <TVText variant="caption" color={focused ? palette.focusSubtext : palette.subtext} style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
+            <TVText variant="cardTitle" color={focused ? palette.focusSurfaceText : palette.text} numberOfLines={1}>{title}</TVText>
+            {subtitle ? <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
           </View>
           <View style={styles.meta}>
-            {badge ? <TVText variant="caption" color={focused ? palette.focusAccent : palette.accentText} style={focused ? styles.badgeFocused : undefined} numberOfLines={1}>{badge}</TVText> : null}
-            {meta ? <TVText variant="caption" color={focused ? palette.focusSubtext : palette.subtext} style={styles.metaText} numberOfLines={1}>{meta}</TVText> : null}
+            {badge ? <TVText variant="caption" color={focused ? palette.focusSurfaceAccent : palette.accentText} style={focused ? styles.badgeFocused : undefined} numberOfLines={1}>{badge}</TVText> : null}
+            {meta ? <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.metaText} numberOfLines={1}>{meta}</TVText> : null}
           </View>
         </>
       )}

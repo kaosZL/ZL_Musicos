@@ -702,7 +702,7 @@ function TVSettings({ componentId }: { componentId: string }) {
                     { backgroundColor: palette.cardBg, borderColor: palette.border },
                     activeSource ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
                   ]}
-                  focusStyle={{ backgroundColor: palette.focusBg, borderColor: palette.focusRing }}
+                  focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
                   hasTVPreferredFocus={!openedForUpdate}
                   onTVFocusChange={focused => { if (focused) revealSettingRow('source') }}
                   onPress={() => { setSourceModalVisible(true) }}
@@ -714,17 +714,17 @@ function TVSettings({ componentId }: { componentId: string }) {
                   {focused => (
                     <>
                       <View style={styles.rowBody}>
-                        <TVText variant="cardTitle" color={focused ? palette.focusText : palette.text} numberOfLines={1}>
+                        <TVText variant="cardTitle" color={focused ? palette.focusSurfaceText : palette.text} numberOfLines={1}>
                           {`${tvText.source}管理`}
                         </TVText>
-                        <TVText variant="caption" color={focused ? palette.focusSubtext : palette.subtext} style={styles.rowDesc} numberOfLines={2}>
+                        <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.rowDesc} numberOfLines={2}>
                           {sourceSubtitle}
                         </TVText>
                         {importMessage ? (
                           <TVText
                             variant="caption"
                             color={focused
-                              ? (importMessage === tvText.importSuccess ? palette.focusAccent : (palette.isLight ? '#FCD34D' : '#B45309'))
+                              ? (importMessage === tvText.importSuccess ? palette.focusSurfaceAccent : '#B45309')
                               : (importMessage === tvText.importSuccess ? palette.accentText : palette.warnText)}
                             style={styles.rowExtra}
                             numberOfLines={1}
@@ -737,14 +737,14 @@ function TVSettings({ componentId }: { componentId: string }) {
                         style={[
                           styles.actionPill,
                           focused
-                            ? { backgroundColor: palette.focusAccent, borderColor: palette.focusAccent }
+                            ? { backgroundColor: palette.focusSurfaceAccent, borderColor: palette.focusSurfaceAccent }
                             : { backgroundColor: palette.accentBg, borderColor: palette.accentBorder },
                         ]}
                       >
                         <Text
                           style={[
                             styles.actionPillText,
-                            { color: focused ? (palette.isLight ? '#0F172A' : '#FFFFFF') : palette.accentText },
+                            { color: focused ? '#FFFFFF' : palette.accentText },
                             focused ? styles.actionPillTextBold : null,
                           ]}
                           numberOfLines={1}
@@ -761,7 +761,7 @@ function TVSettings({ componentId }: { componentId: string }) {
                 <Focusable
                   ref={qualityRowFocus.ref as any}
                   style={[styles.row, { backgroundColor: palette.cardBg, borderColor: palette.border }]}
-                  focusStyle={{ backgroundColor: palette.focusBg, borderColor: palette.focusRing }}
+                  focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
                   onTVFocusChange={focused => { if (focused) revealSettingRow('quality') }}
                   onPress={showQualityPicker}
                   nextFocusUp={sourceRowHandle}
@@ -772,10 +772,10 @@ function TVSettings({ componentId }: { componentId: string }) {
                   {focused => (
                     <>
                       <View style={styles.rowBody}>
-                        <TVText variant="cardTitle" color={focused ? palette.focusText : palette.text} numberOfLines={1}>
+                        <TVText variant="cardTitle" color={focused ? palette.focusSurfaceText : palette.text} numberOfLines={1}>
                           音乐音质
                         </TVText>
-                        <TVText variant="caption" color={focused ? palette.focusSubtext : palette.subtext} style={styles.rowDesc} numberOfLines={1}>
+                        <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.rowDesc} numberOfLines={1}>
                           逐首自动匹配 · 不支持自动降档 · 失败换源
                         </TVText>
                       </View>
@@ -783,14 +783,14 @@ function TVSettings({ componentId }: { componentId: string }) {
                         style={[
                           styles.actionPill,
                           focused
-                            ? { backgroundColor: palette.isLight ? 'rgba(255,255,255,0.16)' : palette.focusText, borderColor: palette.isLight ? 'rgba(255,255,255,0.28)' : palette.focusText }
+                            ? { backgroundColor: palette.focusSurfacePillBg, borderColor: palette.focusSurfacePillBorder }
                             : { backgroundColor: palette.pillBg, borderColor: palette.border },
                         ]}
                       >
                         <Text
                           style={[
                             styles.actionPillText,
-                            { color: focused ? '#FFFFFF' : palette.accentText },
+                            { color: focused ? palette.focusSurfacePillText : palette.accentText },
                             focused ? styles.actionPillTextBold : null,
                           ]}
                           numberOfLines={1}
@@ -811,7 +811,7 @@ function TVSettings({ componentId }: { componentId: string }) {
                     { backgroundColor: palette.cardBg, borderColor: palette.border },
                     tvLanSession.running ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
                   ]}
-                  focusStyle={{ backgroundColor: palette.focusBg, borderColor: palette.focusRing }}
+                  focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
                   onTVFocusChange={focused => { if (focused) revealSettingRow('lan') }}
                   onPress={() => {
                     if (lanRunning) handleCloseLanImport()
@@ -826,13 +826,13 @@ function TVSettings({ componentId }: { componentId: string }) {
                   {focused => (
                     <>
                       <View style={styles.rowBody}>
-                        <TVText variant="cardTitle" color={focused ? palette.focusText : palette.text} numberOfLines={1}>
+                        <TVText variant="cardTitle" color={focused ? palette.focusSurfaceText : palette.text} numberOfLines={1}>
                           {tvText.importApi}
                         </TVText>
                         <TVText
                           variant="caption"
                           color={focused
-                            ? (tvLanSession.running && tvLanSession.phoneConnected ? palette.focusAccent : palette.focusSubtext)
+                            ? (tvLanSession.running && tvLanSession.phoneConnected ? palette.focusSurfaceAccent : palette.focusSurfaceSubtext)
                             : (tvLanSession.running ? (tvLanSession.phoneConnected ? palette.accentText : palette.subtext) : (everStopped ? palette.warnText : palette.subtext))}
                           style={styles.rowDesc}
                           numberOfLines={2}
@@ -845,8 +845,8 @@ function TVSettings({ componentId }: { componentId: string }) {
                           styles.actionPill,
                           focused
                             ? (tvLanSession.running
-                                ? { backgroundColor: palette.focusAccent, borderColor: palette.focusAccent }
-                                : { backgroundColor: palette.isLight ? 'rgba(255,255,255,0.16)' : palette.focusText, borderColor: palette.isLight ? 'rgba(255,255,255,0.28)' : palette.focusText })
+                                ? { backgroundColor: palette.focusSurfaceAccent, borderColor: palette.focusSurfaceAccent }
+                                : { backgroundColor: palette.focusSurfacePillBg, borderColor: palette.focusSurfacePillBorder })
                             : (tvLanSession.running
                                 ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder }
                                 : { backgroundColor: palette.pillBg, borderColor: palette.border }),
@@ -857,7 +857,7 @@ function TVSettings({ componentId }: { componentId: string }) {
                             styles.actionPillText,
                             {
                               color: focused
-                                ? (tvLanSession.running && palette.isLight ? '#0F172A' : '#FFFFFF')
+                                ? (tvLanSession.running ? '#FFFFFF' : palette.focusSurfacePillText)
                                 : (tvLanSession.running ? palette.accentText : palette.text),
                             },
                             focused ? styles.actionPillTextBold : null,
@@ -880,7 +880,7 @@ function TVSettings({ componentId }: { componentId: string }) {
                     { backgroundColor: palette.cardBg, borderColor: palette.border },
                     updateHighlight ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
                   ]}
-                  focusStyle={{ backgroundColor: palette.focusBg, borderColor: palette.focusRing }}
+                  focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
                   hasTVPreferredFocus={openedForUpdate}
                   onTVFocusChange={focused => { if (focused) revealSettingRow('update') }}
                   onPress={() => { void handleUpdatePress() }}
@@ -892,17 +892,17 @@ function TVSettings({ componentId }: { componentId: string }) {
                   {focused => (
                     <>
                       <View style={styles.rowBody}>
-                        <TVText variant="cardTitle" color={focused ? palette.focusText : palette.text} numberOfLines={1}>
+                        <TVText variant="cardTitle" color={focused ? palette.focusSurfaceText : palette.text} numberOfLines={1}>
                           {`${tvText.appUpdate}${dot}${tvText.currentVersion} v${TV_CURRENT_VERSION}`}
                         </TVText>
-                        <TVText variant="caption" color={focused ? palette.focusSubtext : (updateInfo ? palette.accentText : palette.subtext)} style={styles.rowDesc} numberOfLines={2}>
+                        <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : (updateInfo ? palette.accentText : palette.subtext)} style={styles.rowDesc} numberOfLines={2}>
                           {updateMetaLine}
                         </TVText>
                         {updateStatusLine ? (
                           <TVText
                             variant="caption"
                             color={focused
-                              ? (updateStatus === 'error' ? (palette.isLight ? '#FCA5A5' : '#B91C1C') : palette.focusAccent)
+                              ? (updateStatus === 'error' ? '#B91C1C' : palette.focusSurfaceAccent)
                               : (updateStatus === 'error' ? palette.warnText : palette.accentText)}
                             style={styles.rowExtra}
                             numberOfLines={1}
@@ -916,8 +916,8 @@ function TVSettings({ componentId }: { componentId: string }) {
                           styles.actionPill,
                           focused
                             ? (updateHighlight
-                                ? { backgroundColor: palette.focusAccent, borderColor: palette.focusAccent }
-                                : { backgroundColor: palette.isLight ? 'rgba(255,255,255,0.16)' : palette.focusText, borderColor: palette.isLight ? 'rgba(255,255,255,0.28)' : palette.focusText })
+                                ? { backgroundColor: palette.focusSurfaceAccent, borderColor: palette.focusSurfaceAccent }
+                                : { backgroundColor: palette.focusSurfacePillBg, borderColor: palette.focusSurfacePillBorder })
                             : (updateHighlight
                                 ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder }
                                 : { backgroundColor: palette.pillBg, borderColor: palette.border }),
@@ -928,7 +928,7 @@ function TVSettings({ componentId }: { componentId: string }) {
                             styles.actionPillText,
                             {
                               color: focused
-                                ? (updateHighlight && palette.isLight ? '#0F172A' : '#FFFFFF')
+                                ? (updateHighlight ? '#FFFFFF' : palette.focusSurfacePillText)
                                 : (updateHighlight ? palette.accentText : palette.text),
                             },
                             focused ? styles.actionPillTextBold : null,

@@ -1,7 +1,7 @@
 import { memo, type PropsWithChildren } from 'react'
 import { ImageBackground, View, type ViewStyle } from 'react-native'
 import { defaultHeaders } from '@/components/common/Image'
-import { tvColors, tvTokens } from '@/theme/tv'
+import { tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { useTVScale } from './useTVScale'
 import { TVDialogHost } from './TVDialog'
@@ -23,7 +23,7 @@ const TVAppleScaffold = ({ image, immersive, themeMode, style, contentStyle, chi
   const blurRadius = isUhd ? (immersive ? 32 : 26) : (immersive ? 58 : 48)
 
   return (
-    <View style={[styles.root, isLight ? styles.rootLight : null, style]}>
+    <View style={[styles.root, isLight ? styles.rootLight : styles.rootDark, style]}>
       {image ? (
         <ImageBackground
           source={{ uri: image, headers: defaultHeaders }}
@@ -36,11 +36,17 @@ const TVAppleScaffold = ({ image, immersive, themeMode, style, contentStyle, chi
             isLight ? styles.lightAmbientImage : null,
           ]}
         >
-          <View style={[styles.ambientScrim, immersive ? styles.immersiveAmbientScrim : null, isLight ? styles.lightAmbientScrim : null]} />
+          <View
+            style={[
+              styles.ambientScrim,
+              immersive ? styles.immersiveAmbientScrim : null,
+              isLight ? styles.lightAmbientScrim : null,
+            ]}
+          />
         </ImageBackground>
       ) : null}
       {isLight ? (
-        <View style={styles.lightBaseWash} />
+        <View style={[styles.lightBaseWash, image ? styles.lightImageBaseWash : null]} />
       ) : (
         <>
           <View style={[styles.baseWash, image ? styles.imageBaseWash : null, immersive && image ? styles.immersiveBaseWash : null]} />
@@ -59,16 +65,19 @@ const TVAppleScaffold = ({ image, immersive, themeMode, style, contentStyle, chi
 const styles: Record<string, ViewStyle> = {
   root: {
     flex: 1,
-    backgroundColor: tvColors.bgDeep,
+  },
+  rootDark: {
+    backgroundColor: '#070911',
   },
   rootLight: {
-    backgroundColor: '#F5F6FA',
+    backgroundColor: '#F2F4F8',
   },
+  // 浅色模式氛围色层次：保留封面柔和色调透出（约 24% 有效通透度），既具备首页沉浸感又保证黑字锐利可读
   lightAmbientImage: {
-    opacity: 0.16,
+    opacity: 0.58,
   },
   lightAmbientScrim: {
-    backgroundColor: 'rgba(245,246,250,0.78)',
+    backgroundColor: 'rgba(244,246,251,0.40)',
   },
   lightBaseWash: {
     position: 'absolute',
@@ -76,7 +85,10 @@ const styles: Record<string, ViewStyle> = {
     right: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: 'rgba(245,246,250,0.72)',
+    backgroundColor: 'rgba(242,244,248,0.92)',
+  },
+  lightImageBaseWash: {
+    backgroundColor: 'rgba(244,246,251,0.32)',
   },
   ambientImage: {
     position: 'absolute',
@@ -87,10 +99,10 @@ const styles: Record<string, ViewStyle> = {
   },
   ambientScrim: {
     flex: 1,
-    backgroundColor: 'rgba(4,5,10,0.54)',
+    backgroundColor: 'rgba(4,6,12,0.52)',
   },
   immersiveAmbientScrim: {
-    backgroundColor: 'rgba(4,5,10,0.58)',
+    backgroundColor: 'rgba(4,6,12,0.56)',
   },
   baseWash: {
     position: 'absolute',
@@ -98,13 +110,13 @@ const styles: Record<string, ViewStyle> = {
     right: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: 'rgba(6,7,12,0.92)',
+    backgroundColor: 'rgba(7,9,17,0.92)',
   },
   imageBaseWash: {
-    backgroundColor: 'rgba(5,6,10,0.46)',
+    backgroundColor: 'rgba(7,9,17,0.44)',
   },
   immersiveBaseWash: {
-    backgroundColor: 'rgba(5,6,10,0.34)',
+    backgroundColor: 'rgba(7,9,17,0.32)',
   },
   softWash: {
     position: 'absolute',
@@ -123,13 +135,13 @@ const styles: Record<string, ViewStyle> = {
     right: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: 'rgba(1,2,5,0.44)',
+    backgroundColor: 'rgba(1,2,6,0.42)',
   },
   imageVignette: {
-    backgroundColor: 'rgba(1,2,5,0.25)',
+    backgroundColor: 'rgba(1,2,6,0.24)',
   },
   immersiveVignette: {
-    backgroundColor: 'rgba(1,2,5,0.24)',
+    backgroundColor: 'rgba(1,2,6,0.22)',
   },
   content: {
     flex: 1,

@@ -28,7 +28,7 @@ const Key = forwardRef<ComponentRef<typeof Focusable>, Omit<ComponentProps<typeo
   <Focusable
     ref={ref}
     style={[styles.key, { backgroundColor: palette.pillBg, borderColor: palette.border }, wide ? styles.keyWide : null]}
-    focusStyle={[styles.keyFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
+    focusStyle={[styles.keyFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
     onPress={onPress}
     {...props}
   >

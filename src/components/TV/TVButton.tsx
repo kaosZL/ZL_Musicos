@@ -24,12 +24,12 @@ const getToneStyle = (tone: Props['tone'], p: TVPalette): ViewStyle => {
 
 const getFocusToneStyle = (tone: Props['tone'], p: TVPalette): ViewStyle => {
   switch (tone) {
-    case 'danger': return { backgroundColor: p.focusDangerBg, borderColor: p.focusRing, transform: [{ scale: 1.03 }] }
-    case 'warning': return { backgroundColor: p.focusWarnBg, borderColor: p.focusRing, transform: [{ scale: 1.03 }] }
+    case 'danger': return { backgroundColor: p.focusDangerBg, borderColor: p.focusBorder, transform: [{ scale: 1.03 }] }
+    case 'warning': return { backgroundColor: p.focusWarnBg, borderColor: p.focusBorder, transform: [{ scale: 1.03 }] }
     case 'primary':
     case 'dark':
     case 'ghost':
-    default: return { backgroundColor: p.focusBg, borderColor: p.focusRing, transform: [{ scale: 1.03 }] }
+    default: return { backgroundColor: p.focusBg, borderColor: p.focusBorder, transform: [{ scale: 1.03 }] }
   }
 }
 

@@ -6,6 +6,7 @@ const defaultSetting: LX.AppSetting = {
   'common.tvRemovedSources': [] as string[],
   'common.tvUpdateAlertsOffMigrated': false,
   'tv.playerLightTheme': false,
+  'tv.themeMode': '',
   'tv.showPlayerSource': true,
   'tv.backgroundPlay': false,
   'tv.showTouchBackButton': false,

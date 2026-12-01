@@ -4,15 +4,18 @@ import { getData, saveData } from '@/plugins/storage'
 import {
   extractPrimarySingerName,
   formatPublishDate,
+  isTVSingerFollowed,
+  mergeTVSingerSearchResults,
   normalizeHttpUrl,
   parseTxSingerAlbums,
   parseTxSingerDetail,
-  parseTxSingerList,
+  parseTxSingerListPage,
+  parseTxSmartboxSingers,
   parseTxSongsEnvelope,
   parseWySingerAlbums,
   parseWySingerDetail,
-  parseWySingerList,
-  parseWySingerSearch,
+  parseWySingerListPage,
+  parseWySingerSearchPage,
   parseWySongsList,
   type RawTVSongItem,
   type TVAlbumSummary,
@@ -26,6 +29,7 @@ import {
 
 export {
   extractPrimarySingerName,
+  isTVSingerFollowed,
   type TVAlbumSummary,
   type TVSingerArea,
   type TVSingerDetail,
@@ -75,10 +79,19 @@ const resolveSingerSource = (source?: LX.OnlineSource | TVSingerSource): TVSinge
   source === 'wy' ? 'wy' : 'tx'
 )
 
-const singerListCache = new Map<string, TVSingerSummary[]>()
+export interface TVSingerPageResult {
+  list: TVSingerSummary[]
+  hasMore: boolean
+  total?: number
+  resolvedSource: TVSingerSource
+}
 
-const fetchTxSingers = async(area: TVSingerArea, gender: TVSingerGender, page: number, limit: number): Promise<TVSingerSummary[]> => {
-  const sin = Math.max(0, (page - 1) * limit)
+const TX_SINGER_PAGE_SIZE = 80
+const WY_SINGER_PAGE_SIZE = 60
+const singerPageCache = new Map<string, TVSingerPageResult>()
+
+const fetchTxSingersPage = async(area: TVSingerArea, gender: TVSingerGender, page: number): Promise<TVSingerPageResult> => {
+  const sin = Math.max(0, (page - 1) * TX_SINGER_PAGE_SIZE)
   const resp = await httpFetch(TX_MUSICU_URL, {
     method: 'post',
     timeout: 9000,
@@ -99,13 +112,14 @@ const fetchTxSingers = async(area: TVSingerArea, gender: TVSingerGender, page: n
       },
     },
   }).promise
-  if (resp.statusCode !== 200) return []
+  if (resp.statusCode !== 200) return { list: [], hasMore: false, total: 0, resolvedSource: 'tx' }
   const body = resp.body as any
-  if (typeof body?.code === 'number' && body.code !== 0) return []
-  return parseTxSingerList(body).slice(0, limit)
+  if (typeof body?.code === 'number' && body.code !== 0) return { list: [], hasMore: false, total: 0, resolvedSource: 'tx' }
+  const parsed = parseTxSingerListPage(body, sin)
+  return { ...parsed, resolvedSource: 'tx' }
 }
 
-const fetchWySingers = async(area: TVSingerArea, gender: TVSingerGender, page: number, limit: number): Promise<TVSingerSummary[]> => {
+const fetchWySingersPage = async(area: TVSingerArea, gender: TVSingerGender, page: number, limit = WY_SINGER_PAGE_SIZE): Promise<TVSingerPageResult> => {
   const offset = Math.max(0, (page - 1) * limit)
   const url = area === 'all' && gender === 'all'
     ? `https://music.163.com/api/artist/top?offset=${offset}&limit=${limit}`
@@ -115,10 +129,51 @@ const fetchWySingers = async(area: TVSingerArea, gender: TVSingerGender, page: n
     timeout: 9000,
     headers: WY_HEADERS,
   }).promise
-  if (resp.statusCode !== 200) return []
+  if (resp.statusCode !== 200) return { list: [], hasMore: false, resolvedSource: 'wy' }
   const body = resp.body as any
-  if (typeof body?.code === 'number' && body.code !== 200) return []
-  return parseWySingerList(body).slice(0, limit)
+  if (typeof body?.code === 'number' && body.code !== 200) return { list: [], hasMore: false, resolvedSource: 'wy' }
+  const parsed = parseWySingerListPage(body)
+  return { ...parsed, resolvedSource: 'wy' }
+}
+
+export const getTVSingersPage = async(params: {
+  source?: LX.OnlineSource | TVSingerSource
+  area?: TVSingerArea
+  gender?: TVSingerGender
+  page?: number
+}): Promise<TVSingerPageResult> => {
+  const primary = resolveSingerSource(params.source)
+  const area = params.area ?? 'all'
+  const gender = params.gender ?? 'all'
+  const page = Math.max(1, params.page ?? 1)
+  const cacheKey = `${primary}_${area}_${gender}_${page}`
+  const cached = singerPageCache.get(cacheKey)
+  if (cached?.list.length) return cached
+
+  const emptyResult: TVSingerPageResult = { list: [], hasMore: false, resolvedSource: primary }
+  const primaryRes = await (primary === 'wy'
+    ? fetchWySingersPage(area, gender, page)
+    : fetchTxSingersPage(area, gender, page)
+  ).catch(() => emptyResult)
+
+  if (primaryRes.list.length) {
+    singerPageCache.set(cacheKey, primaryRes)
+    return primaryRes
+  }
+
+  // 仅在首屏主源失败时自动回退另一平台，避免翻页时混入不同源导致错乱；
+  // 回退结果只写入其真实来源缓存键，避免主源瞬时失败后整周期无法恢复。
+  if (page === 1) {
+    const fallbackRes = await (primary === 'wy'
+      ? fetchTxSingersPage(area, gender, page)
+      : fetchWySingersPage(area, gender, page)
+    ).catch(() => emptyResult)
+    if (fallbackRes.list.length) {
+      singerPageCache.set(`${fallbackRes.resolvedSource}_${area}_${gender}_${page}`, fallbackRes)
+      return fallbackRes
+    }
+  }
+  return primaryRes
 }
 
 export const getTVSingers = async(params: {
@@ -126,50 +181,95 @@ export const getTVSingers = async(params: {
   area?: TVSingerArea
   gender?: TVSingerGender
   page?: number
-  limit?: number
 }): Promise<TVSingerSummary[]> => {
-  const primary = resolveSingerSource(params.source)
-  const area = params.area ?? 'all'
-  const gender = params.gender ?? 'all'
-  const page = params.page ?? 1
-  const limit = params.limit ?? 30
-  const cacheKey = `${primary}_${area}_${gender}_${page}_${limit}`
-  const cached = singerListCache.get(cacheKey)
-  if (cached?.length) return cached
+  const res = await getTVSingersPage(params)
+  return res.list
+}
 
-  const fetcher = primary === 'wy' ? fetchWySingers : fetchTxSingers
-  const fallbackFetcher = primary === 'wy' ? fetchTxSingers : fetchWySingers
-  let list = await fetcher(area, gender, page, limit).catch(() => [])
-  if (!list.length) {
-    list = await fallbackFetcher(area, gender, page, limit).catch(() => [])
+const fetchTxSmartboxSingers = async(query: string): Promise<TVSingerSummary[]> => {
+  const resp = await httpFetch(`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?format=json&key=${encodeURIComponent(query)}`, {
+    method: 'get',
+    timeout: 7000,
+    headers: TX_HEADERS,
+  }).promise
+  if (resp.statusCode !== 200) return []
+  const body = resp.body as any
+  if (typeof body?.code === 'number' && body.code !== 0) return []
+  return parseTxSmartboxSingers(body)
+}
+
+const fetchWySingerSearch = async(
+  query: string,
+  offset: number,
+  limit: number,
+): Promise<{ list: TVSingerSummary[], total: number, hasMore: boolean }> => {
+  const resp = await httpFetch(
+    `https://music.163.com/api/search/get?s=${encodeURIComponent(query)}&type=100&offset=${offset}&limit=${limit}`,
+    {
+      method: 'get',
+      timeout: 8000,
+      headers: WY_HEADERS,
+    },
+  ).promise
+  if (resp.statusCode !== 200) return { list: [], total: 0, hasMore: false }
+  const body = resp.body as any
+  if (typeof body?.code === 'number' && body.code !== 200) return { list: [], total: 0, hasMore: false }
+  return parseWySingerSearchPage(body, offset)
+}
+
+export const searchTVSingers = async(
+  rawKeyword: string,
+  options?: { source?: LX.OnlineSource | 'all', page?: number, limit?: number },
+): Promise<{ list: TVSingerSummary[], total: number, hasMore: boolean }> => {
+  const query = rawKeyword.trim()
+  if (!query) return { list: [], total: 0, hasMore: false }
+  const source = options?.source ?? 'all'
+  const page = Math.max(1, options?.page ?? 1)
+  const limit = Math.max(6, options?.limit ?? 24)
+  const offset = (page - 1) * limit
+
+  if (source === 'wy' || page > 1) {
+    return await fetchWySingerSearch(query, offset, limit)
   }
-  if (list.length) singerListCache.set(cacheKey, list)
-  return list
+
+  let txErr: unknown = null
+  let wyErr: unknown = null
+  const [txList, wyPage] = await Promise.all([
+    fetchTxSmartboxSingers(query).catch(err => {
+      txErr = err
+      return [] as TVSingerSummary[]
+    }),
+    fetchWySingerSearch(query, 0, limit).catch(err => {
+      wyErr = err
+      return { list: [], total: 0, hasMore: false }
+    }),
+  ])
+
+  if (txErr && wyErr) {
+    throw (wyErr instanceof Error ? wyErr : new Error('歌手搜索失败，请检查网络连接'))
+  }
+
+  const merged = source === 'tx'
+    ? mergeTVSingerSearchResults(txList, wyPage.list, query)
+    : mergeTVSingerSearchResults(wyPage.list, txList, query)
+
+  const total = Math.max(merged.length, wyPage.total)
+  return {
+    list: merged,
+    total,
+    hasMore: wyPage.hasMore,
+  }
 }
 
 export const searchTVSingerByName = async(rawName: string): Promise<TVSingerSummary | null> => {
   const query = extractPrimarySingerName(rawName)
   if (!query) return null
-  try {
-    const resp = await httpFetch(`https://music.163.com/api/search/get?s=${encodeURIComponent(query)}&type=100&limit=6`, {
-      method: 'get',
-      timeout: 8000,
-      headers: WY_HEADERS,
-    }).promise
-    if (resp.statusCode === 200) {
-      const body = resp.body as any
-      if (typeof body?.code !== 'number' || body.code === 200) {
-        const artists = parseWySingerSearch(body)
-        if (artists.length) {
-          const lower = query.toLowerCase()
-          const exact = artists.find(a => a.name.toLowerCase() === lower)
-          const partial = exact ?? artists.find(a => a.name.toLowerCase().includes(lower))
-          return partial ?? artists[0]
-        }
-      }
-    }
-  } catch { /* fallback below */ }
-  return null
+  const res = await searchTVSingers(query, { source: 'all', page: 1, limit: 8 }).catch(() => ({ list: [], total: 0, hasMore: false }))
+  if (!res.list.length) return null
+  const lower = query.toLowerCase()
+  const exact = res.list.find(a => a.name.toLowerCase() === lower)
+  const partial = exact ?? res.list.find(a => a.name.toLowerCase().includes(lower))
+  return partial ?? res.list[0]
 }
 
 export const getTVSingerDetail = async(fallback: TVSingerSummary): Promise<TVSingerDetail> => {
@@ -408,10 +508,14 @@ export const subscribeFollowedSingers = (listener: FollowedListener) => {
 
 export const toggleFollowSinger = async(singer: TVSingerSummary): Promise<boolean> => {
   const current = await getFollowedSingers()
+  const exists = isTVSingerFollowed(current, singer)
+  const targetNameKey = singer.name.trim().toLowerCase().replace(/\s+/g, ' ')
   const key = singerKey(singer.source, singer.id)
-  const exists = current.some(item => singerKey(item.source, item.id) === key)
   const next = exists
-    ? current.filter(item => singerKey(item.source, item.id) !== key)
+    ? current.filter(item => {
+      const itemNameKey = item.name.trim().toLowerCase().replace(/\s+/g, ' ')
+      return singerKey(item.source, item.id) !== key && (!targetNameKey || itemNameKey !== targetNameKey)
+    })
     : [{ id: singer.id, source: singer.source, name: singer.name, avatar: singer.avatar, musicCount: singer.musicCount, albumCount: singer.albumCount }, ...current]
   followedCache = next
   emitFollowed(next)
