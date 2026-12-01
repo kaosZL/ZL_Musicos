@@ -86,9 +86,9 @@ interface TVDialogProps {
 // 纯 Pressable 弹窗按钮：不用 Focusable/TVButton/引擎，React state → 条件样式 → 渲染，100% 可靠
 const getToneStyle = (tone?: string): ViewStyle => {
   switch (tone) {
-    case 'danger': return { backgroundColor: 'rgba(241,195,109,0.14)', borderColor: 'rgba(241,195,109,0.36)' }
-    case 'primary': return { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.2)' }
-    default: return { backgroundColor: 'rgba(255,255,255,0.08)', borderColor: 'rgba(255,255,255,0.15)' }
+    case 'danger': return { backgroundColor: 'rgba(255,107,107,0.16)', borderColor: 'rgba(255,107,107,0.42)' }
+    case 'primary': return { backgroundColor: 'rgba(138,173,255,0.22)', borderColor: 'rgba(138,173,255,0.52)' }
+    default: return { backgroundColor: 'rgba(255,255,255,0.09)', borderColor: 'rgba(255,255,255,0.18)' }
   }
 }
 
@@ -174,24 +174,36 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
         <TVText variant="cardTitle" style={styles.title}>{title}</TVText>
         {message ? <TVText variant="caption" color={tvColors.subtext} style={styles.message}>{message}</TVText> : null}
         <View style={styles.buttonRow}>
-          {buttons.map((button, index) => (
-            <Pressable
-              key={`${button.label}_${index}`}
-              onPress={() => {
-                // 与遥控 select 路径保持一致：必须先执行按钮动作再通知 onDismiss，
-                // 避免飞鼠/鼠标点击 confirmDialog「确认」时 onDismiss 先 resolve(false)
-                button.onPress?.()
-                onDismissRef.current?.()
-              }}
-              style={[
-                styles.btnBase,
-                getToneStyle(button.tone),
-                index === focusedIdx && styles.btnFocused,
-              ]}
-            >
-              <Text style={styles.btnText} numberOfLines={1}>{button.label}</Text>
-            </Pressable>
-          ))}
+          {buttons.map((button, index) => {
+            const focused = index === focusedIdx
+            const isDanger = button.tone === 'danger'
+            return (
+              <Pressable
+                key={`${button.label}_${index}`}
+                onPress={() => {
+                  // 与遥控 select 路径保持一致：必须先执行按钮动作再通知 onDismiss，
+                  // 避免飞鼠/鼠标点击 confirmDialog「确认」时 onDismiss 先 resolve(false)
+                  button.onPress?.()
+                  onDismissRef.current?.()
+                }}
+                style={[
+                  styles.btnBase,
+                  getToneStyle(button.tone),
+                  focused && (isDanger ? styles.btnFocusedDanger : styles.btnFocused),
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.btnText,
+                    focused && (isDanger ? styles.btnTextFocusedLight : styles.btnTextFocusedDark),
+                  ]}
+                  numberOfLines={1}
+                >
+                  {button.label}
+                </Text>
+              </Pressable>
+            )
+          })}
         </View>
       </View>
     </View>
@@ -227,7 +239,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 999,
-    elevation: 24,
+    elevation: 48,
   },
   card: {
     width: tvSize(620),
@@ -259,14 +271,27 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     borderWidth: 2,
   },
   btnFocused: {
-    backgroundColor: 'rgba(255,255,255,0.28)',
-    borderColor: '#FFFFFF',
-    transform: [{ scale: 1.06 }],
+    backgroundColor: tvColors.focusBg,
+    borderColor: tvColors.focusRing,
+    transform: [{ scale: 1.05 }],
+  },
+  btnFocusedDanger: {
+    backgroundColor: tvColors.focusDangerBg,
+    borderColor: tvColors.focusRing,
+    transform: [{ scale: 1.05 }],
   },
   btnText: {
-    fontWeight: '900',
+    fontWeight: '800',
     fontSize: tvSize(18),
     color: '#FFFFFF',
+  },
+  btnTextFocusedDark: {
+    color: tvColors.focusText,
+    fontWeight: '900',
+  },
+  btnTextFocusedLight: {
+    color: '#FFFFFF',
+    fontWeight: '900',
   },
 }
 

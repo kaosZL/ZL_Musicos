@@ -27,7 +27,7 @@ const sourceNames: Record<string, string> = {
  */
 export const createTVTabs = (componentId: string, currentId?: string): TVTabItem[] => [
   { id: 'home', label: tvText.recommend, noop: currentId === 'home', onPress: () => { void popToRoot(componentId) } },
-  { id: 'new', label: tvText.charts, noop: currentId === 'new', onPress: () => { pushTVHistoryScreen(componentId) } },
+  { id: 'new', label: tvText.musicHall, noop: currentId === 'new', onPress: () => { pushTVHistoryScreen(componentId) } },
   { id: 'mylist', label: tvText.mySonglistsNav, noop: currentId === 'mylist', onPress: () => { pushTVMyListScreen(componentId) } },
   { id: 'search', label: tvText.search, noop: currentId === 'search', onPress: () => { pushTVSearchScreen(componentId) } },
   { id: 'queue', label: '播放列表', noop: currentId === 'queue', onPress: () => { pushTVQueueScreen(componentId) } },

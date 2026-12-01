@@ -9,5 +9,6 @@ import './userApiWatchdog.test'
 import './phase2Regression.test'
 import './tvPreferences.test'
 import './searchSuggest.test'
+import './tvMusicHall.test'
 
 void run()

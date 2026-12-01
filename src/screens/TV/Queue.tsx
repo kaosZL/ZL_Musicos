@@ -7,8 +7,7 @@ import TVButton from '@/components/TV/TVButton'
 import TVMusicRow from '@/components/TV/TVMusicRow'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import type Focusable from '@/components/TV/Focusable'
-import { Alert } from 'react-native'
-import TVDialog, { resolveDismissedDialogRequest, type TVDialogRequest } from '@/components/TV/TVDialog'
+import TVDialog, { resolveDismissedDialogRequest, type TVDialogButtonConfig, type TVDialogRequest } from '@/components/TV/TVDialog'
 import { tvColors, tvSize } from '@/theme/tv'
 import { usePlayerMusicInfo } from '@/store/player/hook'
 import { useMyList } from '@/store/list/hook'
@@ -18,7 +17,8 @@ import { useSettingValue } from '@/store/setting/hook'
 import { clearListMusics, removeListMusics, addListMusics, getListMusics } from '@/core/list'
 import { playList } from '@/core/player/player'
 import { LIST_IDS, MUSIC_TOGGLE_MODE_LIST } from '@/config/constant'
-import { pushTVPlayerScreen } from '@/navigation/navigation'
+import { pushTVPlayerScreen, pushTVSingerScreen } from '@/navigation/navigation'
+import { extractPrimarySingerName } from '@/core/tvSinger'
 import { updateSetting } from '@/core/common'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
@@ -54,6 +54,7 @@ function TVQueue({ componentId }: { componentId: string }) {
   const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
   const listRef = useRef<FlatList<LX.Music.MusicInfo>>(null)
   const queueRefs = useRef<FocusRefMap>({})
+  const notifiedQueueNodes = useRef<FocusRefMap>({})
   const [localDialog, setLocalDialog] = useState<TVDialogRequest | null>(null)
 
   // 加歌到自建歌单：前后快照对比，如实区分「新加 / 已存在 / 未写入」。
@@ -162,7 +163,7 @@ function TVQueue({ componentId }: { componentId: string }) {
   useEffect(() => {
     if (mountRefreshRef.current) return
     mountRefreshRef.current = true
-    const timer = setTimeout(() => tabRefresh(), 350)
+    const timer = setTimeout(() => { tabRefresh() }, 350)
     return () => { clearTimeout(timer) }
   }, [tabRefresh])
 
@@ -198,12 +199,17 @@ function TVQueue({ componentId }: { componentId: string }) {
   const getQueueHandle = (key?: string | null) => key && queueRefs.current[key] ? findNodeHandle(queueRefs.current[key]) : null
   const bindQueueRef = (key: string, syncFirst = false) => (node: FocusNode) => {
     queueRefs.current[key] = node
-    if (syncFirst) firstQueueFocus.ref.current = node as any
+    if (!node) return
+    const needSyncFirst = syncFirst && firstQueueFocus.ref.current !== node
+    if (needSyncFirst) firstQueueFocus.ref.current = node as any
+    const freshNode = notifiedQueueNodes.current[key] !== node
+    if (freshNode) notifiedQueueNodes.current[key] = node
+    if (freshNode || needSyncFirst) tabRefresh()
   }
 
   const handleQueueFocus = (index: number) => {
     setSelectedIndex(index)
-    listRef.current?.scrollToOffset({ offset: Math.max(0, index * ITEM_SIZE - ITEM_SIZE), animated: true })
+    listRef.current?.scrollToOffset({ offset: index === 0 ? 0 : Math.max(0, index * ITEM_SIZE - ITEM_SIZE), animated: true })
   }
 
   const handlePlayNow = async(index: number) => {
@@ -217,15 +223,32 @@ function TVQueue({ componentId }: { componentId: string }) {
     setLocalDialog(request)
   }
 
-  const handleRemoveMusic = (item: LX.Music.MusicInfo, index: number) => {
+  const handleRemoveMusic = (item: LX.Music.MusicInfo, _index: number) => {
+    const primarySinger = extractPrimarySingerName(item.singer)
+    const buttons: TVDialogButtonConfig[] = [
+      { label: '加入我的歌单', tone: 'primary', onPress: () => { void openSonglistPicker([item], item.name ?? '未知歌曲') } },
+    ]
+    if (primarySinger) {
+      buttons.push({
+        label: `查看歌手：${primarySinger}`,
+        tone: 'dark',
+        onPress: () => {
+          pushTVSingerScreen(componentId, {
+            name: primarySinger,
+            source: item.source === 'wy' ? 'wy' : 'tx',
+            from: '播放列表',
+          })
+        },
+      })
+    }
+    buttons.push(
+      { label: '从播放列表删除', tone: 'danger', onPress: () => { void removeListMusics(LIST_IDS.TEMP, [item.id]) } },
+      { label: '取消', tone: 'dark' },
+    )
     showLocalDialog({
       title: item.name ?? '未知歌曲',
       message: '选择要执行的操作',
-      buttons: [
-        { label: '加入我的歌单', tone: 'primary', onPress: () => { void openSonglistPicker([item], item.name ?? '未知歌曲') } },
-        { label: '从播放列表删除', tone: 'danger', onPress: () => { void removeListMusics(LIST_IDS.TEMP, [item.id]) } },
-        { label: '取消', tone: 'dark' },
-      ],
+      buttons,
     })
   }
 
@@ -264,9 +287,15 @@ function TVQueue({ componentId }: { componentId: string }) {
     },
   }, componentId)
 
+  const playModeHandle = playModeFocus.getNodeHandle() ?? undefined
+  const addAllHandle = addAllFocus.getNodeHandle() ?? undefined
+  const clearHandle = clearFocus.getNodeHandle() ?? undefined
+  const hasQueueItems = fetchedMusicList.length > 0
+  const firstQueueHandle = hasQueueItems ? (firstQueueFocus.getNodeHandle() ?? undefined) : undefined
+
   return (
     <TVAppleScaffold image={currentMusicInfo.pic}>
-      <TVTopTabs items={createTVTabs(componentId, 'queue')} activeId="queue" backComponentId={componentId} nextFocusDown={firstQueueFocus.getNodeHandle() ?? playModeFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus} onActiveTabReady={tabRefresh} />
+      <TVTopTabs items={createTVTabs(componentId, 'queue')} activeId="queue" backComponentId={componentId} nextFocusDown={playModeHandle ?? firstQueueHandle} activeTabRef={activeTabFocus} onActiveTabReady={tabRefresh} />
       <View style={styles.root}>
         <TVGlassPanel style={styles.listPanel}>
           <View style={styles.header}>
@@ -275,9 +304,9 @@ function TVQueue({ componentId }: { componentId: string }) {
               <TVText variant="body" style={styles.subtitle}>{fetchedMusicList.length} 首 · {playModeLabel}</TVText>
             </View>
             <View style={styles.actions}>
-              <TVButton ref={playModeFocus.ref as any} label={`模式: ${playModeLabel}`} tone="dark" onPress={handleCyclePlayMode} hasTVPreferredFocus nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusRight={addAllFocus.getNodeHandle() ?? undefined} />
-              <TVButton ref={addAllFocus.ref as any} label="全部加入歌单" tone={fetchedMusicList.length ? 'ghost' : 'dark'} onPress={() => { void openSonglistPicker(fetchedMusicList, `播放列表全部 ${fetchedMusicList.length} 首`) }} nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusLeft={playModeFocus.getNodeHandle() ?? undefined} nextFocusRight={clearFocus.getNodeHandle() ?? undefined} />
-              <TVButton ref={clearFocus.ref as any} label={tvText.clearList} tone={fetchedMusicList.length ? 'ghost' : 'dark'} onPress={handleClear} nextFocusUp={getActiveTabHandle() ?? undefined} nextFocusLeft={addAllFocus.getNodeHandle() ?? undefined} />
+              <TVButton ref={playModeFocus.ref as any} label={`模式: ${playModeLabel}`} tone="dark" onPress={handleCyclePlayMode} hasTVPreferredFocus nextFocusUp={getActiveTabHandle() ?? playModeHandle} nextFocusLeft={playModeHandle} nextFocusRight={addAllHandle ?? playModeHandle} nextFocusDown={hasQueueItems ? firstQueueHandle : playModeHandle} />
+              <TVButton ref={addAllFocus.ref as any} label="全部加入歌单" tone={fetchedMusicList.length ? 'ghost' : 'dark'} onPress={() => { void openSonglistPicker(fetchedMusicList, `播放列表全部 ${fetchedMusicList.length} 首`) }} nextFocusUp={getActiveTabHandle() ?? addAllHandle} nextFocusLeft={playModeHandle ?? addAllHandle} nextFocusRight={clearHandle ?? addAllHandle} nextFocusDown={hasQueueItems ? firstQueueHandle : addAllHandle} />
+              <TVButton ref={clearFocus.ref as any} label={tvText.clearList} tone={fetchedMusicList.length ? 'ghost' : 'dark'} onPress={handleClear} nextFocusUp={getActiveTabHandle() ?? clearHandle} nextFocusLeft={addAllHandle ?? clearHandle} nextFocusRight={clearHandle} nextFocusDown={hasQueueItems ? firstQueueHandle : clearHandle} />
             </View>
           </View>
           <FlatList
@@ -296,6 +325,8 @@ function TVQueue({ componentId }: { componentId: string }) {
               const itemKey = getQueueItemKey(item, index)
               const prevKey = fetchedMusicList[index - 1] ? getQueueItemKey(fetchedMusicList[index - 1], index - 1) : null
               const nextKey = fetchedMusicList[index + 1] ? getQueueItemKey(fetchedMusicList[index + 1], index + 1) : null
+              const selfHandle = getQueueHandle(itemKey) ?? undefined
+              const isLast = index === fetchedMusicList.length - 1
               const isCurrentPlaying = currentMusicInfo.id === item.id
               return (
                 <TVMusicRow
@@ -310,8 +341,10 @@ function TVQueue({ componentId }: { componentId: string }) {
                   onFocus={() => { handleQueueFocus(index) }}
                   onPress={() => { void handlePlayNow(index) }}
                   onLongPress={() => { handleRemoveMusic(item, index) }}
-                  nextFocusUp={index === 0 ? playModeFocus.getNodeHandle() ?? undefined : getQueueHandle(prevKey) ?? undefined}
-                  nextFocusDown={getQueueHandle(nextKey) ?? undefined}
+                  nextFocusUp={index === 0 ? (playModeHandle ?? getActiveTabHandle() ?? selfHandle) : (getQueueHandle(prevKey) ?? undefined)}
+                  nextFocusLeft={selfHandle}
+                  nextFocusRight={selfHandle}
+                  nextFocusDown={isLast ? selfHandle : (getQueueHandle(nextKey) ?? undefined)}
                 />
               )
             }}

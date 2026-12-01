@@ -23,9 +23,11 @@ const rows = [
   ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
 ]
 
-const Key = forwardRef<ComponentRef<typeof Focusable>, ComponentProps<typeof Focusable> & { label: string, wide?: boolean }>(({ label, wide, onPress, ...props }, ref) => (
-  <Focusable ref={ref} style={[styles.key, wide ? styles.keyWide : null]} onPress={onPress} {...props}>
-    <TVText variant="body" style={styles.keyText}>{label}</TVText>
+const Key = forwardRef<ComponentRef<typeof Focusable>, Omit<ComponentProps<typeof Focusable>, 'children'> & { label: string, wide?: boolean }>(({ label, wide, onPress, ...props }, ref) => (
+  <Focusable ref={ref} style={[styles.key, wide ? styles.keyWide : null]} focusStyle={styles.keyFocused} onPress={onPress} {...props}>
+    {focused => (
+      <TVText variant="body" style={[styles.keyText, focused ? styles.keyTextFocused : null]}>{label}</TVText>
+    )}
   </Focusable>
 ))
 
@@ -100,7 +102,9 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   row: { flexDirection: 'row', gap: tvSize(4) },
   key: { width: tvSize(32), height: tvSize(30), borderRadius: tvSize(15), backgroundColor: 'rgba(255,255,255,0.10)', borderWidth: 1, borderColor: tvColors.border, alignItems: 'center', justifyContent: 'center' },
   keyWide: { width: tvSize(82) },
-  keyText: { fontWeight: '900', fontSize: tvFont(15) },
+  keyFocused: { backgroundColor: tvColors.focusBg, borderColor: tvColors.focusRing, transform: [{ scale: 1.08 }] },
+  keyText: { fontWeight: '900', fontSize: tvFont(15), color: tvColors.text },
+  keyTextFocused: { color: tvColors.focusText },
 }
 
 export default memo(TVSearchKeyboard)

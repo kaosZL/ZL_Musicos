@@ -64,6 +64,15 @@ export const tvColors = {
   overlay: 'rgba(4,6,12,0.62)',
   lyricDim: 'rgba(247,248,251,0.38)',
   lyricActive: '#ffffff',
+  // Apple tvOS / Android TV Material 3 高对比焦点色板（10 英尺外一眼锁定焦点）
+  focusBg: '#F7F8FB',
+  focusText: '#0A0D15',
+  focusSubtext: '#475569',
+  focusAccent: '#1D4ED8',
+  focusAccentSoft: 'rgba(29,78,216,0.12)',
+  focusRing: '#FFFFFF',
+  focusDangerBg: '#FF5B5B',
+  focusWarnBg: '#F5C451',
 } as const
 
 export const tvTokens = {

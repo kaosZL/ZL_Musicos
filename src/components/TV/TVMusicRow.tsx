@@ -90,26 +90,30 @@ const TVMusicRow = forwardRef<any, Props>(({
       onFocus={handleRowFocus}
       onTVFocusChange={handleRowTVFocusChange}
     >
-      <View style={styles.indexBox}>
-        <TVText variant="body" color={active ? tvColors.primaryHigh : tvColors.dimText}>
-          {typeof index === 'number' ? String(index + 1).padStart(2, '0') : '\u266b'}
-        </TVText>
-      </View>
-      {showArt ? (
-        <View style={styles.art}>
-          {resolvedImage
-            ? <Image url={resolvedImage} resizeMode="cover" style={styles.artImage as ImageStyle} />
-            : <TVText variant="body" style={styles.artPlaceholder}>{artFallback === 'icon' ? '♪' : title.slice(0, 1)}</TVText>}
-        </View>
-      ) : null}
-      <View style={styles.info}>
-        <TVText variant="cardTitle" numberOfLines={1}>{title}</TVText>
-        {subtitle ? <TVText variant="caption" style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
-      </View>
-      <View style={styles.meta}>
-        {badge ? <TVText variant="caption" color={tvColors.primaryHigh} numberOfLines={1}>{badge}</TVText> : null}
-        {meta ? <TVText variant="caption" style={styles.metaText} numberOfLines={1}>{meta}</TVText> : null}
-      </View>
+      {focused => (
+        <>
+          <View style={styles.indexBox}>
+            <TVText variant="body" color={focused ? tvColors.focusAccent : (active ? tvColors.primaryHigh : tvColors.dimText)} style={focused ? styles.indexFocused : undefined}>
+              {typeof index === 'number' ? String(index + 1).padStart(2, '0') : '\u266b'}
+            </TVText>
+          </View>
+          {showArt ? (
+            <View style={[styles.art, focused ? styles.artFocused : null]}>
+              {resolvedImage
+                ? <Image url={resolvedImage} resizeMode="cover" style={styles.artImage as ImageStyle} />
+                : <TVText variant="body" style={[styles.artPlaceholder, focused ? styles.artPlaceholderFocused : null]}>{artFallback === 'icon' ? '♪' : title.slice(0, 1)}</TVText>}
+            </View>
+          ) : null}
+          <View style={styles.info}>
+            <TVText variant="cardTitle" color={focused ? tvColors.focusText : tvColors.text} numberOfLines={1}>{title}</TVText>
+            {subtitle ? <TVText variant="caption" color={focused ? tvColors.focusSubtext : tvColors.subtext} style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
+          </View>
+          <View style={styles.meta}>
+            {badge ? <TVText variant="caption" color={focused ? tvColors.focusAccent : tvColors.primaryHigh} style={focused ? styles.badgeFocused : undefined} numberOfLines={1}>{badge}</TVText> : null}
+            {meta ? <TVText variant="caption" color={focused ? tvColors.focusSubtext : tvColors.subtext} style={styles.metaText} numberOfLines={1}>{meta}</TVText> : null}
+          </View>
+        </>
+      )}
     </Focusable>
   )
 })
@@ -131,17 +135,20 @@ const styles: Record<string, ViewStyle | any> = {
     borderWidth: 2,
     borderColor: 'transparent',
   },
-  // 焦点态单层化：去 elevation/阴影（电视上渲染成硬边灰块），描边+微放大即可
+  // Apple Music TV 列表高亮行：纯白高对比底 + 深墨黑字，不加 scale 以防 FlatList 列表裁切错位
   focus: {
-    // 不用 scale（实测反馈：焦点把内容撑开不好看）
-    backgroundColor: tvColors.glassHigh,
-    borderColor: tvColors.primaryHigh,
+    backgroundColor: tvColors.focusBg,
+    borderColor: tvColors.focusRing,
   },
   active: {
     backgroundColor: tvColors.surfaceRed,
+    borderColor: 'rgba(138,173,255,0.28)',
   },
   indexBox: {
     width: tvSize(50),
+  },
+  indexFocused: {
+    fontWeight: '900',
   },
   art: {
     width: tvSize(58),
@@ -155,6 +162,10 @@ const styles: Record<string, ViewStyle | any> = {
     borderWidth: 1,
     borderColor: tvColors.line,
   },
+  artFocused: {
+    backgroundColor: 'rgba(15,23,42,0.08)',
+    borderColor: 'rgba(15,23,42,0.14)',
+  },
   artImage: {
     width: '100%',
     height: '100%',
@@ -162,6 +173,9 @@ const styles: Record<string, ViewStyle | any> = {
   artPlaceholder: {
     color: tvColors.primaryHigh,
     fontWeight: '900',
+  },
+  artPlaceholderFocused: {
+    color: tvColors.focusAccent,
   },
   info: {
     flex: 1,
@@ -174,6 +188,9 @@ const styles: Record<string, ViewStyle | any> = {
   meta: {
     minWidth: tvSize(86),
     alignItems: 'flex-end',
+  },
+  badgeFocused: {
+    fontWeight: '800',
   },
   metaText: {
     marginTop: tvSize(4),

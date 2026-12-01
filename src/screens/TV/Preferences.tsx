@@ -61,6 +61,7 @@ const PreferenceSwitchRow = memo(({
     <Focusable
       ref={bindRef as any}
       style={[styles.row, enabled ? styles.rowEnabled : null]}
+      focusStyle={styles.rowFocused}
       hasTVPreferredFocus={isFirst}
       onTVFocusChange={handleFocusChange}
       onPress={handlePress}
@@ -69,18 +70,38 @@ const PreferenceSwitchRow = memo(({
       nextFocusLeft={nextFocusLeft}
       nextFocusRight={nextFocusRight}
     >
-      <View style={styles.rowBody}>
-        <TVText variant="cardTitle" numberOfLines={1}>{item.title}</TVText>
-        <TVText variant="caption" style={styles.rowDesc} numberOfLines={2}>{item.desc}</TVText>
-      </View>
-      <View style={styles.rowControl}>
-        <TVText variant="caption" color={enabled ? tvColors.primaryHigh : tvColors.dimText} style={styles.statusText}>
-          {statusText}
-        </TVText>
-        <View style={[styles.track, enabled ? styles.trackOn : styles.trackOff]}>
-          <View style={[styles.thumb, enabled ? styles.thumbOn : styles.thumbOff]} />
-        </View>
-      </View>
+      {focused => (
+        <>
+          <View style={styles.rowBody}>
+            <TVText variant="cardTitle" color={focused ? tvColors.focusText : tvColors.text} numberOfLines={1}>{item.title}</TVText>
+            <TVText variant="caption" color={focused ? tvColors.focusSubtext : tvColors.subtext} style={styles.rowDesc} numberOfLines={2}>{item.desc}</TVText>
+          </View>
+          <View style={styles.rowControl}>
+            <TVText
+              variant="caption"
+              color={focused ? (enabled ? tvColors.focusAccent : tvColors.focusSubtext) : (enabled ? tvColors.primaryHigh : tvColors.dimText)}
+              style={styles.statusText}
+            >
+              {statusText}
+            </TVText>
+            <View style={[
+              styles.track,
+              enabled
+                ? (focused ? styles.trackOnFocused : styles.trackOn)
+                : (focused ? styles.trackOffFocused : styles.trackOff),
+            ]}
+            >
+              <View style={[
+                styles.thumb,
+                enabled
+                  ? styles.thumbOn
+                  : (focused ? styles.thumbOffFocused : styles.thumbOff),
+              ]}
+              />
+            </View>
+          </View>
+        </>
+      )}
     </Focusable>
   )
 })
@@ -136,8 +157,8 @@ function TVPreferences({ componentId }: { componentId: string }) {
     debugLog(`[偏好] ${item.title}: ${next ? '开启' : '关闭'}`)
   }, [])
 
-  // 视口感知滚动：精确累加 groupWrap + groupList + row 坐标，首项滚回 y=0 保持页头完整露出，
-  // 其余项仅在未完整落入可视区时滚最小距离（对齐 MyList.tsx revealCardRow）
+  // 视口感知滚动：精确累加 groupWrap + groupList + row 坐标，首项滚回 y=0 保持页头完整露出；
+  // 每组首项向上滚入时以分组顶部为基准，避免把「交互与输入」「音源与更新」分组标题裁掉一半
   const scrollToItem = useCallback((groupId: string, itemKey: TVPreferenceKey) => {
     const scroller = scrollRef.current
     if (!scroller) return
@@ -149,13 +170,17 @@ function TVPreferences({ componentId }: { componentId: string }) {
     const viewport = viewportHRef.current
     if (!box || viewport <= 0) return
     const margin = tvSize(20)
-    const rowTop = (groupTopRef.current[groupId] ?? 0) + (groupListTopRef.current[groupId] ?? 0) + box.y
+    const group = TV_PREFERENCE_GROUPS.find(g => g.id === groupId)
+    const isGroupFirst = group?.items[0]?.key === itemKey
+    const groupTop = groupTopRef.current[groupId] ?? 0
+    const rowTop = groupTop + (groupListTopRef.current[groupId] ?? 0) + box.y
+    const revealTop = isGroupFirst ? groupTop : rowTop
     const rowBottom = rowTop + box.height
     const y = scrollYRef.current
     if (rowBottom > y + viewport - margin) {
       scroller.scrollTo({ y: rowBottom - viewport + margin, animated: true })
-    } else if (rowTop < y + margin) {
-      scroller.scrollTo({ y: Math.max(0, rowTop - margin), animated: true })
+    } else if (revealTop < y + margin) {
+      scroller.scrollTo({ y: Math.max(0, revealTop - margin), animated: true })
     }
   }, [flatKeys])
 
@@ -242,7 +267,7 @@ function TVPreferences({ componentId }: { componentId: string }) {
                         onFocusRow={scrollToItem}
                         bindRef={getItemRefCallback(item.key, isFirst)}
                         nextFocusUp={isFirst ? getActiveTabHandle() ?? undefined : getItemHandle(prevKey) ?? undefined}
-                        nextFocusDown={getItemHandle(nextKey) ?? undefined}
+                        nextFocusDown={getItemHandle(nextKey) ?? selfHandle}
                         nextFocusLeft={selfHandle}
                         nextFocusRight={selfHandle}
                       />
@@ -285,8 +310,12 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     backgroundColor: 'rgba(138,173,255,0.13)',
     borderColor: 'rgba(138,173,255,0.34)',
   },
+  rowFocused: {
+    backgroundColor: tvColors.focusBg,
+    borderColor: tvColors.focusRing,
+  },
   rowBody: { flex: 1, minWidth: 0, gap: tvSize(6) },
-  rowDesc: { color: tvColors.subtext, lineHeight: tvFont(21) },
+  rowDesc: { lineHeight: tvFont(21) },
   rowControl: { flexDirection: 'row', alignItems: 'center', gap: tvSize(14), flexShrink: 0 },
   statusText: { fontWeight: '800', minWidth: tvSize(64), textAlign: 'right' },
   track: {
@@ -300,8 +329,16 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     backgroundColor: tvColors.primary,
     alignItems: 'flex-end',
   },
+  trackOnFocused: {
+    backgroundColor: tvColors.focusAccent,
+    alignItems: 'flex-end',
+  },
   trackOff: {
     backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'flex-start',
+  },
+  trackOffFocused: {
+    backgroundColor: 'rgba(15,23,42,0.22)',
     alignItems: 'flex-start',
   },
   thumb: {
@@ -314,6 +351,9 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   thumbOff: {
     backgroundColor: 'rgba(247,248,251,0.68)',
+  },
+  thumbOffFocused: {
+    backgroundColor: '#FFFFFF',
   },
 }
 

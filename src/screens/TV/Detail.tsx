@@ -1,38 +1,38 @@
-import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import { FlatList, View, findNodeHandle, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
-import TVTopTabs from '@/components/TV/TVTopTabs'
+import TVSubPageHeader from '@/components/TV/TVSubPageHeader'
 import TVText from '@/components/TV/TVText'
 import TVButton from '@/components/TV/TVButton'
-import TVMusicRow from '@/components/TV/TVMusicRow'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
-import TVDialog, { resolveDismissedDialogRequest, type TVDialogRequest } from '@/components/TV/TVDialog'
+import TVDialog, { resolveDismissedDialogRequest, type TVDialogButtonConfig, type TVDialogRequest } from '@/components/TV/TVDialog'
+import Focusable from '@/components/TV/Focusable'
 import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
-import type Focusable from '@/components/TV/Focusable'
 import Image from '@/components/common/Image'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
-import { pop } from '@/navigation'
-import { pushTVPlayerScreen } from '@/navigation/navigation'
+import { pushTVPlayerScreen, pushTVRenameScreen, pushTVSingerScreen } from '@/navigation/navigation'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
-import { getListDetail as getBoardListDetail } from '@/core/leaderboard'
+import { getListDetail as getBoardListDetail, getListDetailAll as getBoardListDetailAll } from '@/core/leaderboard'
 import { getBoardCovers, getCachedBoardCover } from '@/core/boardCovers'
-import { getListDetail as getSonglistDetail } from '@/core/songlist'
-import { handlePlay as handleBoardPlay } from '@/screens/Home/Views/Leaderboard/listAction'
-import { handlePlay as handleSonglistPlay } from '@/screens/SonglistDetail/listAction'
-import { getListMusics, setTempList, removeListMusics } from '@/core/list'
+import { getListDetail as getSonglistDetail, getListDetailAll as getSonglistDetailAll } from '@/core/songlist'
+import { extractPrimarySingerName, getTVAlbumDetail } from '@/core/tvSinger'
+import { addListMusics, createUserList, getListMusics, removeListMusics, setTempList } from '@/core/list'
+import { useMyList } from '@/store/list/hook'
+import listState from '@/store/list/state'
 import { playList } from '@/core/player/player'
 import { LIST_IDS } from '@/config/constant'
 import type { TVDetailPayload } from './types'
 import { dot, tvText } from './labels'
-import { createTVTabs, getSourceName } from './utils'
+import { getSourceName } from './utils'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
-const ROW_HEIGHT = tvSize(78)
-const ROW_GAP = tvSize(10)
+
+const ROW_HEIGHT = tvSize(62)
+const ROW_GAP = tvSize(6)
 const ITEM_STRIDE = ROW_HEIGHT + ROW_GAP
 
 interface Props {
@@ -40,105 +40,184 @@ interface Props {
   payload: TVDetailPayload
 }
 
+interface DetailMetaState {
+  author: string
+  desc: string
+  cover: string | null
+  playCount: string
+  tags: string[]
+}
+
 function TVDetail({ componentId, payload }: Props) {
+  const userLists = useMyList()
   const [list, setList] = useState<LX.Music.MusicInfoOnline[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [total, setTotal] = useState(0)
-  // 重试令牌：加载失败点「重试」时 +1，触发重新拉取；分页状态：加载更多 + 每页条数
   const [retryToken, setRetryToken] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const [listLimit, setListLimit] = useState(30)
-  // 已加载页码必须显式记账：按 list.length/limit 反推的话，接口跨页重复返回的
-  // 边界歌被去重滤掉后 length 不再是 limit 整数倍，页码会回退到已加载的页，
-  // 「加载更多」从此原地踏步（total 永远 > list.length）
   const [loadedPage, setLoadedPage] = useState(1)
+  const [savingList, setSavingList] = useState(false)
+  const [lovedIds, setLovedIds] = useState<Set<string>>(() => new Set())
+  const [detailMeta, setDetailMeta] = useState<DetailMetaState>(() => ({
+    author: payload.type === 'songlist'
+      ? (payload.songlist.author ?? '')
+      : payload.type === 'album'
+        ? payload.album.singer
+        : '',
+    desc: payload.type === 'songlist'
+      ? (payload.songlist.desc ?? '')
+      : payload.type === 'album'
+        ? (payload.album.desc ?? '')
+        : (payload.subtitle ?? ''),
+    cover: payload.type === 'songlist'
+      ? (payload.songlist.img ? payload.songlist.img : null)
+      : payload.type === 'album'
+        ? (payload.cover ?? (payload.album.cover ? payload.album.cover : null))
+        : payload.type === 'board'
+          ? (payload.cover ?? getCachedBoardCover(payload.source, payload.board.bangid))
+          : null,
+    playCount: payload.type === 'songlist'
+      ? (payload.songlist.play_count ?? '')
+      : payload.type === 'board'
+        ? (payload.playCount ?? '')
+        : '',
+    tags: [],
+  }))
+
   const listRef = useRef<FlatList<LX.Music.MusicInfoOnline>>(null)
   const rowRefs = useRef<FocusRefMap>({})
+  const headerBackRef = useRef<FocusNode>(null)
+  const headerPlayerRef = useRef<FocusNode>(null)
   const playAllFocus = useTVFocusRef()
-  const backFocus = useTVFocusRef()
+  const collectFocus = useTVFocusRef()
+  const appendAllFocus = useTVFocusRef()
   const firstRowFocus = useTVFocusRef()
   const retryFocus = useTVFocusRef()
   const loadMoreFocus = useTVFocusRef()
   const queueFocusRefresh = useTVFocusRefresh()
-  const activeTabFocus = useRef<FocusNode>(null)
-  const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
-  const actionFocusCountRef = useRef(0)
   const mountedRef = useRef(true)
+  const playingGuardRef = useRef(false)
   const notifiedRowNodes = useRef<FocusRefMap>({})
-  // 加载更多后将焦点精准落在新页第一首（如第 31 首），同时屏蔽期间 Android 原生回退首行导致的回顶滚动
+  const notifiedRetryNodeRef = useRef<FocusNode>(null)
+  const notifiedLoadMoreNodeRef = useRef<FocusNode>(null)
   const pendingLoadMoreTargetRef = useRef<{ index: number, key: string, until: number } | null>(null)
   const loadMoreFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [localDialog, setLocalDialog] = useState<TVDialogRequest | null>(null)
+
+  const bindRetryRef = useCallback((node: FocusNode) => {
+    retryFocus.ref.current = node as any
+    if (node && notifiedRetryNodeRef.current !== node) {
+      notifiedRetryNodeRef.current = node
+      queueFocusRefresh()
+    }
+  }, [queueFocusRefresh, retryFocus.ref])
+
+  const bindLoadMoreRef = useCallback((node: FocusNode) => {
+    loadMoreFocus.ref.current = node as any
+    if (node && notifiedLoadMoreNodeRef.current !== node) {
+      notifiedLoadMoreNodeRef.current = node
+      queueFocusRefresh()
+    }
+  }, [loadMoreFocus.ref, queueFocusRefresh])
+
   useEffect(() => {
     mountedRef.current = true
+    const refreshTimer = setTimeout(() => { queueFocusRefresh() }, 200)
     return () => {
       mountedRef.current = false
+      clearTimeout(refreshTimer)
       if (loadMoreFocusTimerRef.current) clearTimeout(loadMoreFocusTimerRef.current)
+    }
+  }, [queueFocusRefresh])
+
+  // 同步「我的收藏」歌曲 ID 集合，用于每行心形图标与长按收藏/取消收藏
+  useEffect(() => {
+    let alive = true
+    const syncLove = async() => {
+      try {
+        const musics = await getListMusics(LIST_IDS.LOVE)
+        if (alive) setLovedIds(new Set(musics.map(m => m.id)))
+      } catch { /* ignore */ }
+    }
+    void syncLove()
+    const onUpdate = (ids: string[]) => {
+      if (Array.isArray(ids) && ids.includes(LIST_IDS.LOVE)) void syncLove()
+    }
+    global.app_event.on('myListMusicUpdate', onUpdate)
+    return () => {
+      alive = false
+      global.app_event.off('myListMusicUpdate', onUpdate)
     }
   }, [])
 
-  // 排行榜封面：优先用传入/缓存的官方榜单封面，缺失时异步拉取榜单封面，再退回榜单第一首带封面的歌曲图
-  const [boardCover, setBoardCover] = useState<string | null>(() => {
-    if (payload.type !== 'board') return null
-    return payload.cover ?? getCachedBoardCover(payload.source, payload.board.bangid)
-  })
+  // 排行榜封面异步兜底
   useEffect(() => {
     if (payload.type !== 'board') return
     const initial = payload.cover ?? getCachedBoardCover(payload.source, payload.board.bangid)
-    setBoardCover(initial)
-    if (initial) return
+    if (initial) {
+      setDetailMeta(prev => (prev.cover ? prev : { ...prev, cover: initial }))
+      return
+    }
     let mounted = true
     void getBoardCovers(payload.source).then(covers => {
       if (!mounted) return
       const hit = covers[String(payload.board.bangid)] ?? null
-      if (hit) setBoardCover(hit)
+      if (hit) setDetailMeta(prev => ({ ...prev, cover: hit }))
     })
     return () => { mounted = false }
   }, [payload])
 
-  // 从操作按钮下键进列表首行：直接聚焦（不再靠 preferred 翻转间接实现——
-  // 初始焦点改为仅挂载时调度后，翻转不再触发焦点移动，09-22）
-  const focusFirstRow = useCallback(() => {
-    if (!firstRowFocus.ref.current) return
-    listRef.current?.scrollToOffset({ offset: 0, animated: true })
-    void focusTVTargetByRef(firstRowFocus.ref.current)
-  }, [firstRowFocus.ref])
-
   useTVNavigationBack(componentId)
   useTVRemoteActions({
     playPause: () => { if (list.length) void handlePlay(0) },
-    down: () => { if (actionFocusCountRef.current > 0) focusFirstRow() },
   }, componentId)
 
-  const firstSongPic = list.find(item => item.meta?.picUrl)?.meta?.picUrl ?? null
-  const image = payload.type === 'songlist'
-    ? (payload.songlist.img || firstSongPic)
-    : payload.type === 'board'
-      ? (boardCover || firstSongPic)
-      : firstSongPic
-  const heroMeta = payload.type === 'songlist'
-    ? `${getSourceName(payload.source)}${dot}${tvText.songlist}${payload.songlist.play_count ? `${dot}${payload.songlist.play_count}` : ''}`
-    : payload.type === 'board'
-      ? `${getSourceName(payload.source)}${dot}${tvText.charts}${dot}${tvText.hotChart}`
-      : `${tvText.userList}${payload.source ? `${dot}${getSourceName(payload.source)}` : ''}`
-
+  // 加载歌曲详情
   useEffect(() => {
     let mounted = true
     setLoading(true)
     setError('')
-    const load = async(): Promise<{ list: LX.Music.MusicInfoOnline[], total: number, limit: number }> => {
+    const load = async(): Promise<{
+      list: LX.Music.MusicInfoOnline[]
+      total: number
+      limit: number
+      meta?: Partial<DetailMetaState>
+    }> => {
       if (payload.type === 'board') {
         const result = await getBoardListDetail(payload.id, 1)
         return { list: result.list, total: result.total, limit: result.limit || 30 }
       }
       if (payload.type === 'userlist') {
         const localList = await getListMusics(payload.id)
-        // 必须复制快照：getListMusics 返回的是歌单活数组的引用，
-        // 后续刷新时 setList(同引用) 会被 React 的 Object.is 短路而跳过重渲染（09-19 审查发现）
         return { list: [...localList] as unknown as LX.Music.MusicInfoOnline[], total: localList.length, limit: 0 }
       }
+      if (payload.type === 'album') {
+        const result = await getTVAlbumDetail(payload.source, payload.id, payload.album)
+        return {
+          list: result.list,
+          total: result.total,
+          limit: 0,
+          meta: {
+            author: result.info.singer,
+            desc: result.info.desc ? result.info.desc : (result.info.publishTime ? `发行时间：${result.info.publishTime}` : ''),
+            cover: result.info.cover ? result.info.cover : null,
+          },
+        }
+      }
       const result = await getSonglistDetail(payload.id, payload.source, 1)
-      return { list: result.list, total: result.total, limit: result.limit || 30 }
+      return {
+        list: result.list,
+        total: result.total,
+        limit: result.limit || 30,
+        meta: {
+          author: result.info?.author ? result.info.author : (payload.songlist.author ?? ''),
+          desc: result.info?.desc ? result.info.desc : (payload.songlist.desc ?? ''),
+          cover: result.info?.img ? result.info.img : (payload.songlist.img ? payload.songlist.img : null),
+          playCount: result.info?.play_count ? result.info.play_count : (payload.songlist.play_count ?? ''),
+        },
+      }
     }
 
     load().then(result => {
@@ -147,12 +226,20 @@ function TVDetail({ componentId, payload }: Props) {
       setTotal(result.total)
       if (result.limit) setListLimit(result.limit)
       setLoadedPage(1)
+      if (result.meta) {
+        setDetailMeta(prev => ({
+          author: result.meta?.author ? result.meta.author : prev.author,
+          desc: result.meta?.desc ? result.meta.desc : prev.desc,
+          cover: result.meta?.cover ? result.meta.cover : prev.cover,
+          playCount: result.meta?.playCount ? result.meta.playCount : prev.playCount,
+          tags: result.meta?.tags?.length ? result.meta.tags : prev.tags,
+        }))
+      }
     }).catch((err: unknown) => {
       if (!mounted) return
       setList([])
       setLoadedPage(1)
       setError(err instanceof Error ? err.message : tvText.loadFailed)
-      // 焦点引擎已不抢活焦点：错误态下「重试」按钮（preferred）不会自动获焦，这里显式补偿
       requestAnimationFrame(() => { void focusTVTargetByRef(retryFocus.ref.current) })
     }).finally(() => {
       if (!mounted) return
@@ -160,10 +247,26 @@ function TVDetail({ componentId, payload }: Props) {
     })
 
     return () => { mounted = false }
-  }, [payload, retryToken])
+  }, [payload, retryFocus.ref, retryToken])
+
+  // 本地歌单内容变化实时刷新
+  useEffect(() => {
+    if (payload.type !== 'userlist') return
+    const handleMusicUpdate = async(ids: string[]) => {
+      if (!Array.isArray(ids) || !ids.includes(payload.id)) return
+      try {
+        const fresh = await getListMusics(payload.id)
+        if (!mountedRef.current) return
+        setList([...fresh] as unknown as LX.Music.MusicInfoOnline[])
+        setTotal(fresh.length)
+      } catch { /* ignore */ }
+    }
+    global.app_event.on('myListMusicUpdate', handleMusicUpdate)
+    return () => { global.app_event.off('myListMusicUpdate', handleMusicUpdate) }
+  }, [payload])
 
   const getRowKey = useCallback((item: LX.Music.MusicInfoOnline, index: number) => `${item.source}_${item.id}_${index}`, [])
-  const getRowHandle = (key?: string | null) => key && rowRefs.current[key] ? findNodeHandle(rowRefs.current[key]) : null
+  const getRowHandle = (key?: string | null) => (key && rowRefs.current[key] ? findNodeHandle(rowRefs.current[key]) : null)
   const bindRowRef = (key: string, syncFirst = false) => (node: FocusNode) => {
     rowRefs.current[key] = node
     if (!node) return
@@ -174,9 +277,9 @@ function TVDetail({ componentId, payload }: Props) {
     if (freshNode || needSyncFirst) queueFocusRefresh()
   }
 
-  // 在线歌单/榜单分页：首屏只拿第一页（约 30 首），滚到底点「加载更多」拉下一页（09-20 需求）
-  const isOnlineList = payload.type === 'board' || payload.type === 'songlist'
-  const hasMore = isOnlineList && !loading && !error && total > list.length && listLimit > 0
+  const isPagedOnline = payload.type === 'board' || payload.type === 'songlist'
+  const hasMore = isPagedOnline && !loading && !error && total > list.length && listLimit > 0
+
   const handleLoadMore = async() => {
     if (!hasMore || loadingMore) return
     setLoadingMore(true)
@@ -186,7 +289,6 @@ function TVDetail({ componentId, payload }: Props) {
         ? await getBoardListDetail(payload.id, nextPage)
         : await getSonglistDetail(payload.id, payload.source, nextPage)
       if (!mountedRef.current) return
-      // 分页接口偶尔重复返回边界歌曲，按 source+id 去重后追加
       const seen = new Set(list.map(m => `${m.source}_${m.id}`))
       const fresh = result.list.filter(m => !seen.has(`${m.source}_${m.id}`))
       const firstNewIndex = list.length
@@ -196,7 +298,7 @@ function TVDetail({ componentId, payload }: Props) {
       }
       setList(prev => [...prev, ...fresh])
       setLoadedPage(nextPage)
-      if (!result.list.length) setTotal(list.length)
+      if (!fresh.length) setTotal(list.length)
       else if (result.total) setTotal(result.total)
       if (firstNewKey) {
         const targetOffset = Math.max(0, firstNewIndex * ITEM_STRIDE - ITEM_STRIDE)
@@ -229,56 +331,47 @@ function TVDetail({ componentId, payload }: Props) {
           void tryFocusNewRow()
         })
       }
-    } catch { /* 加载更多失败保持现状，可重点「重试」重新拉首页 */ }
-    finally { if (mountedRef.current) setLoadingMore(false) }
-  }
-
-  // 本地歌单（userlist）内容变化时实时刷新：
-  // 之前只在挂载时读一次，从播放列表加完歌再回来，看到的还是旧快照，误以为没加进去
-  useEffect(() => {
-    if (payload.type !== 'userlist') return
-    const handleMusicUpdate = async(ids: string[]) => {
-      if (!Array.isArray(ids) || !ids.includes(payload.id)) return
-      try {
-        const fresh = await getListMusics(payload.id)
-        // 同上：复制快照，避免 setList(同引用) 被 Object.is 短路
-        setList([...fresh] as unknown as LX.Music.MusicInfoOnline[])
-        setTotal(fresh.length)
-      } catch { /* 刷新失败保持现有展示 */ }
+    } catch { /* keep current list */ } finally {
+      if (mountedRef.current) setLoadingMore(false)
     }
-    global.app_event.on('myListMusicUpdate', handleMusicUpdate)
-    return () => { global.app_event.off('myListMusicUpdate', handleMusicUpdate) }
-  }, [payload])
+  }
 
   const handleFocus = (index: number) => {
     const pending = pendingLoadMoreTargetRef.current
     if (pending && Date.now() < pending.until && index !== pending.index) return
-    listRef.current?.scrollToOffset({ offset: Math.max(0, index * ITEM_STRIDE - ITEM_STRIDE), animated: true })
+    listRef.current?.scrollToOffset({ offset: index === 0 ? 0 : Math.max(0, index * ITEM_STRIDE - ITEM_STRIDE), animated: true })
   }
-
-  const handleActionFocusChange = useCallback((focused: boolean) => {
-    if (focused) actionFocusCountRef.current += 1
-    else actionFocusCountRef.current = Math.max(0, actionFocusCountRef.current - 1)
-  }, [])
 
   const handlePlay = async(index = 0) => {
-    if (payload.type === 'board') await handleBoardPlay(payload.id, list, index)
-    else if (payload.type === 'userlist') {
-      // 本地歌单：**必须把整张歌单灌进「播放列表」(TEMP) 再播**。
-      // 不能写成 playList(payload.id, index)：那样 playerListId 会是歌单自己的 id，
-      // 而队列页只读 TEMP，于是队列页显示的是上一次留下的旧歌 —— 用户一按 OK
-      // 就跳到不相干的歌上，看起来就是「播完这首就不播歌单里的歌了」。
-      if (!list.length) return
-      await setTempList(payload.id, [...list])
+    if (!list.length || playingGuardRef.current) return
+    playingGuardRef.current = true
+    try {
+      const listId = payload.type === 'board'
+        ? `board__${payload.id}`
+        : payload.type === 'songlist'
+          ? `${payload.source}__${payload.id}`
+          : payload.id
+      const snapshot = [...list]
+      await setTempList(listId, snapshot)
       await playList(LIST_IDS.TEMP, index)
-    } else await handleSonglistPlay(payload.id, payload.source, list, index)
-    pushTVPlayerScreen(componentId)
+      pushTVPlayerScreen(componentId)
+      // 在线榜单 / 歌单后台静默补齐剩余分页到播放队列，不阻塞播放器进入
+      if (payload.type === 'board' || payload.type === 'songlist') {
+        const fetchAll = payload.type === 'board'
+          ? getBoardListDetailAll(payload.id)
+          : getSonglistDetailAll(payload.source, payload.id)
+        void fetchAll.then(async(fullList) => {
+          if (fullList.length > snapshot.length && listState.tempListMeta.id === listId) {
+            await setTempList(listId, [...fullList])
+          }
+        }).catch(() => { })
+      }
+    } finally {
+      playingGuardRef.current = false
+    }
   }
 
-  // 单曲追加（长按 OK）：把这一首塞到播放列表末尾，不动前面的歌。
-  // 注：追加是按「当时已播/未播」的语义放在列表尾部，播完会继续走后面的歌，
-  // 所以它只适合「顺手加一首」，不适合「我想听这张歌单」——后者用短按 OK。
-  const handleSinglePlay = async(item: LX.Music.MusicInfoOnline) => {
+  const handleSingleAppend = async(item: LX.Music.MusicInfoOnline) => {
     const currentList = await getListMusics(LIST_IDS.TEMP)
     let playIndex = currentList.findIndex(m => m.id === item.id)
     if (playIndex < 0) {
@@ -289,23 +382,123 @@ function TVDetail({ componentId, payload }: Props) {
     pushTVPlayerScreen(componentId)
   }
 
-  // 长按删除歌曲（仅自建歌单，老板 09-20 需求）：弹窗确认后从歌单移除。
-  // 在线歌单/榜单不支持改远端数据，保持原来的「长按追加到播放列表」。
-  const [localDialog, setLocalDialog] = useState<TVDialogRequest | null>(null)
-  const confirmRemoveSong = (item: LX.Music.MusicInfoOnline) => {
-    setLocalDialog({
-      title: `删除：${item.name ?? '未知歌曲'}`,
-      message: `确定从该歌单删除这首歌吗？${item.singer ? `（${item.singer}）` : ''}`,
-      buttons: [
-        { label: '取消', tone: 'dark' },
-        { label: '删除', tone: 'danger', autoFocus: true, onPress: () => { void doRemoveSong(item) } },
-      ],
-    })
+  const handleAppendAllToQueue = async() => {
+    if (!list.length) return
+    try {
+      const current = await getListMusics(LIST_IDS.TEMP)
+      const existing = new Set(current.map(m => m.id))
+      const fresh = list.filter(m => !existing.has(m.id))
+      if (!fresh.length) {
+        setLocalDialog({
+          title: '已在播放列表中',
+          message: `当前加载的 ${list.length} 首歌都已在播放列表里。`,
+          buttons: [{ label: '确定', tone: 'primary' }],
+        })
+        return
+      }
+      await setTempList(`append_detail__${Date.now()}`, [...current, ...fresh] as LX.Music.MusicInfoOnline[])
+      setLocalDialog({
+        title: '已加入播放列表',
+        message: `已追加 ${fresh.length} 首歌曲到播放列表（共 ${current.length + fresh.length} 首）。`,
+        buttons: [{ label: '确定', tone: 'primary' }],
+      })
+    } catch (err: unknown) {
+      setLocalDialog({
+        title: '加入失败',
+        message: err instanceof Error ? err.message : '未知错误',
+        buttons: [{ label: '确定', tone: 'primary' }],
+      })
+    }
   }
+
+  const liveTitle = useMemo(() => (
+    payload.type === 'userlist'
+      ? (userLists.find(item => item.id === payload.id)?.name ?? payload.title)
+      : payload.title
+  ), [payload, userLists])
+
+  // 在线榜单/歌单/专辑：收藏为本地「我的歌单」（遵循 LX Music 规范 sourceListId，避免跨平台碰撞）
+  const alreadySavedList = useMemo(() => {
+    if (payload.type === 'userlist') return null
+    const expectedSourceListId = payload.type === 'board'
+      ? `board__${payload.id}`
+      : payload.type === 'album'
+        ? `album__${payload.source}__${payload.id}`
+        : payload.id
+    return userLists.find(item => {
+      if (item.id === LIST_IDS.DEFAULT || item.id === LIST_IDS.LOVE) return false
+      if (!('sourceListId' in item) || item.sourceListId !== expectedSourceListId) return false
+      if (payload.type === 'songlist') return item.source === payload.source
+      if (payload.type === 'board') return !item.source || item.source === payload.source
+      return true
+    }) ?? null
+  }, [payload, userLists])
+
+  const handleCollectAsUserList = async() => {
+    if (payload.type === 'userlist' || !list.length || savingList) return
+    if (alreadySavedList) {
+      setLocalDialog({
+        title: '已收藏到「我的歌单」',
+        message: `「${alreadySavedList.name}」已在你的歌单列表中。`,
+        buttons: [{ label: '确定', tone: 'primary' }],
+      })
+      return
+    }
+    setSavingList(true)
+    try {
+      const listId = `userlist_${Date.now()}`
+      const sourceListId = payload.type === 'board'
+        ? `board__${payload.id}`
+        : payload.type === 'album'
+          ? `album__${payload.source}__${payload.id}`
+          : payload.id
+      await createUserList(0, [{
+        id: listId,
+        name: payload.title,
+        // 专辑不挂接上游 songlist 同步源，避免上游 syncSourceList 误将 albumId 当歌单拉取
+        source: payload.type === 'album' ? undefined : payload.source,
+        sourceListId,
+        locationUpdateTime: null,
+      }])
+      await addListMusics(listId, list, 'bottom')
+      if (!mountedRef.current) return
+      setLocalDialog({
+        title: '收藏成功',
+        message: `已将「${payload.title}」的 ${list.length} 首歌曲保存到「我的歌单」。`,
+        buttons: [{ label: '确定', tone: 'primary' }],
+      })
+    } catch (err: unknown) {
+      if (!mountedRef.current) return
+      setLocalDialog({
+        title: '收藏失败',
+        message: err instanceof Error ? err.message : '未知错误',
+        buttons: [{ label: '确定', tone: 'primary' }],
+      })
+    } finally {
+      if (mountedRef.current) setSavingList(false)
+    }
+  }
+
+  const handleToggleSongLove = async(item: LX.Music.MusicInfoOnline) => {
+    const isLoved = lovedIds.has(item.id)
+    try {
+      if (isLoved) {
+        await removeListMusics(LIST_IDS.LOVE, [item.id])
+      } else {
+        await addListMusics(LIST_IDS.LOVE, [item], 'top')
+      }
+    } catch (err: unknown) {
+      setLocalDialog({
+        title: isLoved ? '取消收藏失败' : '收藏失败',
+        message: err instanceof Error ? err.message : '未知错误',
+        buttons: [{ label: '确定', tone: 'primary' }],
+      })
+    }
+  }
+
   const doRemoveSong = async(item: LX.Music.MusicInfoOnline) => {
     try {
       await removeListMusics(payload.id, [item.id])
-      // 列表经本页的 myListMusicUpdate 订阅自动刷新，无需手动重载
     } catch (err: unknown) {
       setLocalDialog({
         title: '删除失败',
@@ -315,136 +508,339 @@ function TVDetail({ componentId, payload }: Props) {
     }
   }
 
+  const openSongActionMenu = (item: LX.Music.MusicInfoOnline) => {
+    const isLoved = lovedIds.has(item.id)
+    const primarySinger = extractPrimarySingerName(item.singer)
+    const buttons: TVDialogButtonConfig[] = [
+      {
+        label: isLoved ? '取消收藏' : '❤ 收藏歌曲',
+        tone: 'primary',
+        onPress: () => { void handleToggleSongLove(item) },
+      },
+    ]
+    if (primarySinger) {
+      buttons.push({
+        label: `查看歌手：${primarySinger}`,
+        tone: 'dark',
+        onPress: () => {
+          pushTVSingerScreen(componentId, {
+            name: primarySinger,
+            source: item.source === 'wy' ? 'wy' : 'tx',
+            from: liveTitle,
+          })
+        },
+      })
+    }
+    if (payload.type === 'userlist') {
+      buttons.push({
+        label: '从本歌单删除',
+        tone: 'danger',
+        onPress: () => {
+          setLocalDialog({
+            title: `删除：${item.name ?? '未知歌曲'}`,
+            message: `确定从该歌单删除这首歌吗？${item.singer ? `（${item.singer}）` : ''}`,
+            buttons: [
+              { label: '取消', tone: 'dark' },
+              { label: '删除', tone: 'danger', autoFocus: true, onPress: () => { void doRemoveSong(item) } },
+            ],
+          })
+        },
+      })
+    } else {
+      buttons.push({
+        label: '追加并播放',
+        tone: 'dark',
+        onPress: () => { void handleSingleAppend(item) },
+      })
+    }
+    buttons.push({ label: '取消', tone: 'ghost' })
+    setLocalDialog({
+      title: item.name ?? tvText.unknownSong,
+      message: `${item.singer ?? tvText.unknownSinger}${item.meta?.albumName ? `${dot}${item.meta.albumName}` : ''}`,
+      buttons,
+    })
+  }
+
+  const firstSongPic = list.find(item => item.meta?.picUrl)?.meta?.picUrl ?? null
+  const image = detailMeta.cover ? detailMeta.cover : firstSongPic
+
+  const breadcrumb = payload.type === 'board'
+    ? `${tvText.musicHall}${dot}排行${dot}${getSourceName(payload.source)}`
+    : payload.type === 'songlist'
+      ? `${tvText.musicHall}${dot}分类歌单${dot}${getSourceName(payload.source)}`
+      : payload.type === 'album'
+        ? `${tvText.musicHall}${dot}专辑${dot}${getSourceName(payload.source)}`
+        : `${tvText.mySonglists}${payload.source ? `${dot}${getSourceName(payload.source)}` : ''}`
+
+  const metaChips = useMemo(() => {
+    const chips: string[] = []
+    if (detailMeta.author) chips.push(detailMeta.author)
+    if (payload.type === 'board') chips.push(`${getSourceName(payload.source)} 官方榜`)
+    else if (payload.type === 'songlist') chips.push(`${getSourceName(payload.source)} 歌单`)
+    else if (payload.type === 'album') {
+      chips.push(`${getSourceName(payload.source)} 专辑`)
+      if (payload.album.publishTime) chips.push(payload.album.publishTime)
+    } else {
+      chips.push(payload.id === LIST_IDS.LOVE ? '本地收藏' : '我的歌单')
+    }
+    if (detailMeta.playCount) chips.push(`🎧 ${detailMeta.playCount}`)
+    return chips
+  }, [detailMeta.author, detailMeta.playCount, payload])
+
+  const descText = detailMeta.desc || (
+    payload.type === 'board'
+      ? tvText.platformHot
+      : payload.type === 'userlist'
+        ? '按 OK 立即从当前歌曲开始播放 · 长按 OK 可收藏、查看歌手或移除歌曲'
+        : tvText.selectedListDesc
+  )
+
   const statsText = loading
     ? tvText.loadingSongs
     : error
       ? `${tvText.loadFailed}${dot}${error}`
-      : `${tvText.loaded} ${list.length} ${tvText.songs}${total ? ` / ${total} ${tvText.songs}` : ''}`
+      : (total > list.length
+          ? `已加载 ${list.length} / 共 ${total} 首 · OK 播放 · 长按 OK 更多操作`
+          : 'OK 播放 · 长按 OK 收藏或查看歌手')
 
-  // userlist 从「歌单」进来，tab 该高亮 mylist（之前落到 home，方向不对）。
-  // 注意 currentId 不传：Detail 不是任何 tab 页本身，七个 tab 在这里都必须可用（一键跳转），
-  // 传了会把对应 tab 挡成 no-op
-  const activeTabId = payload.type === 'board' ? 'new' : payload.type === 'userlist' ? 'mylist' : 'home'
+  const showRenameBtn = payload.type === 'userlist' && payload.id !== LIST_IDS.LOVE
+  const showCollectBtn = payload.type !== 'userlist'
+  const hasMiddleBtn = showCollectBtn || showRenameBtn
+
+  const headerBackHandle = headerBackRef.current ? (findNodeHandle(headerBackRef.current) ?? undefined) : undefined
+  const playAllHandle = playAllFocus.getNodeHandle() ?? undefined
+  const middleHandle = hasMiddleBtn ? (collectFocus.getNodeHandle() ?? undefined) : undefined
+  const appendAllHandle = appendAllFocus.getNodeHandle() ?? undefined
+  const hasListContent = list.length > 0
+  const hasRetryAction = !loading && !!error
+  const firstRowHandle = hasListContent ? (firstRowFocus.getNodeHandle() ?? undefined) : undefined
+  const retryHandle = hasRetryAction ? (retryFocus.getNodeHandle() ?? undefined) : undefined
+  const hasLowerTarget = hasListContent || hasRetryAction
+  const lowerTargetHandle = firstRowHandle ?? retryHandle
+  const loadMoreHandle = hasMore ? (loadMoreFocus.getNodeHandle() ?? undefined) : undefined
 
   return (
     <TVAppleScaffold image={image} immersive contentStyle={styles.scaffoldContent}>
-      <TVTopTabs items={createTVTabs(componentId)} activeId={activeTabId} subtitle={tvText.detailSubtitle} backComponentId={componentId} nextFocusDown={playAllFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus} onActiveTabReady={queueFocusRefresh} />
-      <View style={styles.root}>
-        <View style={styles.stage}>
-          <View style={styles.coverStage}>
-            <View style={styles.coverGlow} />
-            <View style={styles.coverFrame}>
-              {image ? <Image url={image} style={styles.coverImage as ImageStyle} resizeMode="cover" /> : <TVText variant="pageTitle" color={tvColors.primaryHigh} style={styles.coverPlaceholder}>♪</TVText>}
-            </View>
-            <View style={styles.coverReflection} />
-          </View>
+      <TVSubPageHeader
+        componentId={componentId}
+        breadcrumb={breadcrumb}
+        backButtonRef={headerBackRef}
+        playerButtonRef={headerPlayerRef}
+        onReady={queueFocusRefresh}
+        nextFocusDown={playAllHandle}
+      />
 
-          <View style={styles.heroInfo}>
-            <View style={styles.kickerRow}>
-              <TVText variant="caption" color={tvColors.primaryHigh} numberOfLines={1} style={styles.kicker}>{heroMeta}</TVText>
-            </View>
-            <TVText variant="pageTitle" style={styles.title} numberOfLines={2}>{payload.title}</TVText>
-            <TVText variant="meta" style={styles.desc} numberOfLines={3}>{payload.subtitle ?? (payload.type === 'songlist' ? payload.songlist.desc : tvText.selectedListDesc)}</TVText>
-            <View style={styles.actions}>
-              <TVButton
-                ref={playAllFocus.ref as any}
-                label={loading ? tvText.loading : tvText.playAll}
-                tone="dark"
-                style={styles.actionButton}
-                onPress={() => { void handlePlay(0) }}
-                onTVFocusChange={handleActionFocusChange}
-                hasTVPreferredFocus
-                nextFocusUp={getActiveTabHandle() ?? undefined}
-                nextFocusRight={backFocus.getNodeHandle() ?? undefined}
-                nextFocusDown={firstRowFocus.getNodeHandle() ?? undefined}
-              />
-              <TVButton
-                ref={backFocus.ref as any}
-                label={tvText.back}
-                tone="dark"
-                style={styles.backButton}
-                onPress={() => { void pop(componentId) }}
-                onTVFocusChange={handleActionFocusChange}
-                nextFocusUp={getActiveTabHandle() ?? undefined}
-                nextFocusLeft={playAllFocus.getNodeHandle() ?? undefined}
-                nextFocusRight={firstRowFocus.getNodeHandle() ?? undefined}
-                nextFocusDown={firstRowFocus.getNodeHandle() ?? undefined}
-              />
-            </View>
-          </View>
+      <View style={styles.heroCard}>
+        <View style={styles.coverFrame}>
+          {image
+            ? <Image url={image} style={styles.coverImage as ImageStyle} resizeMode="cover" />
+            : <TVText variant="pageTitle" color={tvColors.primaryHigh} style={styles.coverPlaceholder}>♪</TVText>}
         </View>
 
-        <TVGlassPanel style={styles.listPanel}>
-          <View style={styles.listHeader}>
-            <TVText variant="sectionTitle" style={styles.listTitle}>{tvText.songList}</TVText>
-            <TVText variant="caption" color={tvColors.primaryHigh}>{statsText}</TVText>
-          </View>
-          {list.length ? <TVText variant="caption" color={tvColors.dimText} style={styles.listHint}>{tvText.detailPlayHint}</TVText> : null}
-          <FlatList
-            ref={listRef}
-            data={list}
-            keyExtractor={getRowKey}
-            getItemLayout={(_, index) => ({ length: ITEM_STRIDE, offset: tvSize(14) + ITEM_STRIDE * index, index })}
-            style={styles.list}
-            showsVerticalScrollIndicator={false}
-            removeClippedSubviews={false}
-            contentContainerStyle={styles.listContent}
-            ListEmptyComponent={!loading ? (
-              <View style={styles.emptyBox}>
-                {error ? (
-                  <>
-                    <TVText variant="meta" style={styles.empty}>{`${tvText.loadFailed}${dot}${error}`}</TVText>
-                    <TVButton
-                      ref={retryFocus.ref as any}
-                      label="重试"
-                      tone="primary"
-                      hasTVPreferredFocus
-                      onPress={() => { setRetryToken(t => t + 1) }}
-                      nextFocusUp={getActiveTabHandle() ?? playAllFocus.getNodeHandle() ?? undefined}
-                    />
-                  </>
-                ) : (
-                  <TVText variant="meta" style={styles.empty}>{tvText.emptySonglistHint}</TVText>
-                )}
+        <View style={styles.heroInfo}>
+          <TVText variant="pageTitle" style={styles.title} numberOfLines={1}>{liveTitle}</TVText>
+          <View style={styles.metaRow}>
+            {metaChips.map(chip => (
+              <View key={chip} style={styles.metaChip}>
+                <TVText variant="caption" color={tvColors.primaryHigh} numberOfLines={1} style={styles.metaChipText}>
+                  {chip}
+                </TVText>
               </View>
-            ) : null}
-            ListFooterComponent={hasMore ? (
+            ))}
+          </View>
+          <TVText variant="caption" style={styles.desc} numberOfLines={2}>{descText}</TVText>
+
+          <View style={styles.actions}>
+            <TVButton
+              ref={playAllFocus.ref as any}
+              label={loading ? tvText.loading : `▶ ${tvText.playAll}`}
+              tone="primary"
+              style={styles.actionBtn}
+              onPress={() => { void handlePlay(0) }}
+              hasTVPreferredFocus
+              nextFocusUp={headerBackHandle ?? playAllHandle}
+              nextFocusLeft={playAllHandle}
+              nextFocusRight={middleHandle ?? appendAllHandle ?? playAllHandle}
+              nextFocusDown={hasLowerTarget ? lowerTargetHandle : playAllHandle}
+            />
+            {showCollectBtn ? (
               <TVButton
-                ref={loadMoreFocus.ref as any}
-                label={loadingMore ? tvText.loading : tvText.loadMore}
+                ref={collectFocus.ref as any}
+                label={savingList ? '收藏中…' : (alreadySavedList ? '✓ 已收藏' : '♡ 收藏歌单')}
+                tone={alreadySavedList ? 'ghost' : 'dark'}
+                style={styles.actionBtn}
+                onPress={() => { void handleCollectAsUserList() }}
+                nextFocusUp={headerBackHandle ?? middleHandle}
+                nextFocusLeft={playAllHandle ?? middleHandle}
+                nextFocusRight={appendAllHandle ?? middleHandle}
+                nextFocusDown={hasLowerTarget ? lowerTargetHandle : middleHandle}
+              />
+            ) : showRenameBtn ? (
+              <TVButton
+                ref={collectFocus.ref as any}
+                label="重命名歌单"
                 tone="dark"
-                style={styles.loadMore}
-                onTVFocusChange={focused => { if (focused && !pendingLoadMoreTargetRef.current) listRef.current?.scrollToEnd({ animated: true }) }}
-                onPress={() => { void handleLoadMore() }}
-                nextFocusUp={list.length ? getRowHandle(getRowKey(list[list.length - 1], list.length - 1)) ?? undefined : undefined}
-                nextFocusLeft={playAllFocus.getNodeHandle() ?? undefined}
+                style={styles.actionBtn}
+                onPress={() => { pushTVRenameScreen(componentId, { id: payload.id, name: liveTitle }) }}
+                nextFocusUp={headerBackHandle ?? middleHandle}
+                nextFocusLeft={playAllHandle ?? middleHandle}
+                nextFocusRight={appendAllHandle ?? middleHandle}
+                nextFocusDown={hasLowerTarget ? lowerTargetHandle : middleHandle}
               />
             ) : null}
-            renderItem={({ item, index }) => {
-              const key = getRowKey(item, index)
-              const prevKey = list[index - 1] ? getRowKey(list[index - 1], index - 1) : null
-              const nextKey = list[index + 1] ? getRowKey(list[index + 1], index + 1) : null
-              return (
-                <TVMusicRow
-                  ref={bindRowRef(key, index === 0) as any}
-                  index={index}
-                  title={item.name}
-                  subtitle={`${item.singer ?? tvText.unknownSinger}${dot}${item.meta.albumName ?? tvText.unknownAlbum}`}
-                  meta={item.interval ?? getSourceName(item.source)}
-                  badge={index < 3 ? tvText.hotChart : undefined}
-                  hasTVPreferredFocus={false}
-                  onTVFocusChange={focused => { if (focused) handleFocus(index) }}
-                  onPress={() => { void handlePlay(index) }}
-                  onLongPress={payload.type === 'userlist' ? () => { confirmRemoveSong(item) } : () => { void handleSinglePlay(item) }}
-                  nextFocusUp={index === 0 ? getActiveTabHandle() ?? playAllFocus.getNodeHandle() ?? undefined : getRowHandle(prevKey) ?? undefined}
-                  nextFocusLeft={playAllFocus.getNodeHandle() ?? undefined}
-                  nextFocusDown={getRowHandle(nextKey) ?? (hasMore && index === list.length - 1 ? loadMoreFocus.getNodeHandle() ?? undefined : undefined)}
-                />
-              )
-            }}
-          />
-        </TVGlassPanel>
+            <TVButton
+              ref={appendAllFocus.ref as any}
+              label="+ 加入播放列表"
+              tone="ghost"
+              style={styles.actionBtn}
+              onPress={() => { void handleAppendAllToQueue() }}
+              nextFocusUp={headerBackHandle ?? appendAllHandle}
+              nextFocusLeft={middleHandle ?? playAllHandle ?? appendAllHandle}
+              nextFocusRight={appendAllHandle}
+              nextFocusDown={hasLowerTarget ? lowerTargetHandle : appendAllHandle}
+            />
+          </View>
+        </View>
       </View>
+
+      <TVGlassPanel style={styles.tablePanel}>
+        <View style={styles.tableTopBar}>
+          <View style={styles.tabIndicatorWrap}>
+            <TVText variant="cardTitle" style={styles.tabActiveTitle}>
+              {`歌曲 ${total || list.length}`}
+            </TVText>
+            <View style={styles.tabUnderline} />
+          </View>
+          <TVText variant="caption" color={tvColors.dimText} numberOfLines={1} style={styles.statsHint}>
+            {statsText}
+          </TVText>
+        </View>
+
+        <View style={styles.tableHeader}>
+          <TVText variant="caption" color={tvColors.dimText} style={styles.colIndex}>#</TVText>
+          <TVText variant="caption" color={tvColors.dimText} style={styles.colSong}>歌曲</TVText>
+          <TVText variant="caption" color={tvColors.dimText} style={styles.colSinger}>歌手</TVText>
+          <TVText variant="caption" color={tvColors.dimText} style={styles.colAlbum}>专辑</TVText>
+          <TVText variant="caption" color={tvColors.dimText} style={styles.colTime}>时长</TVText>
+        </View>
+
+        <FlatList
+          ref={listRef}
+          data={list}
+          keyExtractor={getRowKey}
+          getItemLayout={(_, index) => ({ length: ITEM_STRIDE, offset: tvSize(6) + ITEM_STRIDE * index, index })}
+          style={styles.list}
+          showsVerticalScrollIndicator={false}
+          removeClippedSubviews={false}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={!loading ? (
+            <View style={styles.emptyBox}>
+              {error ? (
+                <>
+                  <TVText variant="meta" style={styles.empty}>{`${tvText.loadFailed}${dot}${error}`}</TVText>
+                  <TVButton
+                    ref={bindRetryRef as any}
+                    label="重试"
+                    tone="primary"
+                    hasTVPreferredFocus
+                    onPress={() => { setRetryToken(t => t + 1) }}
+                    nextFocusUp={playAllHandle ?? headerBackHandle ?? retryHandle}
+                    nextFocusLeft={retryHandle}
+                    nextFocusRight={retryHandle}
+                    nextFocusDown={retryHandle}
+                  />
+                </>
+              ) : (
+                <TVText variant="meta" style={styles.empty}>{tvText.emptySonglistHint}</TVText>
+              )}
+            </View>
+          ) : null}
+          ListFooterComponent={hasMore ? (
+            <TVButton
+              ref={bindLoadMoreRef as any}
+              label={loadingMore ? tvText.loading : tvText.loadMore}
+              tone="dark"
+              style={styles.loadMore}
+              onTVFocusChange={focused => { if (focused && !pendingLoadMoreTargetRef.current) listRef.current?.scrollToEnd({ animated: true }) }}
+              onPress={() => { void handleLoadMore() }}
+              nextFocusUp={list.length ? (getRowHandle(getRowKey(list[list.length - 1], list.length - 1)) ?? undefined) : loadMoreHandle}
+              nextFocusLeft={loadMoreHandle}
+              nextFocusRight={loadMoreHandle}
+              nextFocusDown={loadMoreHandle}
+            />
+          ) : null}
+          renderItem={({ item, index }) => {
+            const key = getRowKey(item, index)
+            const prevKey = list[index - 1] ? getRowKey(list[index - 1], index - 1) : null
+            const nextKey = list[index + 1] ? getRowKey(list[index + 1], index + 1) : null
+            const selfHandle = getRowHandle(key) ?? undefined
+            const isLast = index === list.length - 1
+            const isLoved = lovedIds.has(item.id)
+            return (
+              <Focusable
+                ref={bindRowRef(key, index === 0) as any}
+                style={styles.songRow}
+                focusStyle={styles.songRowFocused}
+                onTVFocusChange={focused => { if (focused) handleFocus(index) }}
+                onPress={() => { void handlePlay(index) }}
+                onLongPress={() => { openSongActionMenu(item) }}
+                nextFocusUp={index === 0 ? (playAllHandle ?? headerBackHandle ?? selfHandle) : (getRowHandle(prevKey) ?? undefined)}
+                nextFocusLeft={selfHandle}
+                nextFocusRight={selfHandle}
+                nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfHandle) : (getRowHandle(nextKey) ?? undefined)}
+              >
+                {focused => (
+                  <>
+                    <View style={styles.colIndexWrap}>
+                      <TVText
+                        variant="caption"
+                        color={isLoved ? (focused ? '#DC2626' : '#FF6B6B') : (focused ? tvColors.focusAccent : tvColors.dimText)}
+                        style={styles.indexText}
+                        numberOfLines={1}
+                      >
+                        {isLoved ? '♥' : String(index + 1).padStart(2, '0')}
+                      </TVText>
+                    </View>
+                    <TVText
+                      variant="body"
+                      color={focused ? tvColors.focusText : tvColors.text}
+                      style={[styles.colSong, styles.songName, focused ? styles.songNameFocused : null]}
+                      numberOfLines={1}
+                    >
+                      {item.name}
+                    </TVText>
+                    <TVText
+                      variant="caption"
+                      color={focused ? tvColors.focusSubtext : tvColors.subtext}
+                      style={styles.colSinger}
+                      numberOfLines={1}
+                    >
+                      {item.singer || tvText.unknownSinger}
+                    </TVText>
+                    <TVText
+                      variant="caption"
+                      color={focused ? tvColors.focusSubtext : tvColors.dimText}
+                      style={styles.colAlbum}
+                      numberOfLines={1}
+                    >
+                      {item.meta?.albumName || tvText.unknownAlbum}
+                    </TVText>
+                    <TVText
+                      variant="caption"
+                      color={focused ? tvColors.focusSubtext : tvColors.dimText}
+                      style={styles.colTime}
+                      numberOfLines={1}
+                    >
+                      {item.interval ? item.interval : '--:--'}
+                    </TVText>
+                  </>
+                )}
+              </Focusable>
+            )
+          }}
+        />
+      </TVGlassPanel>
+
       <TVDialog
         visible={!!localDialog}
         resetKey={localDialog}
@@ -462,65 +858,137 @@ function TVDetail({ componentId, payload }: Props) {
 }
 
 const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
-  scaffoldContent: { paddingTop: tvSize(30), paddingBottom: tvSize(38) },
-  root: { flex: 1, flexDirection: 'row', gap: tvSize(24), alignItems: 'stretch' },
-  stage: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: tvSize(18), paddingRight: tvSize(2) },
-  coverStage: { width: tvSize(188), height: tvSize(300), alignItems: 'center', justifyContent: 'center' },
-  coverGlow: {
-    position: 'absolute',
-    width: tvSize(198),
-    height: tvSize(198),
-    borderRadius: tvSize(44),
-    backgroundColor: 'rgba(216,230,255,0.16)',
-    top: tvSize(32),
-    opacity: 0.9,
+  scaffoldContent: { paddingTop: tvSize(22), paddingBottom: tvSize(24) },
+  heroCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(24),
+    marginBottom: tvSize(16),
   },
   coverFrame: {
-    width: tvSize(184),
-    height: tvSize(184),
-    borderRadius: tvSize(26),
+    width: tvSize(156),
+    height: tvSize(156),
+    borderRadius: tvSize(22),
     overflow: 'hidden',
     backgroundColor: tvColors.surfaceWarm,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.34)',
-    elevation: 24,
-    shadowColor: '#000',
-    shadowOpacity: 0.45,
-    shadowRadius: tvSize(30),
-    shadowOffset: { width: 0, height: tvSize(22) },
+    borderColor: 'rgba(255,255,255,0.28)',
+    flexShrink: 0,
   },
   coverImage: { width: '100%', height: '100%' },
-  coverPlaceholder: { fontSize: tvFont(76), fontWeight: '900', opacity: 0.5 },
-  coverReflection: {
-    width: tvSize(146),
-    height: tvSize(46),
+  coverPlaceholder: { fontSize: tvFont(60), fontWeight: '900', opacity: 0.6 },
+  heroInfo: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+  },
+  title: {
+    fontSize: tvFont(32),
+    lineHeight: tvFont(38),
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: tvSize(8),
+    marginTop: tvSize(8),
+  },
+  metaChip: {
+    paddingHorizontal: tvSize(10),
+    paddingVertical: tvSize(3),
+    borderRadius: 999,
+    backgroundColor: 'rgba(138,173,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(138,173,255,0.28)',
+  },
+  metaChipText: {
+    fontSize: tvFont(13),
+    fontWeight: '700',
+  },
+  desc: {
+    marginTop: tvSize(8),
+    color: tvColors.subtext,
+    lineHeight: tvFont(20),
+  },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(12),
     marginTop: tvSize(12),
-    borderRadius: tvSize(40),
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    transform: [{ scaleY: 0.42 }],
-    opacity: 0.72,
   },
-  heroInfo: { flex: 1, minWidth: 0, justifyContent: 'center', paddingBottom: tvSize(18) },
-  kickerRow: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%' },
-  kicker: { flexShrink: 1 },
-  title: { marginTop: tvSize(14), lineHeight: tvFont(42), fontSize: tvFont(36) },
-  desc: { marginTop: tvSize(12), lineHeight: tvFont(22), color: tvColors.subtext },
-  actions: { flexDirection: 'row', gap: tvSize(12), marginTop: tvSize(20) },
-  actionButton: { minWidth: tvSize(118), minHeight: tvSize(50), paddingHorizontal: tvSize(18), paddingVertical: tvSize(12) },
-  backButton: { minWidth: tvSize(88), minHeight: tvSize(50), paddingHorizontal: tvSize(18), paddingVertical: tvSize(12) },
-  listPanel: {
-    width: tvSize(376),
-    padding: tvSize(22),
-    backgroundColor: 'rgba(10,14,24,0.55)',
-    borderColor: 'rgba(255,255,255,0.24)',
+  actionBtn: {
+    minHeight: tvSize(44),
+    paddingHorizontal: tvSize(20),
+    paddingVertical: tvSize(9),
   },
-  listHeader: { minHeight: tvSize(42), flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: tvSize(16) },
-  listHint: { marginBottom: tvSize(10) },
-  listTitle: { fontSize: tvFont(25) },
+  tablePanel: {
+    flex: 1,
+    paddingHorizontal: tvSize(22),
+    paddingTop: tvSize(14),
+    paddingBottom: tvSize(12),
+    backgroundColor: 'rgba(10,14,24,0.58)',
+    borderColor: 'rgba(255,255,255,0.20)',
+  },
+  tableTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tvSize(16),
+    marginBottom: tvSize(10),
+  },
+  tabIndicatorWrap: {
+    alignItems: 'flex-start',
+    gap: tvSize(4),
+  },
+  tabActiveTitle: {
+    fontSize: tvFont(20),
+    color: tvColors.primaryHigh,
+  },
+  tabUnderline: {
+    width: tvSize(36),
+    height: tvSize(3),
+    borderRadius: 999,
+    backgroundColor: tvColors.primary,
+  },
+  statsHint: {
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  tableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: tvSize(16),
+    paddingBottom: tvSize(8),
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.08)',
+  },
   list: { flex: 1 },
-  listContent: { paddingTop: tvSize(14), paddingBottom: tvSize(18), gap: tvSize(10) },
+  listContent: { paddingTop: tvSize(6), paddingBottom: tvSize(14), gap: ROW_GAP },
+  songRow: {
+    height: ROW_HEIGHT,
+    borderRadius: tvSize(14),
+    paddingHorizontal: tvSize(16),
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  songRowFocused: {
+    backgroundColor: tvColors.focusBg,
+    borderColor: tvColors.focusRing,
+  },
+  colIndex: { width: tvSize(48) },
+  colIndexWrap: { width: tvSize(48), justifyContent: 'center' },
+  indexText: { fontWeight: '800' },
+  colSong: { flex: 3.6, minWidth: 0, paddingRight: tvSize(14) },
+  songName: { fontSize: tvFont(18), fontWeight: '700' },
+  songNameFocused: { fontWeight: '900' },
+  colSinger: { flex: 2.0, minWidth: 0, paddingRight: tvSize(14) },
+  colAlbum: { flex: 2.3, minWidth: 0, paddingRight: tvSize(14) },
+  colTime: { width: tvSize(74), textAlign: 'right' },
   empty: { marginTop: tvSize(18) },
   emptyBox: { marginTop: tvSize(18), gap: tvSize(12), alignItems: 'flex-start' },
   loadMore: { marginTop: tvSize(8), alignSelf: 'stretch' },

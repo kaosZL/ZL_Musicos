@@ -163,15 +163,15 @@ const TVPactModal = ({ visible, onAccept }: Props) => {
         <View style={styles.buttonRow}>
           <Pressable
             onPress={handleReject}
-            style={[styles.btnBase, styles.btnDanger, focusedIdx === 0 && styles.btnFocused]}
+            style={[styles.btnBase, styles.btnDanger, focusedIdx === 0 && styles.btnFocusedDanger]}
           >
-            <Text style={styles.btnText} numberOfLines={1}>不同意并退出</Text>
+            <Text style={[styles.btnText, focusedIdx === 0 && styles.btnTextFocusedLight]} numberOfLines={1}>不同意并退出</Text>
           </Pressable>
           <Pressable
             onPress={handleConfirm}
             style={[styles.btnBase, styles.btnPrimary, focusedIdx === 1 && styles.btnFocused]}
           >
-            <Text style={styles.btnText} numberOfLines={1}>同意并继续</Text>
+            <Text style={[styles.btnText, focusedIdx === 1 && styles.btnTextFocusedDark]} numberOfLines={1}>同意并继续</Text>
           </Pressable>
         </View>
       </View>
@@ -190,7 +190,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1100,
-    elevation: 40,
+    elevation: 60,
   },
   card: {
     width: tvSize(820),
@@ -269,22 +269,35 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     borderWidth: 2,
   },
   btnDanger: {
-    backgroundColor: 'rgba(241,195,109,0.14)',
-    borderColor: 'rgba(241,195,109,0.36)',
+    backgroundColor: 'rgba(255,107,107,0.16)',
+    borderColor: 'rgba(255,107,107,0.42)',
   },
   btnPrimary: {
     backgroundColor: 'rgba(138,173,255,0.22)',
-    borderColor: 'rgba(138,173,255,0.48)',
+    borderColor: 'rgba(138,173,255,0.52)',
   },
   btnFocused: {
-    backgroundColor: 'rgba(255,255,255,0.28)',
-    borderColor: '#FFFFFF',
+    backgroundColor: tvColors.focusBg,
+    borderColor: tvColors.focusRing,
+    transform: [{ scale: 1.05 }],
+  },
+  btnFocusedDanger: {
+    backgroundColor: tvColors.focusDangerBg,
+    borderColor: tvColors.focusRing,
     transform: [{ scale: 1.05 }],
   },
   btnText: {
-    fontWeight: '900',
+    fontWeight: '800',
     fontSize: tvSize(18),
     color: '#FFFFFF',
+  },
+  btnTextFocusedDark: {
+    color: tvColors.focusText,
+    fontWeight: '900',
+  },
+  btnTextFocusedLight: {
+    color: '#FFFFFF',
+    fontWeight: '900',
   },
 }
 

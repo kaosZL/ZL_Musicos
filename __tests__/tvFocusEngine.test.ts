@@ -122,3 +122,56 @@ test('合并排队：测量在途时连发按键只记最新方向（长按连�
   ok(!d.focused(), '第三次连发应被合并掉，不应到 d')
   cleanup(scope, [a.id, b.id, c.id, d.id])
 })
+
+test('横向严格同带截停：7 项顶栏按右到第 7 项后再按右，原地停住不斜飞到下方按钮', async() => {
+  const scope = 'engine-t8'
+  setActiveTVFocusScope(scope)
+  const tabs = Array.from({ length: 7 }, (_, i) => makeTarget(scope, 100 + i * 110, 20, 96, 46))
+  // 下方更靠右的按钮（旧逻辑回退全局打分时会把第 7 个 Tab 的右键吸过去）
+  const lowerRight = makeTarget(scope, 950, 260, 140, 54)
+  await focusTVTargetByRef(tabs[0].ref)
+  for (let i = 1; i < tabs.length; i++) {
+    ok(await moveTVFocus('right'), `第 ${i} 次按右应移到 tab[${i}]`)
+    ok(tabs[i].focused(), `焦点应在 tab[${i}]`)
+  }
+  eq(await moveTVFocus('right'), false, '第 7 项再按右应截停返回 false')
+  ok(tabs[6].focused(), '焦点必须停在第 7 项')
+  ok(!lowerRight.focused(), '绝不能斜飞到下方更靠右的按钮')
+  // 反方向回到第 0 项再按左同样停在原地
+  for (let i = tabs.length - 2; i >= 0; i--) {
+    ok(await moveTVFocus('left'))
+    ok(tabs[i].focused())
+  }
+  eq(await moveTVFocus('left'), false, '第 0 项再按左应截停返回 false')
+  ok(tabs[0].focused(), '焦点必须停在第 0 项')
+  cleanup(scope, [...tabs.map(t => t.id), lowerRight.id])
+})
+
+test('显式自锁：nextFocus* 指回自己时原地截停（即便是纵向或同带存在其他候选）', async() => {
+  const scope = 'engine-t9'
+  setActiveTVFocusScope(scope)
+  const locked = makeTarget(scope, 100, 100, 120, 50)
+  const rightNeighbor = makeTarget(scope, 260, 100, 120, 50)
+  const lowerNeighbor = makeTarget(scope, 100, 220, 120, 50)
+  updateTVFocusTarget(locked.id, {
+    nextFocusRight: locked.ref.__tag,
+    nextFocusDown: locked.ref.__tag,
+  })
+  await focusTVTargetByRef(locked.ref)
+  eq(await moveTVFocus('right'), false, '右自锁应原地截停')
+  ok(locked.focused() && !rightNeighbor.focused(), '焦点应保持在 locked')
+  eq(await moveTVFocus('down'), false, '下自锁应原地截停')
+  ok(locked.focused() && !lowerNeighbor.focused(), '焦点应保持在 locked')
+  cleanup(scope, [locked.id, rightNeighbor.id, lowerNeighbor.id])
+})
+
+test('纵向移动保留跨列兜底：靠右顶栏按「下」仍可进入靠左内容按钮', async() => {
+  const scope = 'engine-t10'
+  setActiveTVFocusScope(scope)
+  const rightTopTab = makeTarget(scope, 900, 20, 96, 46)
+  const leftHeroBtn = makeTarget(scope, 80, 220, 160, 52)
+  await focusTVTargetByRef(rightTopTab.ref)
+  ok(await moveTVFocus('down'), '纵向应允许回退到全局下方目标')
+  ok(leftHeroBtn.focused(), '焦点应落到下方靠左按钮')
+  cleanup(scope, [rightTopTab.id, leftHeroBtn.id])
+})

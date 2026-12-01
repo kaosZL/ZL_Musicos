@@ -1,20 +1,17 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type MutableRefObject } from 'react'
-import { Image, Pressable, ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
+import { Image, Pressable, ScrollView, Text, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
-import TVButton from '@/components/TV/TVButton'
-import TVSettingsPane from '@/components/TV/TVSettingsPane'
+import TVGlassPanel from '@/components/TV/TVGlassPanel'
+import TVSourceManagerModal, { type TVSourceManagerItem } from '@/components/TV/TVSourceManagerModal'
 import { showTVDialog, isTVDialogVisible, type TVDialogButtonConfig } from '@/components/TV/TVDialog'
 import Focusable from '@/components/TV/Focusable'
-import { tvColors, tvSize } from '@/theme/tv'
+import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { useSettingValue } from '@/store/setting/hook'
 import { usePlayerMusicInfo } from '@/store/player/hook'
-import { useMyList } from '@/store/list/hook'
 import { useStatus, useUserApiList } from '@/store/userApi/hook'
-import syncState from '@/store/sync/state'
 import apiSourceInfo from '@/utils/musicSdk/api-source-info'
-import { LIST_IDS } from '@/config/constant'
 import { resolveFallbackApiSource, setApiSource } from '@/core/apiSource'
 import { updateSetting } from '@/core/common'
 import { debugLog, generateQRCodeBase64, onTVRemoteEvent } from '@/utils/nativeModules/utils'
@@ -42,12 +39,10 @@ interface SourceItem {
 }
 
 type FocusNode = ComponentRef<typeof Focusable> | null
-type FocusRefMap = Record<string, FocusNode>
 type TVUpdateStatus = 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'error'
 // 原生局域网服务（LanImportServer）是【单例】，生命周期比本页长：
 // 一旦起来就会一直跑到 stopServer() 为止。因此同一时刻只能有一个 Settings 实例「拥有」这个会话，
 // 否则从设置页再 push 一个设置页时，同一次手机提交会被两个实例各处理一遍（歌单被导入两遍）。
-// 这个 token 记录「当前会话的归属实例」。
 
 const settingsScopeIds = new Set<string>()
 /** 当前栈顶活动屏是否已经是设置页（防止首页 10s 自动更新弹窗叠推第二层设置页） */
@@ -56,13 +51,6 @@ export const isTVSettingsScreenActive = () => {
   return !!active && settingsScopeIds.has(active)
 }
 
-const DEFAULT_SOURCE_FOCUS_KEY = '__default__'
-const getFocusKey = (id: string) => id || DEFAULT_SOURCE_FOCUS_KEY
-const getHandleFromMap = (mapRef: MutableRefObject<FocusRefMap>, key?: string | null) => {
-  if (!key) return null
-  const node = mapRef.current[key]
-  return node ? findNodeHandle(node) : null
-}
 const formatUpdateSize = (size: number) => {
   if (!size || size <= 0) return tvText.unknownSize
   if (size > 1024 * 1024) return `${Math.round(size / 1024 / 1024 * 10) / 10} MB`
@@ -113,36 +101,41 @@ function TVSettings({ componentId }: { componentId: string }) {
   const updateStatusRef = useRef<TVUpdateStatus>('idle')
   updateStatusRef.current = updateStatus
   const mountedRef = useRef(true)
-  const updatePaneYRef = useRef(0)
   const focusUpdateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const firstSourceFocus = useTVFocusRef()
-  const qualityButtonFocus = useTVFocusRef()
-  const updateButtonFocus = useTVFocusRef()
-  const sourceRefs = useRef<FocusRefMap>({})
+  const sourceRowFocus = useTVFocusRef()
+  const qualityRowFocus = useTVFocusRef()
+  const lanRowFocus = useTVFocusRef()
+  const updateRowFocus = useTVFocusRef()
+  const [sourceModalVisible, setSourceModalVisible] = useState(false)
   const [qrImage, setQrImage] = useState('')
   // 二维码对应的完整网址（含一次性 token）：显示在二维码下方——
   // 电脑模拟器测试时网络是 NAT 隔离的（手机扫了也连不进模拟器），可在电脑上
   // `adb forward tcp:9527 tcp:9527` 后用浏览器直接打开；也是扫码失败的兜底入口
   const [qrUrl, setQrUrl] = useState('')
   const [lanRunning, setLanRunning] = useState(false)
-  const lanButtonFocus = useTVFocusRef()
-  const sourceScrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
-  const rightScrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
-  const sourceLayoutRef = useRef<Record<string, number>>({})
+  const qrOpenSeqRef = useRef(0)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
+  const scrollYRef = useRef(0)
+  const viewportHRef = useRef(0)
+  const panelTopRef = useRef(0)
+  const rowBoxRef = useRef<Record<string, { y: number, height: number }>>({})
   const settingsFocusRefresh = useTVFocusRefresh()
-  // 顶部导航接线契约：音源列表首项按上直达导航栏
+  // 顶部导航接线契约：首行按上直达导航栏
   const activeTabFocus = useRef<FocusNode>(null)
   const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
 
   useEffect(() => {
     mountedRef.current = true
     settingsScopeIds.add(componentId)
+    // 首帧挂载后补刷一次焦点句柄，保证四行 nextFocusUp/Down/Left/Right 锁边全部就位
+    const refreshTimer = setTimeout(() => { settingsFocusRefresh() }, 200)
     return () => {
       mountedRef.current = false
       settingsScopeIds.delete(componentId)
+      clearTimeout(refreshTimer)
       if (focusUpdateTimerRef.current) clearTimeout(focusUpdateTimerRef.current)
     }
-  }, [componentId])
+  }, [componentId, settingsFocusRefresh])
 
   useTVNavigationBack(componentId)
   useTVRemoteActions({ playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) } }, componentId)
@@ -186,11 +179,6 @@ function TVSettings({ componentId }: { componentId: string }) {
     ...baseSources,
   ], [apiSource, apiStatus.message, apiStatus.status, baseSources, userApiList])
 
-  const bindFocusRef = (mapRef: MutableRefObject<FocusRefMap>, key: string, syncFirstSource = false) => (node: FocusNode) => {
-    mapRef.current[key] = node
-    if (syncFirstSource) firstSourceFocus.ref.current = node as any
-  }
-  const getSourceHandle = (id?: string | null) => getHandleFromMap(sourceRefs, id ? getFocusKey(id) : null)
   const updateProgressText = useMemo(() => {
     if (updateStatus !== 'downloading' && updateStatus !== 'downloaded') return ''
     if (!updateProgress.total) return formatUpdateSize(updateProgress.current)
@@ -214,22 +202,35 @@ function TVSettings({ componentId }: { componentId: string }) {
     }
   }, [updateProgressText, updateStatus])
 
-  const handleSourceItemFocus = (key: string) => {
-    const targetY = sourceLayoutRef.current[key]
-    if (targetY == null) return
-    sourceScrollRef.current?.scrollTo({ y: Math.max(0, targetY - 24), animated: true })
-  }
-
-  const scrollRightToUpdate = useCallback(() => {
-    rightScrollRef.current?.scrollTo({ y: Math.max(0, updatePaneYRef.current - tvSize(12)), animated: true })
+  // 视口感知最小滚动：1080p 下 4 行一屏全装下（纯 no-op）；小屏或文案展开时
+  // 保证「整张卡片（标题 + 说明 + 右侧胶囊）」一起完整入屏，彻底杜绝文字被顶走裁切
+  const revealSettingRow = useCallback((rowKey: 'source' | 'quality' | 'lan' | 'update') => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    if (rowKey === 'source') {
+      if (scrollYRef.current > 0) scroller.scrollTo({ y: 0, animated: true })
+      return
+    }
+    const box = rowBoxRef.current[rowKey]
+    const viewport = viewportHRef.current
+    if (!box || viewport <= 0) return
+    const margin = tvSize(20)
+    const top = panelTopRef.current + tvSize(22) + box.y
+    const bottom = top + box.height
+    const y = scrollYRef.current
+    if (bottom > y + viewport - margin) {
+      scroller.scrollTo({ y: Math.max(0, bottom - viewport + margin), animated: true })
+    } else if (top < y + margin) {
+      scroller.scrollTo({ y: Math.max(0, top - margin), animated: true })
+    }
   }, [])
 
   const focusUpdateButton = useCallback(() => {
     const scrollAndFocus = () => {
       if (!mountedRef.current) return
-      scrollRightToUpdate()
+      revealSettingRow('update')
       if (isActiveTVFocusScope(componentId)) {
-        void focusTVTargetByRef(updateButtonFocus.ref.current as FocusNode)
+        void focusTVTargetByRef(updateRowFocus.ref.current as FocusNode)
       }
     }
     requestAnimationFrame(scrollAndFocus)
@@ -238,7 +239,7 @@ function TVSettings({ componentId }: { componentId: string }) {
       focusUpdateTimerRef.current = null
       scrollAndFocus()
     }, 280)
-  }, [componentId, scrollRightToUpdate, updateButtonFocus.ref])
+  }, [componentId, revealSettingRow, updateRowFocus.ref])
 
   useNavigationComponentDidAppear(componentId, useCallback(() => {
     if (openedForUpdate) focusUpdateButton()
@@ -342,7 +343,9 @@ function TVSettings({ componentId }: { componentId: string }) {
 
   const applyPendingUpdateRef = useRef<(pending: PendingTVUpdateAction) => void>(() => { })
   applyPendingUpdateRef.current = (pending: PendingTVUpdateAction) => {
-    // 若二维码弹层正好打开，先收起避免遮挡更新进度并释放遮罩让路计数
+    // 若音源管理浮层或二维码弹层正好打开，先收起避免遮挡更新进度并释放遮罩让路计数
+    qrOpenSeqRef.current += 1
+    setSourceModalVisible(false)
     setLanRunning(false)
     setQrImage('')
     setQrUrl('')
@@ -379,16 +382,20 @@ function TVSettings({ componentId }: { componentId: string }) {
   const [everStopped, setEverStopped] = useState(false)
 
   const handleOpenLanImport = async() => {
+    const seq = ++qrOpenSeqRef.current
     try {
       // 会话的开启/事件处理/快照推送都在全局单例里（src/core/tvLan.ts）；
       // 这里只负责生成并展示二维码。URL 带一次性 token：服务绑 0.0.0.0，没鉴权的话同局域网任意设备都能操作
       const session = await startTvLanSession()
+      if (!mountedRef.current || seq !== qrOpenSeqRef.current || !isActiveTVFocusScope(componentId)) return
       setEverStopped(false)
       const qr = await generateQRCodeBase64(session.url, 560)
+      if (!mountedRef.current || seq !== qrOpenSeqRef.current || !isActiveTVFocusScope(componentId)) return
       setQrUrl(session.url)
       setQrImage(qr)
       setLanRunning(true)
     } catch (err: unknown) {
+      if (!mountedRef.current || seq !== qrOpenSeqRef.current || !isActiveTVFocusScope(componentId)) return
       const detail = err instanceof Error ? err.message : ''
       const message = detail ? `${tvText.lanStartFailed}：${detail}` : tvText.lanStartFailed
       showTVDialog({
@@ -402,17 +409,22 @@ function TVSettings({ componentId }: { componentId: string }) {
   // 收起二维码弹层——只是隐藏展示，手机页连接保持（v1.9.25 老板实测反馈：
   // 「返回/OK 关二维码导致手机页断连」——断开只能走长按按钮 → 确认 → stopTvLanSession）
   const handleCloseLanImport = useCallback(() => {
+    qrOpenSeqRef.current += 1
     setLanRunning(false)
     setQrImage('')
     setQrUrl('')
   }, [])
-  // 离开设置页（例如手机远程搜歌直接拉起搜索页）时自动收起二维码弹层，释放 setTVDialogActive 防止冻结前台页
-  useNavigationComponentDidDisappear(componentId, handleCloseLanImport)
+  // 离开设置页（例如手机远程搜歌直接拉起搜索页）时自动收起弹层，释放 setTVDialogActive 防止冻结前台页
+  const handleDisappearCleanup = useCallback(() => {
+    setSourceModalVisible(false)
+    handleCloseLanImport()
+  }, [handleCloseLanImport])
+  useNavigationComponentDidDisappear(componentId, handleDisappearCleanup)
 
-  const handleStopLanSession = () => {
+  const handleStopLanSession = useCallback(() => {
     if (isTVDialogVisible()) return // 防重复弹窗（repeat 风暴下可能被触发多次）
     debugLog('长按: 请求关闭互联，弹确认框')
-    confirmDialog({
+    void confirmDialog({
       title: '关闭手机互联',
       message: '断开后手机页面将无法操作电视（音乐播放不受影响）。确定关闭吗？',
       confirmButtonText: '关闭互联',
@@ -424,7 +436,7 @@ function TVSettings({ componentId }: { componentId: string }) {
       handleCloseLanImport()
       void stopTvLanSession()
     })
-  }
+  }, [handleCloseLanImport])
 
   // 二维码弹层期间接管按键：弹层里没有可聚焦项，焦点控制器让路（setTVDialogActive），
   // OK 短按收起 / 长按 OK 关闭互联（244 实测修复：弹层开着时焦点控制器已让路，
@@ -475,10 +487,7 @@ function TVSettings({ componentId }: { componentId: string }) {
           if (isTVDialogVisible()) return
           if (Date.now() - openedAt > 400) handleCloseLanImport() // 400ms 防抖：忽略打开弹层那次的余波
         }
-        return
       }
-      if (eventKeyAction !== 1 || repeatCount > 0) return
-      if (isTVDialogVisible()) return
     })
     // 返回键关弹层走统一路由（z=200 弹层级，低于 TVDialog 的 300）
     const unregisterBack = registerTVBack({
@@ -496,7 +505,7 @@ function TVSettings({ componentId }: { componentId: string }) {
       unsub()
       unregisterBack()
     }
-  }, [qrImage, componentId])
+  }, [qrImage, componentId, handleCloseLanImport, handleStopLanSession])
 
   const handleRemove = async(id: string) => {
     setImportMessage('')
@@ -542,7 +551,7 @@ function TVSettings({ componentId }: { componentId: string }) {
       const fallbackItem = allSources.find(item => item.id === fallbackId)
       const fallbackTip = fallbackItem
         ? `删除后将自动切换到「${fallbackItem.name}」，当前歌曲会继续播放完。确定删除吗？`
-        : '删除后当前没有其他可用音源，需要通过右侧「手机扫码导入」添加新音源。确定删除吗？'
+        : '删除后当前没有其他可用音源，需要通过「手机扫码导入」添加新音源。确定删除吗？'
       showTVDialog({
         title: '删除正在使用的音源',
         message: `「${src.name}」正在使用中。\n${fallbackTip}`,
@@ -599,105 +608,293 @@ function TVSettings({ componentId }: { componentId: string }) {
       })),
     })
   }
-  const maxSupportedQuality = useMemo(() => getMaxSupportedQuality(), [apiSource, apiStatus.status, apiStatus.message])
+  const maxSupportedQuality = getMaxSupportedQuality()
+  const activeSource = useMemo(() => allSources.find(item => item.id === apiSource) ?? null, [allSources, apiSource])
+  const sourceModalItems = useMemo<TVSourceManagerItem[]>(() => allSources.map(src => ({
+    id: src.id,
+    name: src.name,
+    desc: src.desc ?? (src.id || tvText.defaultSource),
+    status: src.status,
+    active: apiSource === src.id,
+    activeBadge: `${tvText.currentUsing}${maxSupportedQuality ? `${dot}${qualityShortLabel(maxSupportedQuality)}` : ''}`,
+  })), [allSources, apiSource, maxSupportedQuality])
+
+  const handleCloseSourceModal = useCallback(() => {
+    setSourceModalVisible(false)
+    requestAnimationFrame(() => {
+      if (mountedRef.current && isActiveTVFocusScope(componentId)) {
+        void focusTVTargetByRef(sourceRowFocus.ref.current as FocusNode)
+      }
+    })
+  }, [componentId, sourceRowFocus.ref])
+
+  const handleOpenLanFromSourceModal = () => {
+    setSourceModalVisible(false)
+    void handleOpenLanImport()
+  }
+
+  const sourceSubtitle = activeSource
+    ? `当前使用：${activeSource.name}${maxSupportedQuality ? `${dot}最高 ${qualityShortLabel(maxSupportedQuality)}` : ''}${dot}共 ${allSources.length} 个可用音源`
+    : (allSources.length > 0
+        ? `共 ${allSources.length} 个可用音源${dot}按 OK 选择音源`
+        : '还没有可用音源，请使用下方「手机互联」扫码导入音源脚本')
+  const sourcePillLabel = allSources.length > 0 ? '切换 / 管理 ›' : '导入音源 ›'
+
+  const lanSubtitle = tvLanSession.running
+    ? (tvLanSession.phoneConnected
+        ? '手机互联中 · 手机页面可正常操作 · 长按 OK 关闭互联'
+        : '二维码已开启 · 等待手机扫码 · 长按 OK 关闭互联')
+    : (everStopped
+        ? '互联已关闭 · 按 OK 重新打开二维码'
+        : '按 OK 打开二维码 · 手机扫码管理音源、歌单与远程搜歌')
+  const lanPillLabel = lanRunning
+    ? '收起二维码'
+    : tvLanSession.running
+      ? (tvLanSession.phoneConnected ? '二维码 · 互联中' : '二维码 · 等待扫码')
+      : '手机扫码导入'
+
+  const updateMetaLine = updateInfo
+    ? `${tvText.latestVersion}${dot}v${updateInfo.version}${dot}${updateInfo.asset.abi}${dot}${formatUpdateSize(updateInfo.asset.size)}${updateProgressText ? `${dot}${updateProgressText}` : ''}`
+    : tvText.appUpdateDesc
+  const updateStatusLine = updateMessage || (updateInfo ? tvText.installConfirmTip : '')
+  const updateHighlight = updateStatus === 'available' || updateStatus === 'downloaded'
+
+  const sourceRowHandle = sourceRowFocus.getNodeHandle() ?? undefined
+  const qualityRowHandle = qualityRowFocus.getNodeHandle() ?? undefined
+  const lanRowHandle = lanRowFocus.getNodeHandle() ?? undefined
+  const updateRowHandle = updateRowFocus.getNodeHandle() ?? undefined
 
   return (
     <TVAppleScaffold image={musicInfo.pic}>
-      <TVTopTabs items={createTVTabs(componentId, 'settings')} activeId="settings" subtitle={tvText.settings} backComponentId={componentId} nextFocusDown={lanButtonFocus.getNodeHandle() ?? firstSourceFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus} onActiveTabReady={settingsFocusRefresh} />
-      <View style={styles.root}>
-        <TVSettingsPane title={`${tvText.source}${dot}${tvText.userApi}`} subtitle={tvText.sourceSettingsDesc} style={styles.sourcePanel}>
-          <TVText variant="caption" color={tvColors.dimText} style={styles.listHint}>OK 键使用音源 · 长按 OK 键删除/管理</TVText>
-          <ScrollView ref={sourceScrollRef} style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.sourceContent}>
-            {allSources.length === 0 ? (
-              <TVText variant="body" color={tvColors.subtext} style={styles.message}>还没有可用音源，请使用右侧「手机扫码导入」导入音源脚本。</TVText>
-            ) : allSources.map((src, index) => {
-              const focusKey = getFocusKey(src.id)
-              const prevSourceId = allSources[index - 1]?.id
-              const nextSourceId = allSources[index + 1]?.id
-              const active = apiSource === src.id
-              return (
-                <View key={focusKey} style={styles.sourceBlock} onLayout={event => { sourceLayoutRef.current[focusKey] = event.nativeEvent.layout.y }}>
-                  <Focusable
-                    ref={bindFocusRef(sourceRefs, focusKey, index === 0) as any}
-                    style={[styles.sourceItem, active ? styles.sourceActive : null]}
-                    onFocus={() => { handleSourceItemFocus(focusKey) }}
-                    onPress={() => { setApiSource(src.id) }}
-                    onLongPress={() => { showSourceActionMenu(src) }}
-                    hasTVPreferredFocus={index === 0 && !openedForUpdate}
-                    nextFocusUp={index === 0 ? getActiveTabHandle() ?? undefined : getSourceHandle(prevSourceId) ?? undefined}
-                    nextFocusRight={updateButtonFocus.getNodeHandle() ?? lanButtonFocus.getNodeHandle() ?? undefined}
-                    nextFocusDown={getSourceHandle(nextSourceId) ?? undefined}
-                  >
-                    <View style={styles.sourceRow}>
-                      <View style={styles.sourceInfo}>
-                        <TVText variant="cardTitle" numberOfLines={1}>{src.name}</TVText>
-                        <TVText variant="caption" style={styles.line} numberOfLines={1}>{src.desc ?? (src.id || tvText.defaultSource)}</TVText>
+      <TVTopTabs
+        items={createTVTabs(componentId, 'settings')}
+        activeId="settings"
+        subtitle={tvText.settings}
+        backComponentId={componentId}
+        nextFocusDown={sourceRowHandle}
+        activeTabRef={activeTabFocus}
+        onActiveTabReady={settingsFocusRefresh}
+      />
+      <ScrollView
+        ref={scrollRef}
+        style={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        scrollEventThrottle={16}
+        onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
+        onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
+      >
+        <View style={styles.header}>
+          <TVText variant="pageTitle" style={styles.title}>{tvText.settings}</TVText>
+          <TVText variant="body" style={styles.subtitle}>音源管理、音质选择、手机互联与应用更新 · 按 OK 立即操作</TVText>
+        </View>
+
+        <View onLayout={event => { panelTopRef.current = event.nativeEvent.layout.y }}>
+          <TVGlassPanel style={styles.panel}>
+            <View style={styles.rowList}>
+              <View onLayout={event => { rowBoxRef.current.source = { y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height } }}>
+                <Focusable
+                  ref={sourceRowFocus.ref as any}
+                  style={[styles.row, activeSource ? styles.rowActive : null]}
+                  focusStyle={styles.rowFocused}
+                  hasTVPreferredFocus={!openedForUpdate}
+                  onTVFocusChange={focused => { if (focused) revealSettingRow('source') }}
+                  onPress={() => { setSourceModalVisible(true) }}
+                  nextFocusUp={getActiveTabHandle() ?? undefined}
+                  nextFocusDown={qualityRowHandle}
+                  nextFocusLeft={sourceRowHandle}
+                  nextFocusRight={sourceRowHandle}
+                >
+                  {focused => (
+                    <>
+                      <View style={styles.rowBody}>
+                        <TVText variant="cardTitle" color={focused ? tvColors.focusText : tvColors.text} numberOfLines={1}>
+                          {`${tvText.source}管理`}
+                        </TVText>
+                        <TVText variant="caption" color={focused ? tvColors.focusSubtext : tvColors.subtext} style={styles.rowDesc} numberOfLines={2}>
+                          {sourceSubtitle}
+                        </TVText>
+                        {importMessage ? (
+                          <TVText
+                            variant="caption"
+                            color={focused
+                              ? (importMessage === tvText.importSuccess ? tvColors.focusAccent : '#B45309')
+                              : (importMessage === tvText.importSuccess ? tvColors.primaryHigh : tvColors.warn)}
+                            style={styles.rowExtra}
+                            numberOfLines={1}
+                          >
+                            {importMessage}
+                          </TVText>
+                        ) : null}
                       </View>
-                      <TVText variant="caption" color={active ? tvColors.primaryHigh : tvColors.subtext}>{active ? `${tvText.currentUsing}${maxSupportedQuality ? `${dot}${qualityShortLabel(maxSupportedQuality)}` : ''}` : src.status ?? ''}</TVText>
-                    </View>
-                  </Focusable>
-                </View>
-              )
-            })}
-          </ScrollView>
-        </TVSettingsPane>
-
-        <ScrollView ref={rightScrollRef} style={styles.rightColumn} showsVerticalScrollIndicator={false} contentContainerStyle={styles.rightContent}>
-          <TVSettingsPane title="播放" subtitle="音乐音质 · 能高则高，自动降档" style={styles.playPanel}>
-            <Focusable
-              ref={qualityButtonFocus.ref as any}
-              style={styles.qualityItem}
-              onPress={showQualityPicker}
-              nextFocusLeft={firstSourceFocus.getNodeHandle() ?? undefined}
-              nextFocusDown={updateButtonFocus.getNodeHandle() ?? undefined}
-            >
-              <View style={styles.sourceRow}>
-                <View style={styles.sourceInfo}>
-                  <TVText variant="cardTitle" numberOfLines={1}>音乐音质</TVText>
-                  <TVText variant="caption" style={styles.line} numberOfLines={1}>逐首自动匹配 · 不支持自动降档 · 失败换源</TVText>
-                </View>
-                <TVText variant="caption" color={tvColors.primaryHigh}>{qualityLabel(playQuality)}</TVText>
+                      <View style={[styles.actionPill, focused ? styles.actionPillFocusedAccent : styles.actionPillAccent]}>
+                        <Text style={[styles.actionPillText, focused ? styles.actionPillTextFocusedLight : styles.actionPillTextAccent]} numberOfLines={1}>
+                          {sourcePillLabel}
+                        </Text>
+                      </View>
+                    </>
+                  )}
+                </Focusable>
               </View>
-            </Focusable>
-          </TVSettingsPane>
 
-          <View onLayout={event => { updatePaneYRef.current = event.nativeEvent.layout.y }}>
-            <TVSettingsPane title={tvText.appUpdate} subtitle={tvText.appUpdateDesc} style={styles.updatePanel}>
-              <View style={styles.updateMeta}>
-                <TVText variant="caption" color={tvColors.subtext} numberOfLines={1}>{tvText.currentVersion}{dot}v{TV_CURRENT_VERSION}</TVText>
-                {updateInfo ? <TVText variant="caption" color={tvColors.primaryHigh} numberOfLines={1}>{tvText.latestVersion}{dot}v{updateInfo.version}</TVText> : null}
-                {updateInfo ? <TVText variant="caption" color={tvColors.subtext} numberOfLines={1}>{tvText.updatePackage}{dot}{updateInfo.asset.abi}{dot}{formatUpdateSize(updateInfo.asset.size)}</TVText> : null}
-                {updateProgressText ? <TVText variant="caption" color={tvColors.subtext} numberOfLines={1}>{tvText.downloadProgress}{dot}{updateProgressText}</TVText> : null}
+              <View onLayout={event => { rowBoxRef.current.quality = { y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height } }}>
+                <Focusable
+                  ref={qualityRowFocus.ref as any}
+                  style={styles.row}
+                  focusStyle={styles.rowFocused}
+                  onTVFocusChange={focused => { if (focused) revealSettingRow('quality') }}
+                  onPress={showQualityPicker}
+                  nextFocusUp={sourceRowHandle}
+                  nextFocusDown={lanRowHandle}
+                  nextFocusLeft={qualityRowHandle}
+                  nextFocusRight={qualityRowHandle}
+                >
+                  {focused => (
+                    <>
+                      <View style={styles.rowBody}>
+                        <TVText variant="cardTitle" color={focused ? tvColors.focusText : tvColors.text} numberOfLines={1}>
+                          音乐音质
+                        </TVText>
+                        <TVText variant="caption" color={focused ? tvColors.focusSubtext : tvColors.subtext} style={styles.rowDesc} numberOfLines={1}>
+                          逐首自动匹配 · 不支持自动降档 · 失败换源
+                        </TVText>
+                      </View>
+                      <View style={[styles.actionPill, focused ? styles.actionPillFocusedDark : null]}>
+                        <Text style={[styles.actionPillText, focused ? styles.actionPillTextFocusedLight : styles.actionPillTextAccent]} numberOfLines={1}>
+                          {`${qualityLabel(playQuality)} ›`}
+                        </Text>
+                      </View>
+                    </>
+                  )}
+                </Focusable>
               </View>
-              <TVButton ref={updateButtonFocus.ref as any} hasTVPreferredFocus={openedForUpdate} label={updateButtonLabel} tone={updateStatus === 'available' || updateStatus === 'downloaded' ? 'primary' : 'dark'} onTVFocusChange={focused => { if (focused) scrollRightToUpdate() }} onPress={() => { void handleUpdatePress() }} nextFocusUp={qualityButtonFocus.getNodeHandle() ?? undefined} nextFocusLeft={firstSourceFocus.getNodeHandle() ?? undefined} nextFocusDown={lanButtonFocus.getNodeHandle() ?? undefined} />
-              <TVText variant="caption" color={updateStatus === 'error' ? tvColors.warn : tvColors.primaryHigh} style={styles.message}>{updateMessage || tvText.installConfirmTip}</TVText>
-            </TVSettingsPane>
-          </View>
 
-          <TVSettingsPane title={tvText.importApi} subtitle={tvText.inputRemoteApi} style={styles.importPanel}>
-            {importMessage ? <TVText variant="caption" color={importMessage === tvText.importSuccess ? tvColors.primaryHigh : tvColors.warn} style={styles.message}>{importMessage}</TVText> : null}
-            {/* 手机互联会话状态行：二维码收起后手机页仍在连接（会话是全局单例，v1.9.25）。
-                文案 v2（244 实测反馈）：去掉「手机已连上·收起不断开」的口癖，收敛为「互联中」体系 */}
-            <View style={[styles.lanResult, tvLanSession.running ? styles.lanResultOk : null]}>
-              <TVText variant="body" color={tvLanSession.running ? (tvLanSession.phoneConnected ? tvColors.primaryHigh : tvColors.subtext) : (everStopped ? tvColors.warn : tvColors.subtext)}>
-                {tvLanSession.running
-                  ? (tvLanSession.phoneConnected ? '手机互联中 · 手机页面可正常操作' : '二维码已打开 · 等待手机扫码')
-                  : (everStopped ? '互联已关闭 · 按 OK 重新打开' : '按 OK 打开二维码 · 手机扫码管理音源与歌单')}
-              </TVText>
+              <View onLayout={event => { rowBoxRef.current.lan = { y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height } }}>
+                <Focusable
+                  ref={lanRowFocus.ref as any}
+                  style={[styles.row, tvLanSession.running ? styles.rowActive : null]}
+                  focusStyle={styles.rowFocused}
+                  onTVFocusChange={focused => { if (focused) revealSettingRow('lan') }}
+                  onPress={() => {
+                    if (lanRunning) handleCloseLanImport()
+                    else void handleOpenLanImport()
+                  }}
+                  onLongPress={tvLanSession.running ? handleStopLanSession : undefined}
+                  nextFocusUp={qualityRowHandle}
+                  nextFocusDown={updateRowHandle}
+                  nextFocusLeft={lanRowHandle}
+                  nextFocusRight={lanRowHandle}
+                >
+                  {focused => (
+                    <>
+                      <View style={styles.rowBody}>
+                        <TVText variant="cardTitle" color={focused ? tvColors.focusText : tvColors.text} numberOfLines={1}>
+                          {tvText.importApi}
+                        </TVText>
+                        <TVText
+                          variant="caption"
+                          color={focused
+                            ? (tvLanSession.running && tvLanSession.phoneConnected ? tvColors.focusAccent : tvColors.focusSubtext)
+                            : (tvLanSession.running ? (tvLanSession.phoneConnected ? tvColors.primaryHigh : tvColors.subtext) : (everStopped ? tvColors.warn : tvColors.subtext))}
+                          style={styles.rowDesc}
+                          numberOfLines={2}
+                        >
+                          {lanSubtitle}
+                        </TVText>
+                      </View>
+                      <View style={[
+                        styles.actionPill,
+                        tvLanSession.running ? styles.actionPillAccent : null,
+                        focused ? (tvLanSession.running ? styles.actionPillFocusedAccent : styles.actionPillFocusedDark) : null,
+                      ]}
+                      >
+                        <Text
+                          style={[
+                            styles.actionPillText,
+                            tvLanSession.running ? styles.actionPillTextAccent : null,
+                            focused ? styles.actionPillTextFocusedLight : null,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {lanPillLabel}
+                        </Text>
+                      </View>
+                    </>
+                  )}
+                </Focusable>
+              </View>
+
+              <View onLayout={event => { rowBoxRef.current.update = { y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height } }}>
+                <Focusable
+                  ref={updateRowFocus.ref as any}
+                  style={[styles.row, updateHighlight ? styles.rowActive : null]}
+                  focusStyle={styles.rowFocused}
+                  hasTVPreferredFocus={openedForUpdate}
+                  onTVFocusChange={focused => { if (focused) revealSettingRow('update') }}
+                  onPress={() => { void handleUpdatePress() }}
+                  nextFocusUp={lanRowHandle}
+                  nextFocusDown={updateRowHandle}
+                  nextFocusLeft={updateRowHandle}
+                  nextFocusRight={updateRowHandle}
+                >
+                  {focused => (
+                    <>
+                      <View style={styles.rowBody}>
+                        <TVText variant="cardTitle" color={focused ? tvColors.focusText : tvColors.text} numberOfLines={1}>
+                          {`${tvText.appUpdate}${dot}${tvText.currentVersion} v${TV_CURRENT_VERSION}`}
+                        </TVText>
+                        <TVText variant="caption" color={focused ? tvColors.focusSubtext : (updateInfo ? tvColors.primaryHigh : tvColors.subtext)} style={styles.rowDesc} numberOfLines={2}>
+                          {updateMetaLine}
+                        </TVText>
+                        {updateStatusLine ? (
+                          <TVText
+                            variant="caption"
+                            color={focused
+                              ? (updateStatus === 'error' ? '#B91C1C' : tvColors.focusAccent)
+                              : (updateStatus === 'error' ? tvColors.warn : tvColors.primaryHigh)}
+                            style={styles.rowExtra}
+                            numberOfLines={1}
+                          >
+                            {updateStatusLine}
+                          </TVText>
+                        ) : null}
+                      </View>
+                      <View style={[
+                        styles.actionPill,
+                        updateHighlight ? styles.actionPillAccent : null,
+                        focused ? (updateHighlight ? styles.actionPillFocusedAccent : styles.actionPillFocusedDark) : null,
+                      ]}
+                      >
+                        <Text
+                          style={[
+                            styles.actionPillText,
+                            updateHighlight ? styles.actionPillTextAccent : null,
+                            focused ? styles.actionPillTextFocusedLight : null,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {updateButtonLabel}
+                        </Text>
+                      </View>
+                    </>
+                  )}
+                </Focusable>
+              </View>
             </View>
-            <TVButton
-              ref={lanButtonFocus.ref as any}
-              label={lanRunning ? '收起二维码' : tvLanSession.running ? (tvLanSession.phoneConnected ? '二维码 · 互联中' : '二维码 · 等待扫码') : '手机扫码导入'}
-              tone={tvLanSession.running ? 'primary' : 'dark'}
-              onPress={() => { void (lanRunning ? handleCloseLanImport() : handleOpenLanImport()) }}
-              onLongPress={tvLanSession.running ? handleStopLanSession : undefined}
-              nextFocusUp={updateButtonFocus.getNodeHandle() ?? undefined}
-              nextFocusLeft={firstSourceFocus.getNodeHandle() ?? undefined}
-            />
-            {tvLanSession.running ? <TVText variant="caption" color={tvColors.dimText} style={styles.message}>长按此按钮（或二维码打开时长按 OK）关闭互联</TVText> : null}
-          </TVSettingsPane>
-        </ScrollView>
-      </View>
+          </TVGlassPanel>
+        </View>
+      </ScrollView>
+
+      <TVSourceManagerModal
+        visible={sourceModalVisible}
+        componentId={componentId}
+        sources={sourceModalItems}
+        onSelect={src => { setApiSource(src.id) }}
+        onManage={src => { showSourceActionMenu(src) }}
+        onOpenLanImport={handleOpenLanFromSourceModal}
+        onClose={handleCloseSourceModal}
+      />
+
       {/* 手机侧操作的结果弹窗统一走全局 showTVDialog（本页 Host 渲染），
           避免局部弹窗与其他全局弹窗叠加、双弹窗同时吃按键 */}
       {qrImage ? (
@@ -707,7 +904,7 @@ function TVSettings({ componentId }: { componentId: string }) {
           </View>
           <TVText variant="body" style={styles.qrOverlayHint}>手机扫码打开页面，可导入音源/歌单、新建歌单、配置数据同步或远程搜歌</TVText>
           <TVText variant="caption" style={styles.qrUrlText} numberOfLines={2}>{qrUrl}</TVText>
-          <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕收起二维码（手机页保持连接，断开请到设置页长按按钮）</TVText>
+          <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕收起二维码（手机页保持连接，断开请到设置页长按手机互联）</TVText>
         </Pressable>
       ) : null}
     </TVAppleScaffold>
@@ -715,31 +912,76 @@ function TVSettings({ componentId }: { componentId: string }) {
 }
 
 const styles: Record<string, ViewStyle | TextStyle | any> = {
-  root: { flex: 1, flexDirection: 'row', gap: tvSize(26) },
-  sourcePanel: { flex: 1 },
-  sourceContent: { paddingBottom: tvSize(20) },
-  sourceBlock: { marginBottom: tvSize(12) },
-  sourceItem: { borderRadius: tvSize(24), backgroundColor: 'rgba(255,255,255,0.075)', borderWidth: 1, borderColor: tvColors.border, padding: tvSize(18) },
-  sourceActive: { backgroundColor: tvColors.primarySoft, borderColor: tvColors.primaryHigh },
-  sourceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tvSize(16) },
-  sourceInfo: { flex: 1 },
-  listHint: { marginBottom: tvSize(8) },
-  rightColumn: { width: tvSize(430), flexShrink: 0 },
-  rightContent: { gap: tvSize(18), paddingBottom: tvSize(20) },
-  playPanel: { minHeight: tvSize(160) },
-  qualityItem: { borderRadius: tvSize(24), backgroundColor: 'rgba(255,255,255,0.075)', borderWidth: 1, borderColor: tvColors.border, padding: tvSize(18) },
-  updatePanel: { minHeight: tvSize(270) },
-  updateMeta: { gap: tvSize(8), marginBottom: tvSize(18) },
-  importPanel: { flex: 1 },
-  line: { marginTop: tvSize(9) },
-  message: { marginTop: tvSize(14) },
-  // 手机扫码结果框：放在按钮上方，带边框与底色，保证不用滚动就能看到
-  lanResult: { marginTop: tvSize(14), marginBottom: tvSize(14), paddingVertical: tvSize(12), paddingHorizontal: tvSize(16), borderRadius: tvSize(12), borderWidth: 1 },
-  lanResultOk: { backgroundColor: 'rgba(255,255,255,0.06)', borderColor: tvColors.primaryHigh },
-  lanResultWarn: { backgroundColor: 'rgba(241,195,109,0.10)', borderColor: tvColors.warn },
-  // 二维码居中弹层：全屏遮罩 + 中央白卡（此前嵌在右栏里被其他 UI 遮住一部分，扫不了码）
-  qrOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2,3,8,0.92)', alignItems: 'center', justifyContent: 'center', zIndex: 900, elevation: 40, gap: tvSize(18), paddingHorizontal: tvSize(80) },
-  qrCard: { backgroundColor: '#FFFFFF', borderRadius: tvSize(24), padding: tvSize(28), elevation: 50 },
+  scroll: { flex: 1 },
+  scrollContent: { paddingBottom: tvSize(36) },
+  header: { marginBottom: tvSize(18) },
+  title: { fontSize: tvFont(40), lineHeight: tvFont(48) },
+  subtitle: { marginTop: tvSize(6), color: tvColors.subtext },
+  panel: { padding: tvSize(22) },
+  rowList: { gap: tvSize(12) },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tvSize(20),
+    paddingHorizontal: tvSize(22),
+    paddingVertical: tvSize(18),
+    borderRadius: tvSize(20),
+    backgroundColor: 'rgba(255,255,255,0.065)',
+    borderWidth: 2,
+    borderColor: tvColors.border,
+  },
+  rowActive: {
+    backgroundColor: 'rgba(138,173,255,0.13)',
+    borderColor: 'rgba(138,173,255,0.34)',
+  },
+  // Apple tvOS 设置整行聚焦态：纯白高对比卡片 + 深墨黑文字 + 高对比胶囊
+  rowFocused: {
+    backgroundColor: tvColors.focusBg,
+    borderColor: tvColors.focusRing,
+  },
+  rowBody: { flex: 1, minWidth: 0, gap: tvSize(5) },
+  rowDesc: { lineHeight: tvFont(21) },
+  rowExtra: { fontWeight: '700', lineHeight: tvFont(20) },
+  actionPill: {
+    minHeight: tvSize(42),
+    paddingHorizontal: tvSize(18),
+    paddingVertical: tvSize(9),
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    flexShrink: 0,
+  },
+  actionPillAccent: {
+    backgroundColor: 'rgba(138,173,255,0.22)',
+    borderColor: 'rgba(138,173,255,0.48)',
+  },
+  actionPillFocusedDark: {
+    backgroundColor: tvColors.focusText,
+    borderColor: tvColors.focusText,
+  },
+  actionPillFocusedAccent: {
+    backgroundColor: tvColors.focusAccent,
+    borderColor: tvColors.focusAccent,
+  },
+  actionPillText: {
+    fontSize: tvFont(16),
+    fontWeight: '800',
+    color: tvColors.text,
+  },
+  actionPillTextAccent: {
+    color: tvColors.primaryHigh,
+  },
+  actionPillTextFocusedLight: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+  },
+  // 二维码居中弹层：全屏遮罩 + 中央白卡（elevation 严格低于 TVDialog=48，防止长按关闭确认框被遮挡）
+  qrOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2,3,8,0.92)', alignItems: 'center', justifyContent: 'center', zIndex: 900, elevation: 24, gap: tvSize(18), paddingHorizontal: tvSize(80) },
+  qrCard: { backgroundColor: '#FFFFFF', borderRadius: tvSize(24), padding: tvSize(28), elevation: 26 },
   qrBigImage: { width: tvSize(420), height: tvSize(420) },
   qrOverlayHint: { textAlign: 'center' },
   qrUrlText: { textAlign: 'center', color: 'rgba(247,248,251,0.72)', marginTop: tvSize(6) },

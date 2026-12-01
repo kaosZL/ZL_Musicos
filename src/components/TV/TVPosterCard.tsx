@@ -37,10 +37,10 @@ const TVPosterCard = forwardRef<any, Props>(({ title, subtitle, meta, image, siz
   }, [onTVFocusChange])
 
   return (
-    <Focusable ref={ref} style={[styles.root, { width: cardSize.width }, typeof style === 'function' ? null : style]} focusStyle={styles.focus} onTVFocusChange={handleFocusChange} {...props}>
-      <View style={[styles.art, cardSize, { backgroundColor: tint }]}>
+    <Focusable ref={ref} style={[styles.root, { width: cardSize.width + tvSize(16) }, typeof style === 'function' ? null : style]} focusStyle={styles.focus} onTVFocusChange={handleFocusChange} {...props}>
+      <View style={[styles.art, cardSize, { backgroundColor: tint }, focused ? styles.artFocused : null]}>
         {image ? <Image url={image} style={styles.image as ImageStyle} resizeMode="cover" /> : null}
-        <View style={styles.artOverlay} />
+        {!focused ? <View style={styles.artOverlay} /> : null}
         {!image
           ? coverFallback === 'music'
             ? <TVText style={styles.musicGlyph}>♪</TVText>
@@ -48,9 +48,9 @@ const TVPosterCard = forwardRef<any, Props>(({ title, subtitle, meta, image, siz
           : null}
         {focused ? <View pointerEvents="none" style={styles.artFocusRing} /> : null}
       </View>
-      <TVText variant="cardTitle" style={styles.title} numberOfLines={1}>{title}</TVText>
-      {subtitle ? <TVText variant="caption" style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
-      {meta ? <TVText variant="caption" style={styles.meta} numberOfLines={1}>{meta}</TVText> : null}
+      <TVText variant="cardTitle" style={[styles.title, focused ? styles.titleFocused : null]} numberOfLines={1}>{title}</TVText>
+      {subtitle ? <TVText variant="caption" style={[styles.subtitle, focused ? styles.subtitleFocused : null]} numberOfLines={1}>{subtitle}</TVText> : null}
+      {meta ? <TVText variant="caption" style={[styles.meta, focused ? styles.metaFocused : null]} numberOfLines={1}>{meta}</TVText> : null}
     </Focusable>
   )
 })
@@ -58,6 +58,7 @@ const TVPosterCard = forwardRef<any, Props>(({ title, subtitle, meta, image, siz
 const styles: Record<string, ViewStyle | TextStyle> = {
   root: {
     borderRadius: tvTokens.radiusLg,
+    borderWidth: 0,
     padding: tvSize(8),
   },
   focus: {
@@ -74,6 +75,11 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.14)',
   },
+  // Apple TV 海报焦点态：封面轻弹凸起 + 纯白高光外框，标题同步提亮加粗
+  artFocused: {
+    transform: [{ scale: 1.035 }],
+    borderColor: tvColors.focusRing,
+  },
   image: {
     width: '100%',
     height: '100%',
@@ -84,7 +90,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     right: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.12)',
+    backgroundColor: 'rgba(0,0,0,0.14)',
   },
   artFocusRing: {
     position: 'absolute',
@@ -93,8 +99,8 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     top: 0,
     bottom: 0,
     borderRadius: tvTokens.radiusLg,
-    borderWidth: tvSize(3),
-    borderColor: tvColors.primaryHigh,
+    borderWidth: tvSize(3.5),
+    borderColor: tvColors.focusRing,
   },
   placeholder: {
     fontSize: tvFont(74),
@@ -108,14 +114,25 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   title: {
     marginTop: tvSize(14),
     fontSize: tvFont(21),
+    color: 'rgba(247,248,251,0.86)',
+  },
+  titleFocused: {
+    color: '#FFFFFF',
+    fontWeight: '900',
   },
   subtitle: {
     marginTop: tvSize(5),
     color: tvColors.subtext,
   },
+  subtitleFocused: {
+    color: tvColors.primaryHigh,
+  },
   meta: {
     marginTop: tvSize(3),
     color: tvColors.dimText,
+  },
+  metaFocused: {
+    color: tvColors.subtext,
   },
 }
 

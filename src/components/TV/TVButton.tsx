@@ -21,28 +21,51 @@ const getToneStyle = (tone: Props['tone']) => {
   }
 }
 
-const getTextStyle = (tone: Props['tone']) => tone === 'primary' ? styles.primaryText : styles.lightText
+const getFocusToneStyle = (tone: Props['tone']) => {
+  switch (tone) {
+    case 'danger': return styles.focusDanger
+    case 'warning': return styles.focusWarning
+    case 'primary':
+    case 'dark':
+    case 'ghost':
+    default: return styles.focusDefault
+  }
+}
+
+const getTextStyle = (tone: Props['tone'], focused: boolean) => {
+  if (focused) {
+    return tone === 'danger' ? styles.focusedLightText : styles.focusedDarkText
+  }
+  switch (tone) {
+    case 'danger': return styles.dangerText
+    case 'warning': return styles.warningText
+    case 'primary': return styles.primaryText
+    default: return styles.lightText
+  }
+}
 
 const TVButtonBase = forwardRef<any, Props>(({ label, tone = 'primary', style, focusStyle, onPress, hasTVPreferredFocus, ...rest }, ref) => (
   <Focusable
     ref={ref}
     style={[styles.root, getToneStyle(tone), style]}
-    focusStyle={focusStyle ?? styles.focusDefault}
+    focusStyle={focusStyle ?? getFocusToneStyle(tone)}
     onPress={onPress}
     hasTVPreferredFocus={hasTVPreferredFocus}
     {...rest}
   >
-    <View style={styles.inner}>
-      <Text style={[styles.text, getTextStyle(tone)]} numberOfLines={1}>{label}</Text>
-    </View>
+    {focused => (
+      <View style={styles.inner}>
+        <Text style={[styles.text, getTextStyle(tone, focused)]} numberOfLines={1}>{label}</Text>
+      </View>
+    )}
   </Focusable>
 ))
 
 const styles: Record<string, ViewStyle | TextStyle> = {
   root: {
-    minHeight: tvSize(54),
-    paddingHorizontal: tvSize(26),
-    paddingVertical: tvSize(14),
+    minHeight: tvSize(52),
+    paddingHorizontal: tvSize(24),
+    paddingVertical: tvSize(12),
     borderRadius: tvTokens.radiusPill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -53,38 +76,64 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'center',
   },
   primary: {
-    backgroundColor: tvColors.text,
-    borderColor: 'rgba(255,255,255,0.86)',
+    backgroundColor: 'rgba(138,173,255,0.22)',
+    borderColor: 'rgba(138,173,255,0.56)',
   },
   dark: {
-    backgroundColor: tvColors.glassHigh,
-    borderColor: tvColors.border,
+    backgroundColor: 'rgba(255,255,255,0.11)',
+    borderColor: 'rgba(255,255,255,0.18)',
   },
   ghost: {
-    backgroundColor: 'rgba(255,255,255,0.045)',
-    borderColor: tvColors.line,
+    backgroundColor: 'rgba(255,255,255,0.055)',
+    borderColor: 'rgba(255,255,255,0.13)',
   },
   danger: {
-    backgroundColor: 'rgba(241,195,109,0.14)',
-    borderColor: 'rgba(241,195,109,0.36)',
+    backgroundColor: 'rgba(255,107,107,0.16)',
+    borderColor: 'rgba(255,107,107,0.42)',
   },
   warning: {
     backgroundColor: 'rgba(241,195,109,0.16)',
-    borderColor: 'rgba(241,195,109,0.40)',
+    borderColor: 'rgba(241,195,109,0.42)',
   },
+  // Apple tvOS / Material 3 TV 焦点态：实心纯白胶囊 + 深墨黑字 + 轻微弹性凸起，远距一眼锁定
   focusDefault: {
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderColor: tvColors.text,
+    backgroundColor: tvColors.focusBg,
+    borderColor: tvColors.focusRing,
+    transform: [{ scale: 1.03 }],
+  },
+  focusDanger: {
+    backgroundColor: tvColors.focusDangerBg,
+    borderColor: tvColors.focusRing,
+    transform: [{ scale: 1.03 }],
+  },
+  focusWarning: {
+    backgroundColor: tvColors.focusWarnBg,
+    borderColor: tvColors.focusRing,
+    transform: [{ scale: 1.03 }],
   },
   text: {
-    fontWeight: '900',
+    fontWeight: '800',
     fontSize: tvFont(18),
   },
   primaryText: {
-    color: tvColors.bgDeep,
+    color: tvColors.primaryHigh,
   },
   lightText: {
     color: tvColors.text,
+  },
+  dangerText: {
+    color: '#FFD2D2',
+  },
+  warningText: {
+    color: '#FFE7B3',
+  },
+  focusedDarkText: {
+    color: tvColors.focusText,
+    fontWeight: '900',
+  },
+  focusedLightText: {
+    color: '#FFFFFF',
+    fontWeight: '900',
   },
 }
 

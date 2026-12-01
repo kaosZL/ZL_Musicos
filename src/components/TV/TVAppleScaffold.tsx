@@ -48,7 +48,7 @@ const TVAppleScaffold = ({ image, immersive, themeMode = 'dark', style, contentS
           <TVFadeOverlay height={immersive ? s(310) : s(260)} peak={immersive ? 0.46 : 0.44} direction="up" />
         </>
       )}
-      <View style={[styles.content, contentStyle]}>{children}</View>
+      <View collapsable={false} style={[styles.content, contentStyle]}>{children}</View>
       <TVDialogHost />
     </View>
   )

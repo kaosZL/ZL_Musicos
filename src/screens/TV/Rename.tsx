@@ -1,11 +1,11 @@
 import { memo, useRef, useState, type ComponentRef } from 'react'
 import { ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
+import TVSubPageHeader from '@/components/TV/TVSubPageHeader'
 import TVText from '@/components/TV/TVText'
 import TVButton from '@/components/TV/TVButton'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import TVSearchKeyboard from '@/components/TV/TVSearchKeyboard'
-import TVTouchBackButton from '@/components/TV/TVTouchBackButton'
 import type Focusable from '@/components/TV/Focusable'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { pop } from '@/navigation'
@@ -35,6 +35,7 @@ function TVRename({ componentId, id, name }: Props) {
   const [saving, setSaving] = useState(false)
   const saveFocus = useTVFocusRef()
   const cancelFocus = useTVFocusRef()
+  const headerBackRef = useRef<FocusNode>(null)
   const firstKeyboardKeyFocus = useRef<FocusNode>(null)
   const keyboardRefresh = useTVFocusRefresh()
 
@@ -43,6 +44,7 @@ function TVRename({ componentId, id, name }: Props) {
   const getKeyboardHandle = () => firstKeyboardKeyFocus.current ? findNodeHandle(firstKeyboardKeyFocus.current) : null
   const getSaveHandle = () => saveFocus.getNodeHandle()
   const getCancelHandle = () => cancelFocus.getNodeHandle()
+  const getHeaderBackHandle = () => headerBackRef.current ? findNodeHandle(headerBackRef.current) : null
 
   const handleKeyPress = (key: string) => {
     setText(value => (value.length >= NAME_MAX_LENGTH ? value : `${value}${key}`))
@@ -79,10 +81,17 @@ function TVRename({ componentId, id, name }: Props) {
 
   return (
     <TVAppleScaffold image={musicInfo.pic}>
+      <TVSubPageHeader
+        componentId={componentId}
+        breadcrumb={`${tvText.mySonglists} · ${tvText.renameTitle}`}
+        showNowPlaying={false}
+        backButtonRef={headerBackRef}
+        onReady={keyboardRefresh}
+        nextFocusDown={getSaveHandle() ?? undefined}
+      />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.root}>
         <TVGlassPanel style={styles.panel}>
           <View style={styles.titleRow}>
-            <TVTouchBackButton componentId={componentId} />
             <TVText variant="pageTitle">{tvText.renameTitle}</TVText>
           </View>
           <TVText variant="body" style={styles.originalLine}>{`${tvText.renameOriginal}：${name}`}</TVText>
@@ -92,8 +101,8 @@ function TVRename({ componentId, id, name }: Props) {
           </View>
           <TVText variant="caption" color={tvColors.dimText} style={styles.keyboardHint}>{tvText.renameKeyboardHint}</TVText>
           <View style={styles.actions}>
-            <TVButton ref={saveFocus.ref as any} label={saving ? tvText.loading : tvText.renameSave} tone="primary" hasTVPreferredFocus onPress={() => { void handleSave() }} nextFocusDown={getKeyboardHandle() ?? undefined} nextFocusRight={getCancelHandle() ?? undefined} />
-            <TVButton ref={cancelFocus.ref as any} label={tvText.cancelAction} tone="dark" onPress={() => { void pop(componentId) }} nextFocusLeft={getSaveHandle() ?? undefined} nextFocusDown={getKeyboardHandle() ?? undefined} />
+            <TVButton ref={saveFocus.ref as any} label={saving ? tvText.loading : tvText.renameSave} tone="primary" hasTVPreferredFocus onPress={() => { void handleSave() }} nextFocusUp={getHeaderBackHandle() ?? getSaveHandle() ?? undefined} nextFocusLeft={getSaveHandle() ?? undefined} nextFocusDown={getKeyboardHandle() ?? getSaveHandle() ?? undefined} nextFocusRight={getCancelHandle() ?? getSaveHandle() ?? undefined} />
+            <TVButton ref={cancelFocus.ref as any} label={tvText.cancelAction} tone="dark" onPress={() => { void pop(componentId) }} nextFocusUp={getHeaderBackHandle() ?? getCancelHandle() ?? undefined} nextFocusLeft={getSaveHandle() ?? getCancelHandle() ?? undefined} nextFocusRight={getCancelHandle() ?? undefined} nextFocusDown={getKeyboardHandle() ?? getCancelHandle() ?? undefined} />
           </View>
           <TVText variant="caption" color={tvColors.subtext} style={styles.inputHint}>{tvText.renameInputHint}</TVText>
           <TVSearchKeyboard

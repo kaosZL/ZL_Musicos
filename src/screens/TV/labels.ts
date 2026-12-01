@@ -14,6 +14,7 @@ export const tvText = {
   pause: '\u6682\u505c\u64ad\u653e',
   searchSong: '\u641c\u7d22\u6b4c\u66f2',
   playlist: '\u64ad\u653e\u5217\u8868',
+  musicHall: '音乐馆',
   charts: '\u6392\u884c\u699c',
   hotChart: '\u70ed\u6b4c\u699c',
   ranking: '\u6392\u884c\u699c',

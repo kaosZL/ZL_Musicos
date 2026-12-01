@@ -27,13 +27,32 @@ interface Props {
   onActiveTabReady?: () => void
 }
 
-const TabButton = forwardRef<any, ComponentProps<typeof Focusable> & { item: TVTabItem, compact?: boolean }>(({ item, compact, ...props }, ref) => (
-  <Focusable ref={ref} style={[styles.tab, compact ? styles.tabCompact : null]} focusStyle={styles.tabFocus} onPress={() => {
-    if (item.noop) return
-    blurActiveTVTarget()
-    item.onPress()
-  }} {...props}>
-    <TVText variant="body" numberOfLines={1} allowFontScaling={false} style={styles.tabText}>{item.label}</TVText>
+const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children'> & { item: TVTabItem, active?: boolean, compact?: boolean }>(({ item, active, compact, ...props }, ref) => (
+  <Focusable
+    ref={ref}
+    style={[styles.tab, active ? styles.tabActive : null, compact ? styles.tabCompact : null]}
+    focusStyle={styles.tabFocus}
+    onPress={() => {
+      if (item.noop) return
+      blurActiveTVTarget()
+      item.onPress()
+    }}
+    {...props}
+  >
+    {focused => (
+      <TVText
+        variant="body"
+        numberOfLines={1}
+        allowFontScaling={false}
+        style={[
+          styles.tabText,
+          active ? styles.tabTextActive : null,
+          focused ? styles.tabTextFocused : null,
+        ]}
+      >
+        {item.label}
+      </TVText>
+    )}
   </Focusable>
 ))
 
@@ -71,28 +90,33 @@ const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredF
         ) : null}
       </View>
       <View style={[styles.tabs, compactNav ? styles.tabsCompact : null]}>
-        {items.map((item, index) => (
-          <TabButton
-            key={item.id}
-            compact={compactNav}
-            ref={(node: TabNode) => {
-              tabRefs.current[item.id] = node
-              if (item.id === activeId && activeTabRef) {
-                activeTabRef.current = node
-                // 只在节点真正变化时通知一次，避免上面说明的重渲染死循环
-                if (node && readyNodeRef.current !== node) {
-                  readyNodeRef.current = node
-                  onActiveTabReady?.()
+        {items.map((item, index) => {
+          const selfHandle = getHandle(index) ?? undefined
+          return (
+            <TabButton
+              key={item.id}
+              active={item.id === activeId}
+              compact={compactNav}
+              ref={(node: TabNode) => {
+                tabRefs.current[item.id] = node
+                if (item.id === activeId && activeTabRef) {
+                  activeTabRef.current = node
+                  // 只在节点真正变化时通知一次，避免上面说明的重渲染死循环
+                  if (node && readyNodeRef.current !== node) {
+                    readyNodeRef.current = node
+                    onActiveTabReady?.()
+                  }
                 }
-              }
-            }}
-            item={item}
-            hasTVPreferredFocus={hasTVPreferredFocus && index === activeIndex}
-            nextFocusLeft={getHandle(index - 1) ?? undefined}
-            nextFocusRight={getHandle(index + 1) ?? undefined}
-            nextFocusDown={nextFocusDown}
-          />
-        ))}
+              }}
+              item={item}
+              hasTVPreferredFocus={hasTVPreferredFocus && index === activeIndex}
+              nextFocusUp={selfHandle}
+              nextFocusLeft={getHandle(index - 1) ?? selfHandle}
+              nextFocusRight={getHandle(index + 1) ?? selfHandle}
+              nextFocusDown={nextFocusDown}
+            />
+          )
+        })}
       </View>
     </View>
   )
@@ -132,27 +156,46 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'flex-end',
     alignItems: 'center',
     gap: tvSize(6),
+    paddingHorizontal: tvSize(4),
+    paddingVertical: tvSize(4),
   },
   tabsCompact: {
     gap: tvSize(4),
   },
   tab: {
-    minHeight: tvSize(48),
-    paddingHorizontal: tvSize(13),
+    minHeight: tvSize(46),
+    paddingHorizontal: tvSize(14),
     borderRadius: tvTokens.radiusPill,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  tabActive: {
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderColor: 'rgba(255,255,255,0.22)',
   },
   tabCompact: {
     paddingHorizontal: tvSize(9),
   },
+  // Apple tvOS 顶栏聚焦态：实心纯白胶囊 + 深墨黑粗字 + 轻弹突出
   tabFocus: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: tvColors.focusBg,
+    borderColor: tvColors.focusRing,
+    transform: [{ scale: 1.04 }],
   },
   tabText: {
-    color: tvColors.subtext,
+    color: 'rgba(247,248,251,0.72)',
     fontSize: tvTokens.nav,
     fontWeight: '700',
+  },
+  tabTextActive: {
+    color: tvColors.text,
+    fontWeight: '800',
+  },
+  tabTextFocused: {
+    color: tvColors.focusText,
+    fontWeight: '900',
   },
 }
 
