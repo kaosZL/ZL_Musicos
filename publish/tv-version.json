@@ -1,38 +1,38 @@
 {
-  "version": "1.9.29",
-  "tagName": "v1.9.29",
-  "releaseUrl": "https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.29",
-  "body": "ZL-Music TV v1.9.29",
+  "version": "1.9.30",
+  "tagName": "v1.9.30",
+  "releaseUrl": "https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.30",
+  "body": "ZL-Music TV v1.9.30",
   "assets": [
     {
       "abi": "arm64-v8a",
-      "name": "ZL-Musicos-v1.9.29-arm64-v8a.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.29/ZL-Musicos-v1.9.29-arm64-v8a.apk",
-      "size": 14459290
+      "name": "ZL-Musicos-v1.9.30-arm64-v8a.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.30/ZL-Musicos-v1.9.30-arm64-v8a.apk",
+      "size": 14461643
     },
     {
       "abi": "armeabi-v7a",
-      "name": "ZL-Musicos-v1.9.29-armeabi-v7a.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.29/ZL-Musicos-v1.9.29-armeabi-v7a.apk",
-      "size": 13452370
+      "name": "ZL-Musicos-v1.9.30-armeabi-v7a.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.30/ZL-Musicos-v1.9.30-armeabi-v7a.apk",
+      "size": 13454738
     },
     {
       "abi": "universal",
-      "name": "ZL-Musicos-v1.9.29-universal.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.29/ZL-Musicos-v1.9.29-universal.apk",
-      "size": 29437595
+      "name": "ZL-Musicos-v1.9.30-universal.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.30/ZL-Musicos-v1.9.30-universal.apk",
+      "size": 29439961
     },
     {
       "abi": "x86",
-      "name": "ZL-Musicos-v1.9.29-x86.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.29/ZL-Musicos-v1.9.29-x86.apk",
-      "size": 14783465
+      "name": "ZL-Musicos-v1.9.30-x86.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.30/ZL-Musicos-v1.9.30-x86.apk",
+      "size": 14785822
     },
     {
       "abi": "x86_64",
-      "name": "ZL-Musicos-v1.9.29-x86_64.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.29/ZL-Musicos-v1.9.29-x86_64.apk",
-      "size": 14783465
+      "name": "ZL-Musicos-v1.9.30-x86_64.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.30/ZL-Musicos-v1.9.30-x86_64.apk",
+      "size": 14785822
     }
   ]
 }
