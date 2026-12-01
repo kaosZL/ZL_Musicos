@@ -1,7 +1,8 @@
 import { memo, type PropsWithChildren } from 'react'
 import { ScrollView, View, type TextStyle, type ViewStyle } from 'react-native'
 import TVText from './TVText'
-import { tvColors, tvSize } from '@/theme/tv'
+import { tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 
 interface Props {
   title: string
@@ -11,21 +12,24 @@ interface Props {
   contentStyle?: ViewStyle | ViewStyle[]
 }
 
-const TVShelf = ({ title, subtitle, horizontal = true, style, contentStyle, children }: PropsWithChildren<Props>) => (
-  <View style={[styles.root, style]}>
-    <View style={styles.header}>
-      <TVText variant="sectionTitle">{title}</TVText>
-      {subtitle ? <TVText variant="caption" style={styles.subtitle}>{subtitle}</TVText> : null}
+const TVShelf = ({ title, subtitle, horizontal = true, style, contentStyle, children }: PropsWithChildren<Props>) => {
+  const palette = useTVTheme()
+  return (
+    <View style={[styles.root, style]}>
+      <View style={styles.header}>
+        <TVText variant="sectionTitle">{title}</TVText>
+        {subtitle ? <TVText variant="caption" color={palette.dimText}>{subtitle}</TVText> : null}
+      </View>
+      {horizontal ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.row, contentStyle]}>
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={contentStyle}>{children}</View>
+      )}
     </View>
-    {horizontal ? (
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.row, contentStyle]}>
-        {children}
-      </ScrollView>
-    ) : (
-      <View style={contentStyle}>{children}</View>
-    )}
-  </View>
-)
+  )
+}
 
 const styles: Record<string, ViewStyle | TextStyle> = {
   root: {
@@ -36,9 +40,6 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     alignItems: 'baseline',
     justifyContent: 'space-between',
     marginBottom: tvSize(14),
-  },
-  subtitle: {
-    color: tvColors.dimText,
   },
   row: {
     gap: tvSize(18),

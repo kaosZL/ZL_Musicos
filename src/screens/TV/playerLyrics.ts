@@ -8,6 +8,7 @@
 import { isDisplayLyric } from './lyricFilter'
 
 export interface LyricSourceLine {
+  time?: number
   text: string
   extendedLyrics: string[]
 }
@@ -18,6 +19,8 @@ export interface DisplayLyricRow {
   translation: string
   active: boolean
   distance: number
+  timeMs?: number
+  nextTimeMs?: number
 }
 
 export const buildLyricWindow = (
@@ -56,13 +59,18 @@ export const buildLyricWindow = (
     seekLine(1, 2),
   ].filter(Boolean) as Array<{ item: LyricSourceLine, index: number }>
 
-  const rows = lines.map(({ item, index }) => ({
-    key: `${index}_${item.text}`,
-    text: item.text.trim(),
-    translation: item.extendedLyrics.find(isDisplayLyric)?.trim() ?? '',
-    active: index === activeDisplayLine?.index,
-    distance: Math.min(Math.abs(index - activeIndex), 3),
-  })).filter((item, index, list) => item.text && list.findIndex(target => target.key === item.key) === index)
+  const rows = lines.map(({ item, index }) => {
+    const nextRaw = lyricLines[index + 1]
+    return {
+      key: `${index}_${item.text}`,
+      text: item.text.trim(),
+      translation: item.extendedLyrics.find(isDisplayLyric)?.trim() ?? '',
+      active: index === activeDisplayLine?.index,
+      distance: Math.min(Math.abs(index - activeIndex), 3),
+      timeMs: typeof item.time === 'number' ? item.time : undefined,
+      nextTimeMs: typeof nextRaw?.time === 'number' ? nextRaw.time : undefined,
+    }
+  }).filter((item, index, list) => item.text && list.findIndex(target => target.key === item.key) === index)
 
   return rows.length ? rows : fallback
 }

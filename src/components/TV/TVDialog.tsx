@@ -6,7 +6,8 @@ import { registerTVBack } from './tvBackManager'
 import { isTVPactModalVisible } from './TVPactModal'
 import { resolveDismissedDialogRequest, resolveInitialDialogButtonIndex } from './tvDialogState'
 import TVText from './TVText'
-import { tvColors, tvSize } from '@/theme/tv'
+import { tvSize } from '@/theme/tv'
+import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 export { resolveDismissedDialogRequest, resolveInitialDialogButtonIndex }
 
@@ -84,15 +85,16 @@ interface TVDialogProps {
 }
 
 // 纯 Pressable 弹窗按钮：不用 Focusable/TVButton/引擎，React state → 条件样式 → 渲染，100% 可靠
-const getToneStyle = (tone?: string): ViewStyle => {
+const getToneStyle = (tone: string | undefined, p: TVPalette): ViewStyle => {
   switch (tone) {
-    case 'danger': return { backgroundColor: 'rgba(255,107,107,0.16)', borderColor: 'rgba(255,107,107,0.42)' }
-    case 'primary': return { backgroundColor: 'rgba(138,173,255,0.22)', borderColor: 'rgba(138,173,255,0.52)' }
-    default: return { backgroundColor: 'rgba(255,255,255,0.09)', borderColor: 'rgba(255,255,255,0.18)' }
+    case 'danger': return { backgroundColor: p.dangerBg, borderColor: p.dangerBorder }
+    case 'primary': return { backgroundColor: p.accentBg, borderColor: p.accentBorder }
+    default: return { backgroundColor: p.pillBg, borderColor: p.border }
   }
 }
 
 const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVDialogProps) => {
+  const palette = useTVTheme()
   const [focusedIdx, setFocusedIdx] = useState(0)
   const focusedIdxRef = useRef(0)
   const buttonsRef = useRef(buttons)
@@ -169,14 +171,16 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
 
   if (!visible) return null
   return (
-    <View style={styles.backdrop}>
-      <View style={styles.card}>
+    <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
+      <View style={[styles.card, { backgroundColor: palette.modalCardBg, borderColor: palette.border }]}>
         <TVText variant="cardTitle" style={styles.title}>{title}</TVText>
-        {message ? <TVText variant="caption" color={tvColors.subtext} style={styles.message}>{message}</TVText> : null}
+        {message ? <TVText variant="caption" color={palette.subtext} style={styles.message}>{message}</TVText> : null}
         <View style={styles.buttonRow}>
           {buttons.map((button, index) => {
             const focused = index === focusedIdx
             const isDanger = button.tone === 'danger'
+            const idleColor = isDanger ? palette.dangerText : (button.tone === 'primary' ? palette.accentText : palette.text)
+            const textColor = focused ? (isDanger ? '#FFFFFF' : palette.focusText) : idleColor
             return (
               <Pressable
                 key={`${button.label}_${index}`}
@@ -188,14 +192,17 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
                 }}
                 style={[
                   styles.btnBase,
-                  getToneStyle(button.tone),
-                  focused && (isDanger ? styles.btnFocusedDanger : styles.btnFocused),
+                  getToneStyle(button.tone, palette),
+                  focused && (isDanger
+                    ? { backgroundColor: palette.focusDangerBg, borderColor: palette.focusRing, transform: [{ scale: 1.05 }] }
+                    : { backgroundColor: palette.focusBg, borderColor: palette.focusRing, transform: [{ scale: 1.05 }] }),
                 ]}
               >
                 <Text
                   style={[
                     styles.btnText,
-                    focused && (isDanger ? styles.btnTextFocusedLight : styles.btnTextFocusedDark),
+                    { color: textColor },
+                    focused && styles.btnTextFocused,
                   ]}
                   numberOfLines={1}
                 >
@@ -234,8 +241,10 @@ export const TVDialogHost = memo(() => {
 const styles: Record<string, ViewStyle | TextStyle> = {
   backdrop: {
     position: 'absolute',
-    top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: 'rgba(2,3,8,0.72)',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 999,
@@ -244,10 +253,8 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   card: {
     width: tvSize(620),
     maxWidth: '86%',
-    backgroundColor: 'rgba(18,20,30,0.98)',
     borderRadius: tvSize(28),
     borderWidth: 1,
-    borderColor: tvColors.border,
     paddingTop: tvSize(30),
     paddingBottom: tvSize(24),
     paddingHorizontal: tvSize(30),
@@ -270,27 +277,11 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'center',
     borderWidth: 2,
   },
-  btnFocused: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
-    transform: [{ scale: 1.05 }],
-  },
-  btnFocusedDanger: {
-    backgroundColor: tvColors.focusDangerBg,
-    borderColor: tvColors.focusRing,
-    transform: [{ scale: 1.05 }],
-  },
   btnText: {
     fontWeight: '800',
     fontSize: tvSize(18),
-    color: '#FFFFFF',
   },
-  btnTextFocusedDark: {
-    color: tvColors.focusText,
-    fontWeight: '900',
-  },
-  btnTextFocusedLight: {
-    color: '#FFFFFF',
+  btnTextFocused: {
     fontWeight: '900',
   },
 }

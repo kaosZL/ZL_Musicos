@@ -5,7 +5,8 @@ import TVText from './TVText'
 import TVTouchBackButton from './TVTouchBackButton'
 import { useSettingValue } from '@/store/setting/hook'
 import { blurActiveTVTarget } from './tvFocusManager'
-import { tvColors, tvSize, tvTokens } from '@/theme/tv'
+import { tvSize, tvTokens } from '@/theme/tv'
+import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 export interface TVTabItem {
   id: string
@@ -27,11 +28,15 @@ interface Props {
   onActiveTabReady?: () => void
 }
 
-const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children'> & { item: TVTabItem, active?: boolean, compact?: boolean }>(({ item, active, compact, ...props }, ref) => (
+const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children'> & { item: TVTabItem, active?: boolean, compact?: boolean, palette: TVPalette }>(({ item, active, compact, palette, ...props }, ref) => (
   <Focusable
     ref={ref}
-    style={[styles.tab, active ? styles.tabActive : null, compact ? styles.tabCompact : null]}
-    focusStyle={styles.tabFocus}
+    style={[
+      styles.tab,
+      active ? { backgroundColor: palette.tabActiveBg, borderColor: palette.tabActiveBorder } : null,
+      compact ? styles.tabCompact : null,
+    ]}
+    focusStyle={[styles.tabFocus, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
     onPress={() => {
       if (item.noop) return
       blurActiveTVTarget()
@@ -46,6 +51,7 @@ const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'childr
         allowFontScaling={false}
         style={[
           styles.tabText,
+          { color: focused ? palette.focusText : (active ? palette.text : palette.tabInactiveText) },
           active ? styles.tabTextActive : null,
           focused ? styles.tabTextFocused : null,
         ]}
@@ -60,6 +66,7 @@ type TabNode = ComponentRef<typeof Focusable> | null
 
 const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredFocus, nextFocusDown, activeTabRef, onActiveTabReady }: Props) => {
   const showTouchBack = useSettingValue('tv.showTouchBackButton')
+  const palette = useTVTheme()
   const { width: screenWidth } = useWindowDimensions()
   const compactNav = screenWidth < 920
   const hideBrandForBack = !!backComponentId && showTouchBack && screenWidth < 900
@@ -81,11 +88,11 @@ const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredF
   return (
     <View style={[styles.root, compactNav ? styles.rootCompact : null]}>
       <View style={[styles.brandWrap, backComponentId && showTouchBack ? styles.brandWrapWithBack : null]}>
-        {backComponentId ? <TVTouchBackButton componentId={backComponentId} /> : null}
+        {backComponentId ? <TVTouchBackButton componentId={backComponentId} light={palette.isLight} /> : null}
         {!hideBrandForBack ? (
           <View style={styles.brandTitleWrap}>
             <TVText variant="brand" numberOfLines={1} allowFontScaling={false}>ZL-Music</TVText>
-            {subtitle ? <TVText variant="caption" numberOfLines={1} allowFontScaling={false} style={styles.subtitle}>{subtitle}</TVText> : null}
+            {subtitle ? <TVText variant="caption" color={palette.dimText} numberOfLines={1} allowFontScaling={false} style={styles.subtitle}>{subtitle}</TVText> : null}
           </View>
         ) : null}
       </View>
@@ -97,6 +104,7 @@ const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredF
               key={item.id}
               active={item.id === activeId}
               compact={compactNav}
+              palette={palette}
               ref={(node: TabNode) => {
                 tabRefs.current[item.id] = node
                 if (item.id === activeId && activeTabRef) {
@@ -124,7 +132,7 @@ const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredF
 
 const styles: Record<string, ViewStyle | TextStyle> = {
   root: {
-    minHeight: tvSize(74),
+    height: tvSize(74),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -148,7 +156,6 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   subtitle: {
     marginTop: tvSize(4),
-    color: tvColors.dimText,
   },
   tabs: {
     flex: 1,
@@ -163,7 +170,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     gap: tvSize(4),
   },
   tab: {
-    minHeight: tvSize(46),
+    height: tvSize(46),
     paddingHorizontal: tvSize(14),
     borderRadius: tvTokens.radiusPill,
     alignItems: 'center',
@@ -171,30 +178,21 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     borderWidth: 2,
     borderColor: 'transparent',
   },
-  tabActive: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderColor: 'rgba(255,255,255,0.22)',
-  },
   tabCompact: {
     paddingHorizontal: tvSize(9),
   },
-  // Apple tvOS 顶栏聚焦态：实心纯白胶囊 + 深墨黑粗字 + 轻弹突出
+  // Apple tvOS 顶栏聚焦态：高对比实心胶囊 + 轻弹突出（颜色随暗/亮主题自动反色）
   tabFocus: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
     transform: [{ scale: 1.04 }],
   },
   tabText: {
-    color: 'rgba(247,248,251,0.72)',
     fontSize: tvTokens.nav,
     fontWeight: '700',
   },
   tabTextActive: {
-    color: tvColors.text,
     fontWeight: '800',
   },
   tabTextFocused: {
-    color: tvColors.focusText,
     fontWeight: '900',
   },
 }

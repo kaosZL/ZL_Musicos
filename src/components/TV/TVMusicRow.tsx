@@ -2,7 +2,8 @@ import { forwardRef, memo, useCallback, useEffect, useRef, useState, type Compon
 import { View, type ImageStyle, type ViewStyle } from 'react-native'
 import Image from '@/components/common/Image'
 import { getPicUrl } from '@/core/music/online'
-import { tvColors, tvSize } from '@/theme/tv'
+import { tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 import Focusable from './Focusable'
 import TVText from './TVText'
 
@@ -43,6 +44,7 @@ const TVMusicRow = forwardRef<any, Props>(({
   onTVFocusChange,
   ...props
 }, ref) => {
+  const palette = useTVTheme()
   const showArt = image !== undefined || lazyMusicInfo !== undefined
   // 封面初始值直接用歌曲数据自带的专辑图（v1.9.25·239 实测：播放列表仍首字——队列条目
   // 是拍平形状 .pic，歌单/详情条目是 meta.picUrl，两个都要读）；没有的再走聚焦时的
@@ -62,7 +64,7 @@ const TVMusicRow = forwardRef<any, Props>(({
   }, [initialImage, lazyKey])
 
   const triggerLazyPicLoad = useCallback(() => {
-    if (!lazyMusicInfo || !lazyKey || resolvedImage || loadedKeyRef.current === lazyKey) return
+    if (!lazyMusicInfo || !lazyKey || !!resolvedImage || loadedKeyRef.current === lazyKey) return
     loadedKeyRef.current = lazyKey
     const requestKey = lazyKey
     void getPicUrl({ musicInfo: lazyMusicInfo, isRefresh: false, allowToggleSource: false }).then((url) => {
@@ -84,8 +86,13 @@ const TVMusicRow = forwardRef<any, Props>(({
   return (
     <Focusable
       ref={ref}
-      style={[styles.root, active ? styles.active : null, style]}
-      focusStyle={styles.focus}
+      style={[
+        styles.root,
+        { backgroundColor: palette.rowBg, borderColor: palette.isLight ? palette.line : 'transparent' },
+        active ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
+        style,
+      ]}
+      focusStyle={{ backgroundColor: palette.focusBg, borderColor: palette.focusRing }}
       {...props}
       onFocus={handleRowFocus}
       onTVFocusChange={handleRowTVFocusChange}
@@ -93,24 +100,30 @@ const TVMusicRow = forwardRef<any, Props>(({
       {focused => (
         <>
           <View style={styles.indexBox}>
-            <TVText variant="body" color={focused ? tvColors.focusAccent : (active ? tvColors.primaryHigh : tvColors.dimText)} style={focused ? styles.indexFocused : undefined}>
+            <TVText variant="body" color={focused ? palette.focusAccent : (active ? palette.accentText : palette.dimText)} style={focused ? styles.indexFocused : undefined}>
               {typeof index === 'number' ? String(index + 1).padStart(2, '0') : '\u266b'}
             </TVText>
           </View>
           {showArt ? (
-            <View style={[styles.art, focused ? styles.artFocused : null]}>
+            <View
+              style={[
+                styles.art,
+                { backgroundColor: palette.coverSurface, borderColor: palette.line },
+                focused ? { backgroundColor: palette.isLight ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.08)', borderColor: palette.isLight ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.14)' } : null,
+              ]}
+            >
               {resolvedImage
                 ? <Image url={resolvedImage} resizeMode="cover" style={styles.artImage as ImageStyle} />
-                : <TVText variant="body" style={[styles.artPlaceholder, focused ? styles.artPlaceholderFocused : null]}>{artFallback === 'icon' ? '♪' : title.slice(0, 1)}</TVText>}
+                : <TVText variant="body" color={focused ? palette.focusAccent : palette.accentText} style={styles.artPlaceholder}>{artFallback === 'icon' ? '♪' : title.slice(0, 1)}</TVText>}
             </View>
           ) : null}
           <View style={styles.info}>
-            <TVText variant="cardTitle" color={focused ? tvColors.focusText : tvColors.text} numberOfLines={1}>{title}</TVText>
-            {subtitle ? <TVText variant="caption" color={focused ? tvColors.focusSubtext : tvColors.subtext} style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
+            <TVText variant="cardTitle" color={focused ? palette.focusText : palette.text} numberOfLines={1}>{title}</TVText>
+            {subtitle ? <TVText variant="caption" color={focused ? palette.focusSubtext : palette.subtext} style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
           </View>
           <View style={styles.meta}>
-            {badge ? <TVText variant="caption" color={focused ? tvColors.focusAccent : tvColors.primaryHigh} style={focused ? styles.badgeFocused : undefined} numberOfLines={1}>{badge}</TVText> : null}
-            {meta ? <TVText variant="caption" color={focused ? tvColors.focusSubtext : tvColors.subtext} style={styles.metaText} numberOfLines={1}>{meta}</TVText> : null}
+            {badge ? <TVText variant="caption" color={focused ? palette.focusAccent : palette.accentText} style={focused ? styles.badgeFocused : undefined} numberOfLines={1}>{badge}</TVText> : null}
+            {meta ? <TVText variant="caption" color={focused ? palette.focusSubtext : palette.subtext} style={styles.metaText} numberOfLines={1}>{meta}</TVText> : null}
           </View>
         </>
       )}
@@ -131,18 +144,7 @@ const styles: Record<string, ViewStyle | any> = {
     alignItems: 'center',
     alignSelf: 'stretch',
     width: '100%',
-    backgroundColor: 'rgba(20,24,36,0.55)',
     borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  // Apple Music TV 列表高亮行：纯白高对比底 + 深墨黑字，不加 scale 以防 FlatList 列表裁切错位
-  focus: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
-  },
-  active: {
-    backgroundColor: tvColors.surfaceRed,
-    borderColor: 'rgba(138,173,255,0.28)',
   },
   indexBox: {
     width: tvSize(50),
@@ -158,24 +160,14 @@ const styles: Record<string, ViewStyle | any> = {
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: tvSize(16),
-    backgroundColor: tvColors.surfaceWarm,
     borderWidth: 1,
-    borderColor: tvColors.line,
-  },
-  artFocused: {
-    backgroundColor: 'rgba(15,23,42,0.08)',
-    borderColor: 'rgba(15,23,42,0.14)',
   },
   artImage: {
     width: '100%',
     height: '100%',
   },
   artPlaceholder: {
-    color: tvColors.primaryHigh,
     fontWeight: '900',
-  },
-  artPlaceholderFocused: {
-    color: tvColors.focusAccent,
   },
   info: {
     flex: 1,

@@ -2,7 +2,8 @@ import { forwardRef, memo, useMemo, useRef, type ComponentProps, type ComponentR
 import { View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import Focusable from './Focusable'
 import TVText from './TVText'
-import { tvColors, tvFont, tvSize } from '@/theme/tv'
+import { tvFont, tvSize } from '@/theme/tv'
+import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 import { tvText } from '@/screens/TV/labels'
 
 interface Props {
@@ -23,15 +24,22 @@ const rows = [
   ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
 ]
 
-const Key = forwardRef<ComponentRef<typeof Focusable>, Omit<ComponentProps<typeof Focusable>, 'children'> & { label: string, wide?: boolean }>(({ label, wide, onPress, ...props }, ref) => (
-  <Focusable ref={ref} style={[styles.key, wide ? styles.keyWide : null]} focusStyle={styles.keyFocused} onPress={onPress} {...props}>
+const Key = forwardRef<ComponentRef<typeof Focusable>, Omit<ComponentProps<typeof Focusable>, 'children'> & { label: string, wide?: boolean, palette: TVPalette }>(({ label, wide, palette, onPress, ...props }, ref) => (
+  <Focusable
+    ref={ref}
+    style={[styles.key, { backgroundColor: palette.pillBg, borderColor: palette.border }, wide ? styles.keyWide : null]}
+    focusStyle={[styles.keyFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
+    onPress={onPress}
+    {...props}
+  >
     {focused => (
-      <TVText variant="body" style={[styles.keyText, focused ? styles.keyTextFocused : null]}>{label}</TVText>
+      <TVText variant="body" color={focused ? palette.focusText : palette.text} style={styles.keyText}>{label}</TVText>
     )}
   </Focusable>
 ))
 
 const TVSearchKeyboard = ({ onKeyPress, onBackspace, onClear, onSubmit, firstKeyRef, onFirstKeyReady, nextFocusUp, topRowFocusUpTargets, nextFocusRight }: Props) => {
+  const palette = useTVTheme()
   const keyRows = useMemo(() => [...rows, [tvText.space, tvText.backspace, tvText.clear, tvText.search]], [])
   const keyRefs = useRef<Record<string, ComponentRef<typeof Focusable> | null>>({})
   // 已通知过 onFirstKeyReady 的节点，用于去重。
@@ -84,6 +92,7 @@ const TVSearchKeyboard = ({ onKeyPress, onBackspace, onClear, onSubmit, firstKey
               ref={bindKeyRef(rowIndex, colIndex) as any}
               label={key}
               wide={rowIndex === keyRows.length - 1}
+              palette={palette}
               onPress={getKeyPress(key)}
               nextFocusLeft={getKeyHandle(rowIndex, colIndex - 1) ?? getKeyHandle(rowIndex, colIndex) ?? undefined}
               nextFocusRight={getKeyHandle(rowIndex, colIndex + 1) ?? nextFocusRight ?? getKeyHandle(rowIndex, colIndex) ?? undefined}
@@ -100,11 +109,10 @@ const TVSearchKeyboard = ({ onKeyPress, onBackspace, onClear, onSubmit, firstKey
 const styles: Record<string, ViewStyle | TextStyle> = {
   root: { gap: tvSize(5) },
   row: { flexDirection: 'row', gap: tvSize(4) },
-  key: { width: tvSize(32), height: tvSize(30), borderRadius: tvSize(15), backgroundColor: 'rgba(255,255,255,0.10)', borderWidth: 1, borderColor: tvColors.border, alignItems: 'center', justifyContent: 'center' },
+  key: { width: tvSize(32), height: tvSize(30), borderRadius: tvSize(15), borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   keyWide: { width: tvSize(82) },
-  keyFocused: { backgroundColor: tvColors.focusBg, borderColor: tvColors.focusRing, transform: [{ scale: 1.08 }] },
-  keyText: { fontWeight: '900', fontSize: tvFont(15), color: tvColors.text },
-  keyTextFocused: { color: tvColors.focusText },
+  keyFocused: { transform: [{ scale: 1.08 }] },
+  keyText: { fontWeight: '900', fontSize: tvFont(15) },
 }
 
 export default memo(TVSearchKeyboard)

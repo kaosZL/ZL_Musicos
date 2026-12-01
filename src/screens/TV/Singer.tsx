@@ -11,6 +11,8 @@ import Focusable from '@/components/TV/Focusable'
 import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
 import Image from '@/components/common/Image'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
+import { useSettingValue } from '@/store/setting/hook'
 import { pushTVDetailScreen, pushTVPlayerScreen } from '@/navigation/navigation'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
@@ -62,6 +64,8 @@ const shuffleList = <T,>(items: T[]): T[] => {
 }
 
 function TVSinger({ componentId, payload }: Props) {
+  const palette = useTVTheme()
+  const showTouchBack = !!useSettingValue('tv.showTouchBackButton')
   const [resolvedSinger, setResolvedSinger] = useState<TVSingerDetail>(() => ({
     id: payload.id ?? '',
     source: payload.source ?? 'tx',
@@ -87,7 +91,8 @@ function TVSinger({ componentId, payload }: Props) {
   const [albumTotal, setAlbumTotal] = useState(payload.albumCount ?? 0)
   const [albumsLoading, setAlbumsLoading] = useState(false)
   const [albumsLoadedKey, setAlbumsLoadedKey] = useState('')
-  const [albumCols, setAlbumCols] = useState(4)
+  const [albumCols, setAlbumCols] = useState(5)
+  const [albumCardWidth, setAlbumCardWidth] = useState(tvSize(218))
 
   const [followedList, setFollowedList] = useState<TVSingerSummary[]>([])
   const [lovedIds, setLovedIds] = useState<Set<string>>(() => new Set())
@@ -104,7 +109,6 @@ function TVSinger({ componentId, payload }: Props) {
   const bioScrollYRef = useRef(0)
 
   const headerBackRef = useRef<FocusNode>(null)
-  const headerPlayerRef = useRef<FocusNode>(null)
   const playAllFocus = useTVFocusRef()
   const followFocus = useTVFocusRef()
   const radioFocus = useTVFocusRef()
@@ -422,18 +426,26 @@ function TVSinger({ componentId, payload }: Props) {
     } catch { /* ignore */ }
   }
 
+  // 单击歌曲：仅将该首追加并播放，不把整张歌手歌单塞进播放列表
   const handleAppendSingle = async(item: LX.Music.MusicInfoOnline) => {
-    const currentList = await getListMusics(LIST_IDS.TEMP)
-    let idx = currentList.findIndex(m => m.id === item.id)
-    if (idx < 0) {
-      await setTempList(`append_singer_song__${item.id}`, [...currentList, item] as LX.Music.MusicInfoOnline[])
-      idx = currentList.length
+    if (playingGuardRef.current) return
+    playingGuardRef.current = true
+    try {
+      const currentList = await getListMusics(LIST_IDS.TEMP)
+      let idx = currentList.findIndex(m => m.id === item.id)
+      if (idx < 0) {
+        await setTempList(`append_singer_song__${item.id}`, [...currentList, item] as LX.Music.MusicInfoOnline[])
+        idx = currentList.length
+      }
+      await playList(LIST_IDS.TEMP, idx)
+      if (!mountedRef.current) return
+      pushTVPlayerScreen(componentId)
+    } finally {
+      playingGuardRef.current = false
     }
-    await playList(LIST_IDS.TEMP, idx)
-    pushTVPlayerScreen(componentId)
   }
 
-  const openSongMenu = (item: LX.Music.MusicInfoOnline) => {
+  const openSongMenu = (item: LX.Music.MusicInfoOnline, index: number) => {
     const loved = lovedIds.has(item.id)
     setLocalDialog({
       title: item.name,
@@ -445,9 +457,9 @@ function TVSinger({ componentId, payload }: Props) {
           onPress: () => { void handleToggleSongLove(item) },
         },
         {
-          label: '追加并播放',
+          label: '从此首起播全部',
           tone: 'dark',
-          onPress: () => { void handleAppendSingle(item) },
+          onPress: () => { void handlePlayAll(index) },
         },
         { label: '取消', tone: 'ghost' },
       ],
@@ -513,7 +525,7 @@ function TVSinger({ componentId, payload }: Props) {
     bioScrollRef.current?.scrollTo({ y: next, animated: true })
   }
 
-  const headerBackHandle = headerBackRef.current ? (findNodeHandle(headerBackRef.current) ?? undefined) : undefined
+  const headerBackHandle = showTouchBack && headerBackRef.current ? (findNodeHandle(headerBackRef.current) ?? undefined) : undefined
   const playAllHandle = playAllFocus.getNodeHandle() ?? undefined
   const followHandle = followFocus.getNodeHandle() ?? undefined
   const radioHandle = radioFocus.getNodeHandle() ?? undefined
@@ -552,33 +564,32 @@ function TVSinger({ componentId, payload }: Props) {
         componentId={componentId}
         breadcrumb={breadcrumb}
         backButtonRef={headerBackRef}
-        playerButtonRef={headerPlayerRef}
         onReady={queueFocusRefresh}
         nextFocusDown={playAllHandle}
       />
 
       <View style={styles.heroCard}>
-        <View style={styles.avatarRing}>
+        <View style={[styles.avatarRing, { backgroundColor: palette.coverSurface, borderColor: palette.border }]}>
           {resolvedSinger.avatar
             ? <Image url={resolvedSinger.avatar} style={styles.avatarImg as ImageStyle} resizeMode="cover" />
-            : <TVText variant="pageTitle" color={tvColors.primaryHigh} style={styles.avatarFallback}>{resolvedSinger.name.slice(0, 1)}</TVText>}
+            : <TVText variant="pageTitle" color={palette.accentText} style={styles.avatarFallback}>{resolvedSinger.name.slice(0, 1)}</TVText>}
         </View>
 
         <View style={styles.heroInfo}>
           <View style={styles.nameRow}>
             <TVText variant="pageTitle" style={styles.singerName} numberOfLines={1}>{resolvedSinger.name}</TVText>
             {resolvedSinger.alias ? (
-              <TVText variant="caption" color={tvColors.dimText} numberOfLines={1} style={styles.aliasText}>
+              <TVText variant="caption" color={palette.dimText} numberOfLines={1} style={styles.aliasText}>
                 {resolvedSinger.alias}
               </TVText>
             ) : null}
           </View>
-          <TVText variant="caption" style={styles.bioExcerpt} numberOfLines={2}>
+          <TVText variant="caption" color={palette.subtext} style={styles.bioExcerpt} numberOfLines={2}>
             {resolving
               ? '正在加载歌手信息…'
-              : (resolveError || resolvedSinger.bio || '点击下方歌曲即可播放，长按歌曲可快速收藏或追加至播放列表。')}
+              : (resolveError || resolvedSinger.bio || '按 OK 播放单曲，长按 OK 可收藏或从此首起播全部歌曲。')}
           </TVText>
-          <TVText variant="caption" color={tvColors.primaryHigh} style={styles.statsLine} numberOfLines={1}>
+          <TVText variant="caption" color={palette.accentText} style={styles.statsLine} numberOfLines={1}>
             {statsParts.join('    ')}
           </TVText>
 
@@ -621,13 +632,17 @@ function TVSinger({ componentId, payload }: Props) {
         </View>
       </View>
 
-      <TVGlassPanel style={styles.contentPanel}>
+      <TVGlassPanel style={[styles.contentPanel, { backgroundColor: palette.panelBg, borderColor: palette.border }]}>
         <View style={styles.subTabBar}>
           <View style={styles.subTabLeft}>
             <Focusable
               ref={tabSongsFocus.ref as any}
-              style={[styles.subTab, activeTab === 'songs' ? styles.subTabActive : null]}
-              focusStyle={styles.subTabFocused}
+              style={[
+                styles.subTab,
+                { backgroundColor: palette.subtleBg },
+                activeTab === 'songs' ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
+              ]}
+              focusStyle={[styles.subTabFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
               onPress={() => { handleTabChange('songs') }}
               nextFocusUp={playAllHandle ?? tabSongsHandle}
               nextFocusLeft={tabSongsHandle}
@@ -637,6 +652,7 @@ function TVSinger({ componentId, payload }: Props) {
               {focused => (
                 <TVText
                   variant="body"
+                  color={focused ? palette.focusText : (activeTab === 'songs' ? palette.accentText : palette.subtext)}
                   style={[
                     styles.subTabText,
                     activeTab === 'songs' ? styles.subTabTextActive : null,
@@ -650,8 +666,12 @@ function TVSinger({ componentId, payload }: Props) {
 
             <Focusable
               ref={tabAlbumsFocus.ref as any}
-              style={[styles.subTab, activeTab === 'albums' ? styles.subTabActive : null]}
-              focusStyle={styles.subTabFocused}
+              style={[
+                styles.subTab,
+                { backgroundColor: palette.subtleBg },
+                activeTab === 'albums' ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
+              ]}
+              focusStyle={[styles.subTabFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
               onPress={() => { handleTabChange('albums') }}
               nextFocusUp={playAllHandle ?? tabAlbumsHandle}
               nextFocusLeft={tabSongsHandle}
@@ -661,6 +681,7 @@ function TVSinger({ componentId, payload }: Props) {
               {focused => (
                 <TVText
                   variant="body"
+                  color={focused ? palette.focusText : (activeTab === 'albums' ? palette.accentText : palette.subtext)}
                   style={[
                     styles.subTabText,
                     activeTab === 'albums' ? styles.subTabTextActive : null,
@@ -674,8 +695,12 @@ function TVSinger({ componentId, payload }: Props) {
 
             <Focusable
               ref={tabBioFocus.ref as any}
-              style={[styles.subTab, activeTab === 'bio' ? styles.subTabActive : null]}
-              focusStyle={styles.subTabFocused}
+              style={[
+                styles.subTab,
+                { backgroundColor: palette.subtleBg },
+                activeTab === 'bio' ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
+              ]}
+              focusStyle={[styles.subTabFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
               onPress={() => { handleTabChange('bio') }}
               nextFocusUp={playAllHandle ?? tabBioHandle}
               nextFocusLeft={tabAlbumsHandle}
@@ -685,6 +710,7 @@ function TVSinger({ componentId, payload }: Props) {
               {focused => (
                 <TVText
                   variant="body"
+                  color={focused ? palette.focusText : (activeTab === 'bio' ? palette.accentText : palette.subtext)}
                   style={[
                     styles.subTabText,
                     activeTab === 'bio' ? styles.subTabTextActive : null,
@@ -701,8 +727,12 @@ function TVSinger({ componentId, payload }: Props) {
             <View style={styles.sortGroup}>
               <Focusable
                 ref={bindSortHotRef as any}
-                style={[styles.sortPill, sort === 'hot' ? styles.sortPillActive : null]}
-                focusStyle={styles.sortPillFocused}
+                style={[
+                  styles.sortPill,
+                  { backgroundColor: palette.pillBg, borderColor: palette.border },
+                  sort === 'hot' ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
+                ]}
+                focusStyle={[styles.sortPillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
                 onPress={() => { setSort('hot') }}
                 nextFocusUp={radioHandle ?? playAllHandle ?? sortHotHandle}
                 nextFocusLeft={tabBioHandle}
@@ -712,6 +742,7 @@ function TVSinger({ componentId, payload }: Props) {
                 {focused => (
                   <TVText
                     variant="caption"
+                    color={focused ? palette.focusText : (sort === 'hot' ? palette.accentText : palette.subtext)}
                     style={[
                       styles.sortText,
                       sort === 'hot' ? styles.sortTextActive : null,
@@ -724,8 +755,12 @@ function TVSinger({ componentId, payload }: Props) {
               </Focusable>
               <Focusable
                 ref={bindSortLatestRef as any}
-                style={[styles.sortPill, sort === 'latest' ? styles.sortPillActive : null]}
-                focusStyle={styles.sortPillFocused}
+                style={[
+                  styles.sortPill,
+                  { backgroundColor: palette.pillBg, borderColor: palette.border },
+                  sort === 'latest' ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
+                ]}
+                focusStyle={[styles.sortPillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
                 onPress={() => { setSort('latest') }}
                 nextFocusUp={radioHandle ?? playAllHandle ?? sortLatestHandle}
                 nextFocusLeft={sortHotHandle}
@@ -735,6 +770,7 @@ function TVSinger({ componentId, payload }: Props) {
                 {focused => (
                   <TVText
                     variant="caption"
+                    color={focused ? palette.focusText : (sort === 'latest' ? palette.accentText : palette.subtext)}
                     style={[
                       styles.sortText,
                       sort === 'latest' ? styles.sortTextActive : null,
@@ -751,11 +787,11 @@ function TVSinger({ componentId, payload }: Props) {
 
         {activeTab === 'songs' ? (
           <>
-            <View style={styles.tableHeader}>
-              <TVText variant="caption" color={tvColors.dimText} style={styles.colIndex}>#</TVText>
-              <TVText variant="caption" color={tvColors.dimText} style={styles.colSong}>歌曲</TVText>
-              <TVText variant="caption" color={tvColors.dimText} style={styles.colAlbum}>专辑</TVText>
-              <TVText variant="caption" color={tvColors.dimText} style={styles.colTime}>时长</TVText>
+            <View style={[styles.tableHeader, { borderBottomColor: palette.line }]}>
+              <TVText variant="caption" color={palette.dimText} style={styles.colIndex}>#</TVText>
+              <TVText variant="caption" color={palette.dimText} style={styles.colSong}>歌曲</TVText>
+              <TVText variant="caption" color={palette.dimText} style={styles.colAlbum}>专辑</TVText>
+              <TVText variant="caption" color={palette.dimText} style={styles.colTime}>时长</TVText>
             </View>
             <FlatList
               ref={listRef}
@@ -795,8 +831,8 @@ function TVSinger({ componentId, payload }: Props) {
                 return (
                   <Focusable
                     ref={bindSongRef(key, index === 0) as any}
-                    style={styles.songRow}
-                    focusStyle={styles.songRowFocused}
+                    style={[styles.songRow, { backgroundColor: palette.subtleBg, borderColor: palette.isLight ? palette.line : 'transparent' }]}
+                    focusStyle={{ backgroundColor: palette.focusBg, borderColor: palette.focusRing }}
                     onTVFocusChange={focused => {
                       if (focused) {
                         const pending = pendingLoadMoreTargetRef.current
@@ -804,8 +840,8 @@ function TVSinger({ componentId, payload }: Props) {
                         listRef.current?.scrollToOffset({ offset: index === 0 ? 0 : Math.max(0, index * ITEM_STRIDE - ITEM_STRIDE), animated: true })
                       }
                     }}
-                    onPress={() => { void handlePlayAll(index) }}
-                    onLongPress={() => { openSongMenu(item) }}
+                    onPress={() => { void handleAppendSingle(item) }}
+                    onLongPress={() => { openSongMenu(item, index) }}
                     nextFocusUp={index === 0 ? (tabSongsHandle ?? playAllHandle ?? selfHandle) : (getSongHandle(prevKey) ?? undefined)}
                     nextFocusLeft={selfHandle}
                     nextFocusRight={selfHandle}
@@ -816,7 +852,7 @@ function TVSinger({ componentId, payload }: Props) {
                         <View style={styles.colIndexWrap}>
                           <TVText
                             variant="caption"
-                            color={isLoved ? (focused ? '#DC2626' : '#FF6B6B') : (focused ? tvColors.focusAccent : tvColors.dimText)}
+                            color={isLoved ? (focused ? '#EF4444' : '#FF5B5B') : (focused ? palette.focusAccent : palette.dimText)}
                             style={styles.indexText}
                             numberOfLines={1}
                           >
@@ -825,7 +861,7 @@ function TVSinger({ componentId, payload }: Props) {
                         </View>
                         <TVText
                           variant="body"
-                          color={focused ? tvColors.focusText : tvColors.text}
+                          color={focused ? palette.focusText : palette.text}
                           style={[styles.colSong, styles.songName, focused ? styles.songNameFocused : null]}
                           numberOfLines={1}
                         >
@@ -833,7 +869,7 @@ function TVSinger({ componentId, payload }: Props) {
                         </TVText>
                         <TVText
                           variant="caption"
-                          color={focused ? tvColors.focusSubtext : tvColors.subtext}
+                          color={focused ? palette.focusSubtext : palette.subtext}
                           style={styles.colAlbum}
                           numberOfLines={1}
                         >
@@ -841,7 +877,7 @@ function TVSinger({ componentId, payload }: Props) {
                         </TVText>
                         <TVText
                           variant="caption"
-                          color={focused ? tvColors.focusSubtext : tvColors.dimText}
+                          color={focused ? palette.focusSubtext : palette.dimText}
                           style={styles.colTime}
                           numberOfLines={1}
                         >
@@ -872,11 +908,13 @@ function TVSinger({ componentId, payload }: Props) {
               <View
                 style={styles.albumGrid}
                 onLayout={e => {
-                  const w = e.nativeEvent.layout.width
-                  const cardW = tvSize(210) + tvSize(16)
+                  const usableW = Math.max(0, e.nativeEvent.layout.width - 2)
+                  const minCardW = tvSize(190)
                   const gap = tvSize(16)
-                  const nextCols = Math.max(1, Math.floor((w + gap) / (cardW + gap)))
+                  const nextCols = Math.max(2, Math.floor((usableW + gap) / (minCardW + gap)))
+                  const nextWidth = Math.max(120, Math.floor((usableW - gap * (nextCols - 1)) / nextCols))
                   setAlbumCols(prev => (prev === nextCols ? prev : nextCols))
+                  setAlbumCardWidth(prev => (Math.abs(prev - nextWidth) <= 1 ? prev : nextWidth))
                 }}
               >
                 {albums.map((album, index) => {
@@ -901,6 +939,7 @@ function TVSinger({ componentId, payload }: Props) {
                       meta={album.songCount ? `${album.songCount} 首` : '打开专辑'}
                       image={album.cover ? album.cover : null}
                       size="medium"
+                      cardWidth={albumCardWidth}
                       tint={index % 2 ? tvColors.purple : tvColors.primary}
                       coverFallback="music"
                       onFocus={() => { revealAlbumRow(album.id, index) }}
@@ -927,7 +966,7 @@ function TVSinger({ componentId, payload }: Props) {
               contentContainerStyle={styles.bioContent}
             >
               <TVText variant="cardTitle" style={styles.bioHeading}>{`${resolvedSinger.name} · 歌手简介`}</TVText>
-              <TVText variant="body" color={tvColors.subtext} style={styles.bioFullText}>
+              <TVText variant="body" color={palette.subtext} style={styles.bioFullText}>
                 {resolvedSinger.bio || '该歌手暂无详细简介信息。'}
               </TVText>
             </ScrollView>
@@ -988,11 +1027,9 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     height: tvSize(158),
     borderRadius: tvSize(79),
     overflow: 'hidden',
-    backgroundColor: tvColors.surfaceWarm,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.32)',
     flexShrink: 0,
   },
   avatarImg: { width: '100%', height: '100%' },
@@ -1018,7 +1055,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   },
   bioExcerpt: {
     marginTop: tvSize(6),
-    color: tvColors.subtext,
     lineHeight: tvFont(20),
   },
   statsLine: {
@@ -1041,8 +1077,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     paddingHorizontal: tvSize(22),
     paddingTop: tvSize(14),
     paddingBottom: tvSize(12),
-    backgroundColor: 'rgba(10,14,24,0.58)',
-    borderColor: 'rgba(255,255,255,0.20)',
   },
   subTabBar: {
     flexDirection: 'row',
@@ -1057,36 +1091,25 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     gap: tvSize(10),
   },
   subTab: {
-    minHeight: tvSize(38),
+    height: tvSize(40),
     paddingHorizontal: tvSize(16),
-    paddingVertical: tvSize(6),
     borderRadius: 999,
     borderWidth: 2,
     borderColor: 'transparent',
-    backgroundColor: 'rgba(255,255,255,0.05)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  subTabActive: {
-    backgroundColor: 'rgba(138,173,255,0.18)',
-    borderColor: 'rgba(138,173,255,0.48)',
-  },
   subTabFocused: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
     transform: [{ scale: 1.04 }],
   },
   subTabText: {
     fontSize: tvFont(17),
     fontWeight: '700',
-    color: tvColors.subtext,
   },
   subTabTextActive: {
-    color: tvColors.primaryHigh,
     fontWeight: '800',
   },
   subTabTextFocused: {
-    color: tvColors.focusText,
     fontWeight: '900',
   },
   sortGroup: {
@@ -1095,34 +1118,25 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     gap: tvSize(8),
   },
   sortPill: {
-    minHeight: tvSize(34),
+    height: tvSize(36),
     paddingHorizontal: tvSize(14),
     borderRadius: 999,
     borderWidth: 2,
-    borderColor: tvColors.border,
-    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sortPillActive: {
-    backgroundColor: 'rgba(138,173,255,0.20)',
-    borderColor: 'rgba(138,173,255,0.52)',
-  },
   sortPillFocused: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
     transform: [{ scale: 1.04 }],
   },
-  sortText: { color: tvColors.subtext, fontWeight: '700' },
-  sortTextActive: { color: tvColors.primaryHigh, fontWeight: '800' },
-  sortTextFocused: { color: tvColors.focusText, fontWeight: '900' },
+  sortText: { fontWeight: '700' },
+  sortTextActive: { fontWeight: '800' },
+  sortTextFocused: { fontWeight: '900' },
   tableHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: tvSize(16),
     paddingBottom: tvSize(8),
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.08)',
   },
   list: { flex: 1 },
   listContent: { paddingTop: tvSize(6), paddingBottom: tvSize(14), gap: ROW_GAP },
@@ -1132,13 +1146,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     paddingHorizontal: tvSize(16),
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.045)',
     borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  songRowFocused: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
   },
   colIndex: { width: tvSize(48) },
   colIndexWrap: { width: tvSize(48), justifyContent: 'center' },

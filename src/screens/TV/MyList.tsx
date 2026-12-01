@@ -5,10 +5,13 @@ import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVPosterCard from '@/components/TV/TVPosterCard'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
-import Focusable from '@/components/TV/Focusable'
+import type Focusable from '@/components/TV/Focusable'
 import { tvColors, tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 import { useMyList } from '@/store/list/hook'
 import { getListMusics } from '@/core/list'
+import { getPicUrl } from '@/core/music/online'
+import { getTVUserListCovers, resolvePlaylistCover, saveTVUserListCover, subscribeTVUserListCovers } from '@/core/tvListCovers'
 import { debugLog } from '@/utils/nativeModules/utils'
 import { LIST_IDS } from '@/config/constant'
 import { usePlayerMusicInfo } from '@/store/player/hook'
@@ -32,6 +35,7 @@ let lastSonglistResultCache: SonglistResult | null = null
 const PANEL_PADDING = tvSize(28)
 
 function TVMyList({ componentId }: { componentId: string }) {
+  const palette = useTVTheme()
   const musicInfo = usePlayerMusicInfo()
   const allLists = useMyList()
   // 「我的歌单」只展示用户自己建的（含手机导入的）列表，试听列表/我的收藏不在这里重复出现
@@ -42,21 +46,46 @@ function TVMyList({ componentId }: { componentId: string }) {
   // 卡片带歌曲数：自动命名的歌单名几乎一样，没数量分不出哪张是哪张（09-19 实测：加完歌不知道加到哪张了）；
   // 歌单内容/列表结构变化时实时重算，从播放列表加完歌回本页，数量立刻更新
   const [songCounts, setSongCounts] = useState<Record<string, number>>({})
-  // 卡片封面：取每个歌单第一首歌的专辑图（没有则保持占位图）；「我的收藏」一并计数（09-20 需求）
+  // 卡片封面：优先取收藏时保存的歌单封面 → 歌单内第一首带封面的歌曲 → 异步向平台补拉首曲封面并持久化
   const [cardCovers, setCardCovers] = useState<Record<string, string>>({})
+  const [savedCovers, setSavedCovers] = useState<Record<string, string>>({})
+  useEffect(() => subscribeTVUserListCovers(setSavedCovers), [])
+
   useEffect(() => {
     let mounted = true
     const load = async() => {
+      const storedCovers = await getTVUserListCovers()
       const targetIds = [LIST_IDS.LOVE, ...userSonglists.map(list => list.id)]
+      const missingOnline: Array<{ listId: string, music: LX.Music.MusicInfoOnline }> = []
       const results = await Promise.all(targetIds.map(async(id): Promise<[string, number, string]> => {
         const musics = await getListMusics(id)
-        const first = musics[0] as unknown as { meta?: { picUrl?: string | null } } | undefined
-        const pic = first?.meta?.picUrl ?? ''
+        // 「我的收藏」不读持久化封面，始终跟随当前收藏歌曲（清空后自动回退音符图标）
+        const savedForId = id === LIST_IDS.LOVE ? undefined : storedCovers[id]
+        const pic = resolvePlaylistCover(
+          savedForId,
+          musics as unknown as ReadonlyArray<{ meta?: { picUrl?: string | null }, pic?: string | null }>,
+        )
+        if (!pic && musics.length) {
+          const firstOnline = musics.find((m): m is LX.Music.MusicInfoOnline => m.source !== 'local')
+          if (firstOnline) missingOnline.push({ listId: id, music: firstOnline })
+        }
         return [id, musics.length, pic]
       }))
       if (!mounted) return
       setSongCounts(Object.fromEntries(results.map(([id, count]) => [id, count])))
       setCardCovers(Object.fromEntries(results.map(([id, , pic]) => [id, pic])))
+      // 对歌单内歌曲不自带 picUrl 的平台（如部分 KW/KG 收藏歌单），静默补拉首曲真实专辑图并缓存
+      for (const entry of missingOnline.slice(0, 6)) {
+        void getPicUrl({ musicInfo: entry.music, listId: entry.listId, isRefresh: false, allowToggleSource: false })
+          .then(url => {
+            if (!mounted || !url) return
+            setCardCovers(prev => (prev[entry.listId] ? prev : { ...prev, [entry.listId]: url }))
+            if (entry.listId !== LIST_IDS.LOVE) {
+              void saveTVUserListCover(entry.listId, url)
+            }
+          })
+          .catch(() => {})
+      }
     }
     void load()
     const handleMusicUpdate = (ids: string[]) => {
@@ -92,6 +121,7 @@ function TVMyList({ componentId }: { componentId: string }) {
   const panelTopRef = useRef(0) // 面板在「滚动内容」坐标系里的 y（onLayout 挂在 ScrollView 直接子节点）
   const cardBoxes = useRef<Record<string, { y: number, height: number }>>({})
   const [gridCols, setGridCols] = useState(4)
+  const [gridCardWidth, setGridCardWidth] = useState(tvSize(226))
 
   const recordCardBox = (key: string, y: number, height: number) => {
     const prev = cardBoxes.current[key]
@@ -206,9 +236,9 @@ function TVMyList({ componentId }: { componentId: string }) {
       >
         <View style={styles.header}>
           <TVText variant="pageTitle">{tvText.mySonglists}</TVText>
-          <TVText variant="body" style={styles.subtitle}>{hasLists ? `${userSonglists.length} ${tvText.songlist}` : tvText.emptyMySonglists}</TVText>
-          <TVText variant="caption" color={tvColors.dimText} style={styles.hint}>{tvText.myListHint}</TVText>
-          <TVText variant="caption" color={tvColors.dimText} style={styles.hint}>歌单的新建 / 导入 / 删除 / 改名请在手机页操作：设置 → 手机扫码导入</TVText>
+          <TVText variant="body" color={palette.subtext} style={styles.subtitle}>{hasLists ? `${userSonglists.length} ${tvText.songlist}` : tvText.emptyMySonglists}</TVText>
+          <TVText variant="caption" color={palette.dimText} style={styles.hint}>{tvText.myListHint}</TVText>
+          <TVText variant="caption" color={palette.dimText} style={styles.hint}>歌单的新建 / 导入 / 删除 / 改名请在手机页操作：设置 → 手机扫码导入</TVText>
         </View>
         {/* TVGlassPanel 只透传 style/accent、不接受 onLayout，量不到面板在【滚动内容坐标系】里的 y；
             这里外套一层透明 View 专门取这个 y，作为 revealCardRow 的坐标基准 */}
@@ -229,11 +259,13 @@ function TVMyList({ componentId }: { componentId: string }) {
             <View
               style={styles.grid}
               onLayout={(e) => {
-                const w = e.nativeEvent.layout.width
-                const cardW = tvSize(210) + tvSize(16)
+                const usableW = Math.max(0, e.nativeEvent.layout.width - 2)
+                const minCardW = tvSize(188)
                 const gap = tvSize(18)
-                const nextCols = Math.max(1, Math.floor((w + gap) / (cardW + gap)))
+                const nextCols = Math.max(2, Math.floor((usableW + gap) / (minCardW + gap)))
+                const nextWidth = Math.max(120, Math.floor((usableW - gap * (nextCols - 1)) / nextCols))
                 setGridCols(prev => (prev === nextCols ? prev : nextCols))
+                setGridCardWidth(prev => (Math.abs(prev - nextWidth) <= 1 ? prev : nextWidth))
               }}
             >
               {/* 「我的收藏」常驻卡（v1.9.25 起是本页第一张卡，接管首卡焦点同步）：
@@ -267,6 +299,7 @@ function TVMyList({ componentId }: { componentId: string }) {
                       title="我的收藏"
                       subtitle={`收藏 · ${songCounts[LIST_IDS.LOVE] ?? '…'} 首`}
                       size="medium"
+                      cardWidth={gridCardWidth}
                       tint={tvColors.warn}
                       coverFallback="music"
                       image={cardCovers[LIST_IDS.LOVE] || undefined}
@@ -287,9 +320,10 @@ function TVMyList({ componentId }: { componentId: string }) {
                           subtitle={`${item.source ? getSourceName(item.source) : tvText.songlist} · ${songCounts[item.id] ?? '…'} 首`}
                           meta={tvText.longPressManage}
                           size="medium"
+                          cardWidth={gridCardWidth}
                           tint={index % 2 ? tvColors.primary : tvColors.purple}
                           coverFallback="music"
-                          image={cardCovers[item.id] || undefined}
+                          image={(savedCovers[item.id] || cardCovers[item.id]) || undefined}
                           onPress={() => { openMySonglist(item) }}
                           onLongPress={() => { handleManageSonglistLogged(item) }}
                           onFocus={() => { revealCardRow(key) }}
@@ -303,7 +337,7 @@ function TVMyList({ componentId }: { componentId: string }) {
               })()}
             </View>
             {importResult
-              ? <TVText variant="caption" color={importResult.ok ? tvColors.primaryHigh : tvColors.warn} style={styles.resultLine}>{`${tvText.lastImportResult}${importResult.message}`}</TVText>
+              ? <TVText variant="caption" color={importResult.ok ? palette.accentText : palette.warnText} style={styles.resultLine}>{`${tvText.lastImportResult}${importResult.message}`}</TVText>
               : null}
           </TVGlassPanel>
         </View>
@@ -315,7 +349,7 @@ function TVMyList({ componentId }: { componentId: string }) {
 const styles: Record<string, ViewStyle | TextStyle | any> = {
   content: { paddingBottom: tvSize(40) },
   header: { marginBottom: tvSize(20) },
-  subtitle: { marginTop: tvSize(8), color: tvColors.subtext },
+  subtitle: { marginTop: tvSize(8) },
   hint: { marginTop: tvSize(10) },
   panel: { padding: PANEL_PADDING },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: tvSize(18) },

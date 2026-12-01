@@ -8,7 +8,8 @@ import TVMusicRow from '@/components/TV/TVMusicRow'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import type Focusable from '@/components/TV/Focusable'
 import TVDialog, { resolveDismissedDialogRequest, type TVDialogButtonConfig, type TVDialogRequest } from '@/components/TV/TVDialog'
-import { tvColors, tvSize } from '@/theme/tv'
+import { tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 import { usePlayerMusicInfo } from '@/store/player/hook'
 import { useMyList } from '@/store/list/hook'
 import { getUserLists } from '@/utils/listManage'
@@ -287,6 +288,7 @@ function TVQueue({ componentId }: { componentId: string }) {
     },
   }, componentId)
 
+  const palette = useTVTheme()
   const playModeHandle = playModeFocus.getNodeHandle() ?? undefined
   const addAllHandle = addAllFocus.getNodeHandle() ?? undefined
   const clearHandle = clearFocus.getNodeHandle() ?? undefined
@@ -301,7 +303,7 @@ function TVQueue({ componentId }: { componentId: string }) {
           <View style={styles.header}>
             <View>
               <TVText variant="pageTitle" style={styles.title}>播放列表</TVText>
-              <TVText variant="body" style={styles.subtitle}>{fetchedMusicList.length} 首 · {playModeLabel}</TVText>
+              <TVText variant="body" color={palette.subtext} style={styles.subtitle}>{fetchedMusicList.length} 首 · {playModeLabel}</TVText>
             </View>
             <View style={styles.actions}>
               <TVButton ref={playModeFocus.ref as any} label={`模式: ${playModeLabel}`} tone="dark" onPress={handleCyclePlayMode} hasTVPreferredFocus nextFocusUp={getActiveTabHandle() ?? playModeHandle} nextFocusLeft={playModeHandle} nextFocusRight={addAllHandle ?? playModeHandle} nextFocusDown={hasQueueItems ? firstQueueHandle : playModeHandle} />
@@ -319,7 +321,7 @@ function TVQueue({ componentId }: { componentId: string }) {
             contentContainerStyle={styles.listContent}
             ListEmptyComponent={<TVText variant="meta">{tvText.emptyQueueHint}</TVText>}
             ListHeaderComponent={fetchedMusicList.length ? (
-              <TVText variant="caption" color={tvColors.dimText} style={styles.hint}>{queueHint}</TVText>
+              <TVText variant="caption" color={palette.dimText} style={styles.hint}>{queueHint}</TVText>
             ) : null}
             renderItem={({ item, index }) => {
               const itemKey = getQueueItemKey(item, index)
@@ -372,7 +374,7 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
   listPanel: { flex: 1, paddingHorizontal: 34, paddingVertical: 30 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 24 },
   title: { fontSize: 48, lineHeight: 56 },
-  subtitle: { marginTop: 8, color: tvColors.subtext },
+  subtitle: { marginTop: 8 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   hint: { marginBottom: 12, textAlign: 'center' },
   listContent: { paddingBottom: 28 },

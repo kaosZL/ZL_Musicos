@@ -5,7 +5,8 @@ import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import Focusable from '@/components/TV/Focusable'
-import { tvColors, tvFont, tvSize } from '@/theme/tv'
+import { tvFont, tvSize } from '@/theme/tv'
+import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
 import { usePlayerMusicInfo } from '@/store/player/hook'
@@ -27,6 +28,7 @@ interface SwitchRowProps {
   item: TVPreferenceItem
   enabled: boolean
   isFirst: boolean
+  palette: TVPalette
   onToggle: (item: TVPreferenceItem, next: boolean) => void
   onFocusRow: (groupId: string, itemKey: TVPreferenceKey) => void
   bindRef: (node: FocusNode) => void
@@ -41,6 +43,7 @@ const PreferenceSwitchRow = memo(({
   item,
   enabled,
   isFirst,
+  palette,
   onToggle,
   onFocusRow,
   bindRef,
@@ -60,8 +63,12 @@ const PreferenceSwitchRow = memo(({
   return (
     <Focusable
       ref={bindRef as any}
-      style={[styles.row, enabled ? styles.rowEnabled : null]}
-      focusStyle={styles.rowFocused}
+      style={[
+        styles.row,
+        { backgroundColor: palette.cardBg, borderColor: palette.border },
+        enabled ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
+      ]}
+      focusStyle={{ backgroundColor: palette.focusBg, borderColor: palette.focusRing }}
       hasTVPreferredFocus={isFirst}
       onTVFocusChange={handleFocusChange}
       onPress={handlePress}
@@ -73,13 +80,13 @@ const PreferenceSwitchRow = memo(({
       {focused => (
         <>
           <View style={styles.rowBody}>
-            <TVText variant="cardTitle" color={focused ? tvColors.focusText : tvColors.text} numberOfLines={1}>{item.title}</TVText>
-            <TVText variant="caption" color={focused ? tvColors.focusSubtext : tvColors.subtext} style={styles.rowDesc} numberOfLines={2}>{item.desc}</TVText>
+            <TVText variant="cardTitle" color={focused ? palette.focusText : palette.text} numberOfLines={1}>{item.title}</TVText>
+            <TVText variant="caption" color={focused ? palette.focusSubtext : palette.subtext} style={styles.rowDesc} numberOfLines={2}>{item.desc}</TVText>
           </View>
           <View style={styles.rowControl}>
             <TVText
               variant="caption"
-              color={focused ? (enabled ? tvColors.focusAccent : tvColors.focusSubtext) : (enabled ? tvColors.primaryHigh : tvColors.dimText)}
+              color={focused ? (enabled ? palette.focusAccent : palette.focusSubtext) : (enabled ? palette.accentText : palette.dimText)}
               style={styles.statusText}
             >
               {statusText}
@@ -87,15 +94,13 @@ const PreferenceSwitchRow = memo(({
             <View style={[
               styles.track,
               enabled
-                ? (focused ? styles.trackOnFocused : styles.trackOn)
-                : (focused ? styles.trackOffFocused : styles.trackOff),
+                ? [styles.trackAlignEnd, { backgroundColor: focused ? (palette.isLight ? palette.accent : palette.focusAccent) : palette.accent }]
+                : [styles.trackAlignStart, { backgroundColor: focused ? palette.trackOffFocused : palette.trackOff }],
             ]}
             >
               <View style={[
                 styles.thumb,
-                enabled
-                  ? styles.thumbOn
-                  : (focused ? styles.thumbOffFocused : styles.thumbOff),
+                { backgroundColor: enabled || focused ? '#FFFFFF' : palette.thumbOff },
               ]}
               />
             </View>
@@ -107,6 +112,7 @@ const PreferenceSwitchRow = memo(({
 })
 
 function TVPreferences({ componentId }: { componentId: string }) {
+  const palette = useTVTheme()
   const musicInfo = usePlayerMusicInfo()
   const playerLightTheme = useSettingValue('tv.playerLightTheme')
   const showPlayerSource = useSettingValue('tv.showPlayerSource')
@@ -224,7 +230,7 @@ function TVPreferences({ componentId }: { componentId: string }) {
       >
         <View style={styles.header}>
           <TVText variant="pageTitle" style={styles.title}>功能偏好</TVText>
-          <TVText variant="body" style={styles.subtitle}>按 OK 键立即切换开关，实时生效并自动保存</TVText>
+          <TVText variant="body" color={palette.subtext} style={styles.subtitle}>按 OK 键立即切换开关，实时生效并自动保存</TVText>
         </View>
 
         {TV_PREFERENCE_GROUPS.map(group => (
@@ -236,7 +242,7 @@ function TVPreferences({ componentId }: { componentId: string }) {
             <TVGlassPanel style={styles.groupPanel}>
               <View style={styles.groupHead}>
                 <TVText variant="sectionTitle" style={styles.groupTitle}>{group.title}</TVText>
-                <TVText variant="caption" color={tvColors.dimText}>{group.subtitle}</TVText>
+                <TVText variant="caption" color={palette.dimText}>{group.subtitle}</TVText>
               </View>
               <View
                 style={styles.groupList}
@@ -263,6 +269,7 @@ function TVPreferences({ componentId }: { componentId: string }) {
                         item={item}
                         enabled={values[item.key]}
                         isFirst={isFirst}
+                        palette={palette}
                         onToggle={handleToggle}
                         onFocusRow={scrollToItem}
                         bindRef={getItemRefCallback(item.key, isFirst)}
@@ -288,7 +295,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   scrollContent: { paddingBottom: tvSize(48) },
   header: { marginBottom: tvSize(20) },
   title: { fontSize: tvFont(40), lineHeight: tvFont(48) },
-  subtitle: { marginTop: tvSize(6), color: tvColors.subtext },
+  subtitle: { marginTop: tvSize(6) },
   groupWrap: { marginBottom: tvSize(20) },
   groupPanel: { padding: tvSize(24) },
   groupHead: { marginBottom: tvSize(16), gap: tvSize(4) },
@@ -302,17 +309,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     paddingHorizontal: tvSize(20),
     paddingVertical: tvSize(16),
     borderRadius: tvSize(20),
-    backgroundColor: 'rgba(255,255,255,0.065)',
-    borderWidth: 1,
-    borderColor: tvColors.border,
-  },
-  rowEnabled: {
-    backgroundColor: 'rgba(138,173,255,0.13)',
-    borderColor: 'rgba(138,173,255,0.34)',
-  },
-  rowFocused: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
+    borderWidth: 2,
   },
   rowBody: { flex: 1, minWidth: 0, gap: tvSize(6) },
   rowDesc: { lineHeight: tvFont(21) },
@@ -325,35 +322,16 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     padding: tvSize(3),
     justifyContent: 'center',
   },
-  trackOn: {
-    backgroundColor: tvColors.primary,
+  trackAlignEnd: {
     alignItems: 'flex-end',
   },
-  trackOnFocused: {
-    backgroundColor: tvColors.focusAccent,
-    alignItems: 'flex-end',
-  },
-  trackOff: {
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'flex-start',
-  },
-  trackOffFocused: {
-    backgroundColor: 'rgba(15,23,42,0.22)',
+  trackAlignStart: {
     alignItems: 'flex-start',
   },
   thumb: {
     width: tvSize(24),
     height: tvSize(24),
     borderRadius: 999,
-  },
-  thumbOn: {
-    backgroundColor: '#FFFFFF',
-  },
-  thumbOff: {
-    backgroundColor: 'rgba(247,248,251,0.68)',
-  },
-  thumbOffFocused: {
-    backgroundColor: '#FFFFFF',
   },
 }
 

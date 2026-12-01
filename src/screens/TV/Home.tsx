@@ -9,6 +9,7 @@ import TVButton from '@/components/TV/TVButton'
 import TVText from '@/components/TV/TVText'
 import type Focusable from '@/components/TV/Focusable'
 import { tvColors, tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 import { setComponentId, updateSetting } from '@/core/common'
 import { COMPONENT_IDS } from '@/config/constant'
 import { togglePlay } from '@/core/player/player'
@@ -33,19 +34,20 @@ import { getActiveTVFocusScope, isTVDialogActive, scheduleTVInitialFocus } from 
 import { isTVSettingsScreenActive } from './Settings'
 import { checkTVUpdate, isTVUpdateDownloading, setPendingTVUpdateAction } from './update'
 import { shouldRunStartupAutoUpdate, shouldShowTVPactModal } from './tvPreferences'
+import pkg from '../../../package.json'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
 
 // 构建标记自动跟随 package.json（v1.9.25 教训：手工维护的版本号一定会忘——
 // 226 之后连出 9 个构建标记纹丝不动，用户拿着旧包当新包测）
-import pkg from '../../../package.json'
 const BUILD_VERSION = (pkg as { version?: string }).version ?? ''
 const BUILD_CODE = String((pkg as { versionCode?: number }).versionCode ?? '')
 const STARTUP_UPDATE_DELAY_MS = 10_000
 let startupUpdateCheckedThisSession = false
 
 function TVHome({ componentId }: { componentId: string }) {
+  const palette = useTVTheme()
   const musicInfo = usePlayerMusicInfo()
   const isPlay = useIsPlay()
   const pactAccepted = useSettingValue('tv.pactAccepted')
@@ -334,7 +336,7 @@ function TVHome({ componentId }: { componentId: string }) {
         </ScrollView>
         {/* 测试包构建标记（发布纪律：先让老板确认屏幕上的标记再测功能，验证通过后随正式版移除） */}
         <View style={styles.buildMark} pointerEvents="none">
-          <TVText variant="caption" color={tvColors.dimText}>{`v${BUILD_VERSION} · ${BUILD_CODE}`}</TVText>
+          <TVText variant="caption" color={palette.dimText}>{`v${BUILD_VERSION} · ${BUILD_CODE}`}</TVText>
         </View>
       </TVAppleScaffold>
       <TVPactModal visible={shouldShowTVPactModal(pactAccepted)} onAccept={handleAcceptPact} />

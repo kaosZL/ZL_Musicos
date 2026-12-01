@@ -2,6 +2,7 @@ import { memo, type PropsWithChildren } from 'react'
 import { ImageBackground, View, type ViewStyle } from 'react-native'
 import { defaultHeaders } from '@/components/common/Image'
 import { tvColors, tvTokens } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 import { useTVScale } from './useTVScale'
 import { TVDialogHost } from './TVDialog'
 import TVFadeOverlay from './TVFadeOverlay'
@@ -14,9 +15,10 @@ interface Props {
   contentStyle?: ViewStyle | ViewStyle[]
 }
 
-const TVAppleScaffold = ({ image, immersive, themeMode = 'dark', style, contentStyle, children }: PropsWithChildren<Props>) => {
+const TVAppleScaffold = ({ image, immersive, themeMode, style, contentStyle, children }: PropsWithChildren<Props>) => {
   const { isUhd, s } = useTVScale()
-  const isLight = themeMode === 'light'
+  const palette = useTVTheme()
+  const isLight = themeMode ? themeMode === 'light' : palette.isLight
   const ambientInset = isUhd ? s(78) : s(150)
   const blurRadius = isUhd ? (immersive ? 32 : 26) : (immersive ? 58 : 48)
 

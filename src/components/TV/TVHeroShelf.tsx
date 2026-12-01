@@ -2,7 +2,8 @@ import { memo, type PropsWithChildren } from 'react'
 import { View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image from '@/components/common/Image'
 import TVText from './TVText'
-import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
+import { tvFont, tvSize, tvTokens } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 
 interface Props {
   kicker?: string
@@ -12,19 +13,22 @@ interface Props {
   style?: ViewStyle | ViewStyle[]
 }
 
-const TVHeroShelf = ({ kicker, title, subtitle, image, style, children }: PropsWithChildren<Props>) => (
-  <View style={[styles.root, style]}>
-    <View style={styles.copy}>
-      {kicker ? <TVText variant="caption" style={styles.kicker}>{kicker}</TVText> : null}
-      <TVText variant="pageTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
-      {subtitle ? <TVText variant="body" style={styles.subtitle} numberOfLines={2}>{subtitle}</TVText> : null}
-      <View style={styles.actions}>{children}</View>
+const TVHeroShelf = ({ kicker, title, subtitle, image, style, children }: PropsWithChildren<Props>) => {
+  const palette = useTVTheme()
+  return (
+    <View style={[styles.root, { backgroundColor: palette.glass, borderColor: palette.border }, style]}>
+      <View style={styles.copy}>
+        {kicker ? <TVText variant="caption" color={palette.accentText} style={styles.kicker}>{kicker}</TVText> : null}
+        <TVText variant="pageTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
+        {subtitle ? <TVText variant="body" color={palette.subtext} style={styles.subtitle} numberOfLines={2}>{subtitle}</TVText> : null}
+        <View style={styles.actions}>{children}</View>
+      </View>
+      <View style={[styles.coverWrap, { backgroundColor: palette.coverSurface }]}>
+        {image ? <Image url={image} resizeMode="cover" style={styles.cover as ImageStyle} /> : <TVText variant="pageTitle" color={palette.accentText} style={styles.placeholder}>♪</TVText>}
+      </View>
     </View>
-    <View style={styles.coverWrap}>
-      {image ? <Image url={image} resizeMode="cover" style={styles.cover as ImageStyle} /> : <TVText variant="pageTitle" style={styles.placeholder}>?</TVText>}
-    </View>
-  </View>
-)
+  )
+}
 
 const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   root: {
@@ -33,9 +37,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     padding: tvSize(32),
     flexDirection: 'row',
     overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.075)',
     borderWidth: 1,
-    borderColor: tvColors.border,
   },
   copy: {
     flex: 1,
@@ -43,7 +45,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     paddingRight: tvSize(30),
   },
   kicker: {
-    color: tvColors.primaryHigh,
     fontWeight: '900',
     letterSpacing: 1.2,
   },
@@ -54,7 +55,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   },
   subtitle: {
     marginTop: tvSize(12),
-    color: tvColors.subtext,
     lineHeight: tvFont(29),
   },
   actions: {
@@ -70,7 +70,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(145,164,196,0.18)',
   },
   cover: {
     width: '100%',

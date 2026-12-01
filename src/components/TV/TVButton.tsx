@@ -1,7 +1,8 @@
 import { forwardRef, memo, type ComponentProps } from 'react'
 import { Text, View, type TextStyle, type ViewStyle } from 'react-native'
 import Focusable from './Focusable'
-import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
+import { tvFont, tvSize, tvTokens } from '@/theme/tv'
+import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 interface Props extends Omit<ComponentProps<typeof Focusable>, 'children'> {
   label: string
@@ -10,56 +11,70 @@ interface Props extends Omit<ComponentProps<typeof Focusable>, 'children'> {
   focusStyle?: ViewStyle | ViewStyle[]
 }
 
-const getToneStyle = (tone: Props['tone']) => {
+const getToneStyle = (tone: Props['tone'], p: TVPalette): ViewStyle => {
   switch (tone) {
-    case 'dark': return styles.dark
-    case 'ghost': return styles.ghost
-    case 'danger': return styles.danger
-    case 'warning': return styles.warning
+    case 'dark': return { backgroundColor: p.pillBg, borderColor: p.border }
+    case 'ghost': return { backgroundColor: p.subtleBg, borderColor: p.line }
+    case 'danger': return { backgroundColor: p.dangerBg, borderColor: p.dangerBorder }
+    case 'warning': return { backgroundColor: p.warnBg, borderColor: p.warnBorder }
     case 'primary':
-    default: return styles.primary
+    default: return { backgroundColor: p.accentBg, borderColor: p.accentBorder }
   }
 }
 
-const getFocusToneStyle = (tone: Props['tone']) => {
+const getFocusToneStyle = (tone: Props['tone'], p: TVPalette): ViewStyle => {
   switch (tone) {
-    case 'danger': return styles.focusDanger
-    case 'warning': return styles.focusWarning
+    case 'danger': return { backgroundColor: p.focusDangerBg, borderColor: p.focusRing, transform: [{ scale: 1.03 }] }
+    case 'warning': return { backgroundColor: p.focusWarnBg, borderColor: p.focusRing, transform: [{ scale: 1.03 }] }
     case 'primary':
     case 'dark':
     case 'ghost':
-    default: return styles.focusDefault
+    default: return { backgroundColor: p.focusBg, borderColor: p.focusRing, transform: [{ scale: 1.03 }] }
   }
 }
 
-const getTextStyle = (tone: Props['tone'], focused: boolean) => {
+const getTextColor = (tone: Props['tone'], focused: boolean, p: TVPalette): string => {
   if (focused) {
-    return tone === 'danger' ? styles.focusedLightText : styles.focusedDarkText
+    if (tone === 'danger') return '#FFFFFF'
+    if (tone === 'warning') return p.focusWarnText
+    return p.focusText
   }
   switch (tone) {
-    case 'danger': return styles.dangerText
-    case 'warning': return styles.warningText
-    case 'primary': return styles.primaryText
-    default: return styles.lightText
+    case 'danger': return p.dangerText
+    case 'warning': return p.warnText
+    case 'primary': return p.accentText
+    default: return p.text
   }
 }
 
-const TVButtonBase = forwardRef<any, Props>(({ label, tone = 'primary', style, focusStyle, onPress, hasTVPreferredFocus, ...rest }, ref) => (
-  <Focusable
-    ref={ref}
-    style={[styles.root, getToneStyle(tone), style]}
-    focusStyle={focusStyle ?? getFocusToneStyle(tone)}
-    onPress={onPress}
-    hasTVPreferredFocus={hasTVPreferredFocus}
-    {...rest}
-  >
-    {focused => (
-      <View style={styles.inner}>
-        <Text style={[styles.text, getTextStyle(tone, focused)]} numberOfLines={1}>{label}</Text>
-      </View>
-    )}
-  </Focusable>
-))
+const TVButtonBase = forwardRef<any, Props>(({ label, tone = 'primary', style, focusStyle, onPress, hasTVPreferredFocus, ...rest }, ref) => {
+  const palette = useTVTheme()
+  return (
+    <Focusable
+      ref={ref}
+      style={[styles.root, getToneStyle(tone, palette), style]}
+      focusStyle={focusStyle ?? getFocusToneStyle(tone, palette)}
+      onPress={onPress}
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      {...rest}
+    >
+      {focused => (
+        <View style={styles.inner}>
+          <Text
+            style={[
+              styles.text,
+              { color: getTextColor(tone, focused, palette) },
+              focused ? styles.focusedText : null,
+            ]}
+            numberOfLines={1}
+          >
+            {label}
+          </Text>
+        </View>
+      )}
+    </Focusable>
+  )
+})
 
 const styles: Record<string, ViewStyle | TextStyle> = {
   root: {
@@ -75,64 +90,11 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primary: {
-    backgroundColor: 'rgba(138,173,255,0.22)',
-    borderColor: 'rgba(138,173,255,0.56)',
-  },
-  dark: {
-    backgroundColor: 'rgba(255,255,255,0.11)',
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
-  ghost: {
-    backgroundColor: 'rgba(255,255,255,0.055)',
-    borderColor: 'rgba(255,255,255,0.13)',
-  },
-  danger: {
-    backgroundColor: 'rgba(255,107,107,0.16)',
-    borderColor: 'rgba(255,107,107,0.42)',
-  },
-  warning: {
-    backgroundColor: 'rgba(241,195,109,0.16)',
-    borderColor: 'rgba(241,195,109,0.42)',
-  },
-  // Apple tvOS / Material 3 TV 焦点态：实心纯白胶囊 + 深墨黑字 + 轻微弹性凸起，远距一眼锁定
-  focusDefault: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
-    transform: [{ scale: 1.03 }],
-  },
-  focusDanger: {
-    backgroundColor: tvColors.focusDangerBg,
-    borderColor: tvColors.focusRing,
-    transform: [{ scale: 1.03 }],
-  },
-  focusWarning: {
-    backgroundColor: tvColors.focusWarnBg,
-    borderColor: tvColors.focusRing,
-    transform: [{ scale: 1.03 }],
-  },
   text: {
     fontWeight: '800',
     fontSize: tvFont(18),
   },
-  primaryText: {
-    color: tvColors.primaryHigh,
-  },
-  lightText: {
-    color: tvColors.text,
-  },
-  dangerText: {
-    color: '#FFD2D2',
-  },
-  warningText: {
-    color: '#FFE7B3',
-  },
-  focusedDarkText: {
-    color: tvColors.focusText,
-    fontWeight: '900',
-  },
-  focusedLightText: {
-    color: '#FFFFFF',
+  focusedText: {
     fontWeight: '900',
   },
 }

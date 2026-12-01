@@ -10,6 +10,7 @@ import TVSearchKeyboard from '@/components/TV/TVSearchKeyboard'
 import Focusable from '@/components/TV/Focusable'
 import { showTVDialog, isTVDialogVisible, type TVDialogButtonConfig } from '@/components/TV/TVDialog'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 import { search } from '@/core/search/music'
 import { cancelOnlineTipSearch, getCachedOnlineHotSearch, getCachedOnlineTipSearch, getOnlineHotSearch, getOnlineTipSearch } from '@/core/searchSuggest'
 import { mergeHotWords, mergeSearchSuggestions } from '@/core/searchSuggestLogic'
@@ -62,6 +63,7 @@ export const isTVSearchScreenActive = () => {
 }
 
 function TVSearch({ componentId, initialKeyword }: { componentId: string, initialKeyword?: string }) {
+  const palette = useTVTheme()
   const musicInfo = usePlayerMusicInfo()
   const searchSystemIme = !!useSettingValue('tv.searchSystemIme')
   const [text, setText] = useState(initialKeyword ?? '')
@@ -714,7 +716,8 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
             {searchSystemIme ? (
               <Focusable
                 ref={inputBoxFocus.ref as any}
-                style={styles.inputWrap}
+                style={[styles.inputWrap, { backgroundColor: palette.inputBg, borderColor: palette.border }]}
+                focusStyle={{ borderColor: palette.focusRing, backgroundColor: palette.isLight ? 'rgba(37,99,235,0.08)' : 'rgba(255,255,255,0.16)' }}
                 onPress={activateSystemIme}
                 nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? inputBoxHandle}
                 nextFocusLeft={inputBoxHandle}
@@ -726,8 +729,8 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                   value={text}
                   onChangeText={setText}
                   placeholder="按 OK 调起电视输入法"
-                  placeholderTextColor={tvColors.dimText}
-                  style={styles.inputInner}
+                  placeholderTextColor={palette.dimText}
+                  style={[styles.inputInner, { color: palette.text }]}
                   returnKeyType="search"
                   onFocus={() => {
                     if (searchSystemIme) {
@@ -750,7 +753,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                 />
               </Focusable>
             ) : (
-              <TVTextInput ref={inputRef} value={text} onChangeText={setText} placeholder={tvText.searchPlaceholder} placeholderTextColor={tvColors.dimText} style={styles.input} nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? undefined} nextFocusRight={searchButtonHandle} nextFocusDown={firstHotHandle} onSubmitEditing={event => {
+              <TVTextInput ref={inputRef} value={text} onChangeText={setText} placeholder={tvText.searchPlaceholder} placeholderTextColor={palette.dimText} style={[styles.input, { color: palette.text, backgroundColor: palette.inputBg, borderColor: palette.border }]} nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? undefined} nextFocusRight={searchButtonHandle} nextFocusDown={firstHotHandle} onSubmitEditing={event => {
                 const submitted = event.nativeEvent.text?.trim() ?? ''
                 if (submitted) {
                   setText(submitted)
@@ -770,8 +773,13 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                 <Focusable
                   key={item.label}
                   ref={bindHotRef(item.label) as any}
-                  style={showSuggest ? [styles.hotItem, styles.suggestItem] : styles.hotItem}
-                  focusStyle={styles.chipFocused}
+                  style={[
+                    styles.hotItem,
+                    showSuggest
+                      ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder }
+                      : { backgroundColor: palette.pillBg, borderColor: palette.border },
+                  ]}
+                  focusStyle={[styles.chipFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
                   onPress={() => { void handleSearch(1, item.keyword) }}
                   nextFocusLeft={getHotHandle(displayItems[index - 1]?.label) ?? selfHandle}
                   nextFocusRight={getHotHandle(displayItems[index + 1]?.label) ?? rightEntryHandle ?? selfHandle}
@@ -779,7 +787,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                   nextFocusDown={(hasHistory ? (firstHistoryHandle ?? clearHistoryHandle ?? keyboardHandle) : keyboardHandle) ?? selfHandle}
                 >
                   {focused => (
-                    <TVText variant="body" color={focused ? tvColors.focusText : tvColors.text} style={focused ? styles.chipTextFocused : undefined}>{item.label}</TVText>
+                    <TVText variant="body" color={focused ? palette.focusText : palette.text} style={focused ? styles.chipTextFocused : undefined}>{item.label}</TVText>
                   )}
                 </Focusable>
               )
@@ -791,8 +799,8 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                 <TVText variant="cardTitle" style={styles.historyTitle}>搜索历史</TVText>
                 <Focusable
                   ref={bindClearHistoryRef as any}
-                  style={styles.clearHistoryBtn}
-                  focusStyle={styles.clearHistoryBtnFocused}
+                  style={[styles.clearHistoryBtn, { backgroundColor: palette.warnBg, borderColor: palette.warnBorder }]}
+                  focusStyle={[styles.clearHistoryBtnFocused, { backgroundColor: palette.focusWarnBg, borderColor: palette.focusRing }]}
                   onTVFocusChange={focused => {
                     if (focused) focusedHistoryKeyRef.current = '__clear__'
                     else if (focusedHistoryKeyRef.current === '__clear__') focusedHistoryKeyRef.current = null
@@ -804,7 +812,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                   nextFocusDown={firstHistoryHandle ?? keyboardHandle ?? clearHistoryHandle}
                 >
                   {focused => (
-                    <TVText variant="caption" color={focused ? tvColors.focusText : tvColors.warn} style={[styles.clearHistoryText, focused ? styles.chipTextFocused : null]}>清空历史</TVText>
+                    <TVText variant="caption" color={focused ? palette.focusWarnText : palette.warnText} style={[styles.clearHistoryText, focused ? styles.chipTextFocused : null]}>清空历史</TVText>
                   )}
                 </Focusable>
               </View>
@@ -815,8 +823,8 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                     <Focusable
                       key={`hist_${kw}`}
                       ref={bindHistoryRef(kw) as any}
-                      style={styles.hotItem}
-                      focusStyle={styles.chipFocused}
+                      style={[styles.hotItem, { backgroundColor: palette.pillBg, borderColor: palette.border }]}
+                      focusStyle={[styles.chipFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
                       onTVFocusChange={focused => {
                         if (focused) focusedHistoryKeyRef.current = kw
                         else if (focusedHistoryKeyRef.current === kw) focusedHistoryKeyRef.current = null
@@ -829,7 +837,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                       nextFocusDown={keyboardHandle ?? selfHandle}
                     >
                       {focused => (
-                        <TVText variant="body" color={focused ? tvColors.focusText : tvColors.text} style={focused ? styles.chipTextFocused : undefined}>{kw}</TVText>
+                        <TVText variant="body" color={focused ? palette.focusText : palette.text} style={focused ? styles.chipTextFocused : undefined}>{kw}</TVText>
                       )}
                     </Focusable>
                   )
@@ -839,16 +847,21 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
           )}
           <TVSearchKeyboard firstKeyRef={firstKeyboardKeyFocus} onFirstKeyReady={queueFocusRefresh} onKeyPress={handleKeyboardKey} onBackspace={handleKeyboardBackspace} onClear={handleKeyboardClear} onSubmit={handleKeyboardSubmit} nextFocusUp={hasHistory ? (lastHistoryHandle ?? clearHistoryHandle ?? lastHotHandle) : lastHotHandle} topRowFocusUpTargets={keyboardTopRowFocusUps} nextFocusRight={rightEntryHandle} />
         </TVGlassPanel>
-        <TVGlassPanel style={styles.resultPanel}>
+        <TVGlassPanel style={[styles.resultPanel, { backgroundColor: palette.panelBg }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sourceTabWrap} contentContainerStyle={styles.sourceTabContent}>
             {sourceTabs.map((tab, index) => {
               const selfHandle = getSourceHandle(tab.id) ?? undefined
+              const isSelected = source === tab.id
               return (
                 <Focusable
                   key={tab.id}
                   ref={bindSourceRef(tab.id) as any}
-                  style={[styles.sourceTab, source === tab.id && styles.sourceTabActive]}
-                  focusStyle={styles.chipFocused}
+                  style={[
+                    styles.sourceTab,
+                    { backgroundColor: palette.pillBg, borderColor: palette.border },
+                    isSelected ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
+                  ]}
+                  focusStyle={[styles.chipFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }]}
                   onPress={() => { handleSourceChange(tab.id) }}
                   nextFocusUp={getActiveTabHandle() ?? selfHandle}
                   nextFocusLeft={getSourceHandle(sourceTabs[index - 1]?.id) ?? searchButtonHandle ?? selfHandle}
@@ -858,8 +871,9 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                   {focused => (
                     <TVText
                       variant="caption"
+                      color={focused ? palette.focusText : (isSelected ? palette.accentText : palette.subtext)}
                       style={[
-                        source === tab.id ? styles.sourceTabTextActive : styles.sourceTabText,
+                        isSelected ? styles.sourceTabTextActive : styles.sourceTabText,
                         focused ? styles.sourceTabTextFocused : null,
                       ]}
                     >
@@ -879,7 +893,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
               <TVButton ref={playAllFocus.ref as any} label={tvText.playAll} tone="dark" onPress={() => { void handlePlayAll() }} nextFocusUp={activeSourceHandle ?? getActiveTabHandle() ?? playAllHandle} nextFocusLeft={searchButtonHandle ?? playAllHandle} nextFocusRight={playAllHandle} nextFocusDown={firstResultHandle ?? playAllHandle} />
             ) : null}
           </View>
-          {error ? <TVText variant="caption" color={tvColors.warn} style={styles.error}>{error}</TVText> : null}
+          {error ? <TVText variant="caption" color={palette.warnText} style={styles.error}>{error}</TVText> : null}
           <FlatList
             ref={listRef}
             data={results}
@@ -906,8 +920,8 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
           <View style={styles.qrCard}>
             <Image source={{ uri: qrImage }} style={styles.qrBigImage} />
           </View>
-          <TVText variant="body" style={styles.qrOverlayHint}>手机扫码打开页面，在「远程搜歌」输入中文歌名即可推到电视搜索</TVText>
-          <TVText variant="caption" style={styles.qrUrlText} numberOfLines={2}>{qrUrl}</TVText>
+          <TVText variant="body" color="#F7F8FB" style={styles.qrOverlayHint}>手机扫码打开页面，在「远程搜歌」输入中文歌名即可推到电视搜索</TVText>
+          <TVText variant="caption" color="rgba(247,248,251,0.72)" style={styles.qrUrlText} numberOfLines={2}>{qrUrl}</TVText>
           <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕关闭二维码</TVText>
         </Pressable>
       ) : null}
@@ -922,22 +936,21 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
   pageTitle: { fontSize: tvFont(32), lineHeight: tvFont(38), flexShrink: 1 },
   lanSearchBtn: { minHeight: tvSize(38), paddingHorizontal: tvSize(12), paddingVertical: tvSize(6) },
   inputRow: { flexDirection: 'row', gap: tvSize(12), marginTop: tvSize(12) },
-  inputWrap: { flex: 1, minHeight: tvSize(46), backgroundColor: 'rgba(255,255,255,0.10)', borderRadius: tvSize(20), paddingHorizontal: tvSize(14), justifyContent: 'center', borderWidth: 1, borderColor: tvColors.border },
-  inputInner: { color: tvColors.text, fontSize: tvFont(17), paddingVertical: 0 },
-  input: { flex: 1, minHeight: tvSize(46), color: tvColors.text, backgroundColor: 'rgba(255,255,255,0.10)', borderRadius: tvSize(20), paddingHorizontal: tvSize(16), fontSize: tvFont(17), borderWidth: 1, borderColor: tvColors.border },
+  inputWrap: { flex: 1, minHeight: tvSize(46), borderRadius: tvSize(20), paddingHorizontal: tvSize(14), justifyContent: 'center', borderWidth: 1 },
+  inputInner: { fontSize: tvFont(17), paddingVertical: 0 },
+  input: { flex: 1, minHeight: tvSize(46), borderRadius: tvSize(20), paddingHorizontal: tvSize(16), fontSize: tvFont(17), borderWidth: 1 },
   blockTitle: { marginTop: tvSize(12), fontSize: tvFont(20) },
   historyHeader: { marginTop: tvSize(10), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tvSize(10) },
   historyTitle: { fontSize: tvFont(20) },
-  clearHistoryBtn: { minHeight: tvSize(28), borderRadius: 999, paddingHorizontal: tvSize(11), paddingVertical: tvSize(3), alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(241,195,109,0.12)', borderWidth: 2, borderColor: 'rgba(241,195,109,0.36)' },
-  clearHistoryBtnFocused: { backgroundColor: tvColors.focusWarnBg, borderColor: tvColors.focusRing, transform: [{ scale: 1.04 }] },
+  clearHistoryBtn: { minHeight: tvSize(28), borderRadius: 999, paddingHorizontal: tvSize(11), paddingVertical: tvSize(3), alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+  clearHistoryBtnFocused: { transform: [{ scale: 1.04 }] },
   clearHistoryText: { fontWeight: '700' },
   hotWrap: { marginTop: tvSize(8), marginBottom: tvSize(12), minHeight: tvSize(42), flexGrow: 0 },
   hotContent: { flexDirection: 'row', gap: tvSize(8), alignItems: 'center', minHeight: tvSize(42), paddingHorizontal: tvSize(4), paddingRight: tvSize(10) },
-  hotItem: { minHeight: tvSize(34), borderRadius: 999, paddingHorizontal: tvSize(13), alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.10)', borderWidth: 2, borderColor: tvColors.border },
-  suggestItem: { backgroundColor: 'rgba(122,162,247,0.16)', borderColor: tvColors.primaryHigh },
-  chipFocused: { backgroundColor: tvColors.focusBg, borderColor: tvColors.focusRing, transform: [{ scale: 1.04 }] },
+  hotItem: { minHeight: tvSize(34), borderRadius: 999, paddingHorizontal: tvSize(13), alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+  chipFocused: { transform: [{ scale: 1.04 }] },
   chipTextFocused: { fontWeight: '900' },
-  resultPanel: { flex: 1, paddingHorizontal: tvSize(30), paddingVertical: tvSize(26), backgroundColor: 'rgba(10,13,21,0.96)' },
+  resultPanel: { flex: 1, paddingHorizontal: tvSize(30), paddingVertical: tvSize(26) },
   resultHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: tvSize(12), minHeight: tvSize(44) },
   resultContent: { paddingBottom: tvSize(20) },
   footer: { alignItems: 'center', paddingVertical: tvSize(18) },
@@ -945,16 +958,15 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
   error: { marginBottom: tvSize(12) },
   sourceTabWrap: { marginBottom: tvSize(14), flexGrow: 0 },
   sourceTabContent: { flexDirection: 'row', gap: tvSize(8), alignItems: 'center', minHeight: tvSize(44), paddingHorizontal: tvSize(4), paddingRight: tvSize(10) },
-  sourceTab: { minHeight: tvSize(34), borderRadius: 999, paddingHorizontal: tvSize(15), alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 2, borderColor: tvColors.border },
-  sourceTabActive: { backgroundColor: 'rgba(138,173,255,0.22)', borderColor: 'rgba(138,173,255,0.52)' },
-  sourceTabText: { color: tvColors.subtext, fontWeight: '700' },
-  sourceTabTextActive: { color: tvColors.text, fontWeight: '800' },
-  sourceTabTextFocused: { color: tvColors.focusText, fontWeight: '900' },
+  sourceTab: { minHeight: tvSize(34), borderRadius: 999, paddingHorizontal: tvSize(15), alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+  sourceTabText: { fontWeight: '700' },
+  sourceTabTextActive: { fontWeight: '800' },
+  sourceTabTextFocused: { fontWeight: '900' },
   qrOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2,3,8,0.92)', alignItems: 'center', justifyContent: 'center', zIndex: 900, elevation: 24, gap: tvSize(18), paddingHorizontal: tvSize(80) },
   qrCard: { backgroundColor: '#FFFFFF', borderRadius: tvSize(24), padding: tvSize(28), elevation: 26 },
   qrBigImage: { width: tvSize(420), height: tvSize(420) },
   qrOverlayHint: { textAlign: 'center' },
-  qrUrlText: { textAlign: 'center', color: 'rgba(247,248,251,0.72)', marginTop: tvSize(6) },
+  qrUrlText: { textAlign: 'center', marginTop: tvSize(6) },
 }
 
 export default memo(TVSearch)

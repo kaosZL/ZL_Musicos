@@ -38,9 +38,9 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
     items: [
       {
         key: 'tv.playerLightTheme',
-        title: '播放页浅色主题（白底黑字）',
-        desc: '开启后播放页与全屏歌词切换为浅白背景 + 深黑高对比字体，白天观看更清晰',
-        onLabel: '浅色白底',
+        title: '全局界面主题（深色 / 浅色切换）',
+        desc: '控制整个软件（首页、音乐馆、歌单、搜索、设置与播放页）的明暗外观，浅色模式白天观看更清晰',
+        onLabel: '浅色亮白',
         offLabel: '深色沉浸',
       },
       {

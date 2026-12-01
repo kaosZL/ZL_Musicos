@@ -125,10 +125,12 @@ Pressable 的 TV 焦点属性（hasTVPreferredFocus/nextFocus*）在 RN 0.73 类
 **大厂级焦点视觉与防裁字规范（v1.9.29）**：
 - `Focusable` 支持 render-prop 子节点 `children?: ReactNode | ((focused: boolean) => ReactNode)`，统一按 Apple tvOS / Material 3 TV 规范在获焦时切换为高对比实心纯白表面（`tvColors.focusBg`）+ 深墨黑文字（`tvColors.focusText`）+ 主题蓝徽标（`tvColors.focusAccent`），按钮/顶栏/海报卡/圆钮配克制微弹（`1.03~1.08`），`FlatList` 全宽列表行严格锁高不缩放防错位。
 - 设置页（`Settings.tsx`）取消左右分栏，收口为单区域 4 行水平整卡（音源管理 / 音乐音质 / 手机互联 / 应用更新）+ 居中独立 `TVSourceManagerModal`（z=240），杜绝「文上按钮下」的竖向堆叠与获焦滚屏文字裁切；所有页面补齐首尾边界锁与分组/首排滚屏回顶保护。
-- **音乐馆 + 全宽详情 + 歌手生态（v1.9.29）**：
-  - 顶栏第 2 项更名为「音乐馆」（`History.tsx`），内置 `排行 | 歌手 | 分类歌单` 三子 Tab 与 5 平台切源：`排行` 采用 2 列大卡片网格（官方榜 / 特色榜，含真实封面、播放量与 Top 3 预览歌，由 `boardCoverParser.ts` + `boardCovers.ts` 提供）；`歌手` 支持地区/性别筛选与本地「我的关注」（`tv_followed_singers`）；`分类歌单` 复用 `songlist.getTags/getList`。
-  - 二级沉浸页（歌单/榜单/专辑详情 `Detail.tsx`、歌手详情 `Singer.tsx`、改名页 `Rename.tsx`）统一隐藏 7-Tab 主导航栏，改用 `TVSubPageHeader` 常驻左上角可聚焦/可触控的「← 返回」胶囊 + 快捷「正在播放」，释放纵向空间给上详情头 + 下全宽歌曲表格。
-  - `tvSingerParser.ts` + `tvSinger.ts` 提供 TX / WY 双平台免登录歌手列表、详情简介、最热/最新歌曲、专辑列表与专辑详情，并打通详情页/搜索页/播放列表长按歌曲「查看歌手」直达歌手详情页。
+- **音乐馆 + 全宽详情 + 歌手生态 + 全局明暗主题（v1.9.29·256）**：
+  - 顶栏第 2 项更名为「音乐馆」（`History.tsx`），内置 `排行 | 歌手 | 分类歌单` 三子 Tab 与 5 平台切源；下划线常驻占高防切换跳动，歌手/分类歌单/专辑/我的歌单网格按容器实宽整行等分铺满。
+  - 二级沉浸页（歌单/榜单/专辑详情 `Detail.tsx`、歌手详情 `Singer.tsx`、改名页 `Rename.tsx`）统一使用 `TVSubPageHeader`，隐藏 7-Tab 主导航与右上角「正在播放」，左上角「← 返回」仅在偏好开启「触屏返回按钮（平板 / 车机模式）」时展示。
+  - 详情页与歌手页单击单曲只追加并播放当前单曲（不把整张推荐歌单倒进播放列表），「播放全部」与长按「从此首起播全部」承载整单播放；收藏推荐歌单时同步通过 `tvListCovers.ts` 持久化封面，并在 `MyList.tsx` 支持多曲扫描与首曲封面异步回补。
+  - 全局深色/浅色主题由 `src/theme/tvPalette.ts` + `useTVTheme()` 统一驱动（复用偏好键 `tv.playerLightTheme`），浅色模式焦点反色为深墨黑底 + 纯白字确保 3 米清晰可读。
+  - 播放页与全屏歌词升级借鉴 Coda 的 **流光背景**（`TVAuroraBackdrop.tsx` + `playerAurora.ts` + 256×256 抖动径向柔光 `aurora_orb.png`，100% `useNativeDriver: true`）与 **逐字歌词**（`TVKaraokeLyricLine.tsx` + `playerWordLyrics.ts`，优先解析 WY/KG/KW 原生 `lxlrc` 毫秒时间戳，无逐字源时按自然语速合成平滑扫光）。
 
 ## 6. 播放页（Player.tsx + 模块群）
 
@@ -260,4 +262,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-12-01（v1.9.29·255：焦点引擎横向严格同带截停与显式自锁、全端 Apple tvOS 高对比焦点样式、设置页单栏 4 行主页 + 音源管理浮层、排行榜升级 3-Tab 音乐馆 + 全宽表格详情页 + 歌手详情与关注联动 + 二级沉浸页常驻返回栏）*
+*最后更新：2026-12-01（v1.9.29·256：修复音乐馆跳动与网格铺满、二级页车机模式返回栏、推荐歌单单曲播放与收藏封面持久化、全端深/浅色主题切换、以及借鉴 Coda 的 GPU 流光背景与逐字歌词）*

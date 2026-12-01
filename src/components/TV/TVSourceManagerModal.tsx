@@ -6,7 +6,8 @@ import { registerTVBack } from './tvBackManager'
 import { isTVDialogVisible } from './TVDialog'
 import { isTVPactModalVisible } from './TVPactModal'
 import TVText from './TVText'
-import { tvColors, tvFont, tvSize } from '@/theme/tv'
+import { tvFont, tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 
 export interface TVSourceManagerItem {
   id: string
@@ -41,6 +42,7 @@ const TVSourceManagerModal = ({
   onOpenLanImport,
   onClose,
 }: Props) => {
+  const palette = useTVTheme()
   const [zone, setZone] = useState<FocusZone>('list')
   const [rowIdx, setRowIdx] = useState(0)
   // col: 0 = 整行（短按切换使用 / 长按管理），1 = 右侧「管理」按钮
@@ -290,12 +292,12 @@ const TVSourceManagerModal = ({
   if (!visible) return null
 
   return (
-    <View style={styles.backdrop}>
-      <View style={styles.card}>
+    <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
+      <View style={[styles.card, { backgroundColor: palette.modalCardBg, borderColor: palette.border }]}>
         <View style={styles.header}>
           <View style={styles.headerText}>
             <TVText variant="sectionTitle" style={styles.title}>音源管理</TVText>
-            <TVText variant="caption" color={tvColors.subtext}>
+            <TVText variant="caption" color={palette.subtext}>
               {sources.length > 0
                 ? `共 ${sources.length} 个可用音源 · OK 切换使用 · 按右键或长按 OK 管理/删除 · 返回键关闭`
                 : '当前没有可用音源 · 可点击下方「手机扫码导入」添加音源脚本'}
@@ -316,8 +318,8 @@ const TVSourceManagerModal = ({
           >
             {sources.length === 0 ? (
               <View style={styles.emptyBox}>
-                <TVText variant="body" color={tvColors.subtext}>暂无可用音源</TVText>
-                <TVText variant="caption" color={tvColors.dimText}>按 OK 打开手机扫码页即可导入自定义音源脚本</TVText>
+                <TVText variant="body" color={palette.subtext}>暂无可用音源</TVText>
+                <TVText variant="caption" color={palette.dimText}>按 OK 打开手机扫码页即可导入自定义音源脚本</TVText>
               </View>
             ) : sources.map((src, index) => {
               const rowFocused = zone === 'list' && rowIdx === index && rowCol === 0
@@ -329,21 +331,22 @@ const TVSourceManagerModal = ({
                     onLongPress={() => { onManage(src) }}
                     style={[
                       styles.sourceRow,
-                      src.active ? styles.sourceRowActive : null,
-                      rowFocused ? styles.sourceRowFocused : null,
+                      { backgroundColor: palette.cardBg, borderColor: palette.border },
+                      src.active ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
+                      rowFocused ? { backgroundColor: palette.focusBg, borderColor: palette.focusRing } : null,
                     ]}
                   >
                     <View style={styles.sourceInfo}>
                       <TVText
                         variant="cardTitle"
-                        color={rowFocused ? tvColors.focusText : tvColors.text}
+                        color={rowFocused ? palette.focusText : palette.text}
                         numberOfLines={1}
                       >
                         {src.name}
                       </TVText>
                       <TVText
                         variant="caption"
-                        color={rowFocused ? tvColors.focusSubtext : tvColors.subtext}
+                        color={rowFocused ? palette.focusSubtext : palette.subtext}
                         style={styles.sourceDesc}
                         numberOfLines={1}
                       >
@@ -352,15 +355,26 @@ const TVSourceManagerModal = ({
                     </View>
                     <View style={[
                       styles.statusPill,
-                      src.active ? (rowFocused ? styles.statusPillActiveFocused : styles.statusPillActive) : null,
-                      !src.active && rowFocused ? styles.statusPillIdleFocused : null,
+                      { backgroundColor: palette.pillBg, borderColor: palette.line },
+                      src.active
+                        ? (rowFocused
+                            ? { backgroundColor: palette.focusAccent, borderColor: palette.focusAccent }
+                            : { backgroundColor: palette.accentBg, borderColor: palette.accentBorder })
+                        : null,
+                      !src.active && rowFocused
+                        ? { backgroundColor: palette.isLight ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.09)', borderColor: palette.isLight ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.16)' }
+                        : null,
                     ]}
                     >
                       <Text
                         style={[
                           styles.statusText,
-                          src.active ? (rowFocused ? styles.statusTextActiveFocused : styles.statusTextActive) : null,
-                          !src.active && rowFocused ? styles.statusTextIdleFocused : null,
+                          {
+                            color: src.active
+                              ? (rowFocused ? (palette.isLight ? '#0F172A' : '#FFFFFF') : palette.accentText)
+                              : (rowFocused ? palette.focusSubtext : palette.subtext),
+                          },
+                          src.active ? styles.statusTextBold : null,
                         ]}
                         numberOfLines={1}
                       >
@@ -373,10 +387,18 @@ const TVSourceManagerModal = ({
                     onPress={() => { onManage(src) }}
                     style={[
                       styles.manageBtn,
-                      manageFocused ? styles.manageBtnFocused : null,
+                      { backgroundColor: palette.pillBg, borderColor: palette.border },
+                      manageFocused ? [styles.manageBtnFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }] : null,
                     ]}
                   >
-                    <Text style={[styles.manageText, manageFocused ? styles.manageTextFocused : null]} numberOfLines={1}>
+                    <Text
+                      style={[
+                        styles.manageText,
+                        { color: manageFocused ? palette.focusText : palette.subtext },
+                        manageFocused ? styles.manageTextFocused : null,
+                      ]}
+                      numberOfLines={1}
+                    >
                       管理
                     </Text>
                   </Pressable>
@@ -391,11 +413,18 @@ const TVSourceManagerModal = ({
             onPress={onOpenLanImport}
             style={[
               styles.footerBtn,
-              styles.footerPrimary,
-              zone === 'footer' && footerIdx === 0 ? styles.footerBtnFocused : null,
+              { backgroundColor: palette.accentBg, borderColor: palette.accentBorder },
+              zone === 'footer' && footerIdx === 0 ? [styles.footerBtnFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }] : null,
             ]}
           >
-            <Text style={[styles.footerBtnText, zone === 'footer' && footerIdx === 0 ? styles.footerBtnTextFocused : null]} numberOfLines={1}>
+            <Text
+              style={[
+                styles.footerBtnText,
+                { color: zone === 'footer' && footerIdx === 0 ? palette.focusText : palette.accentText },
+                zone === 'footer' && footerIdx === 0 ? styles.footerBtnTextFocused : null,
+              ]}
+              numberOfLines={1}
+            >
               手机扫码导入新音源
             </Text>
           </Pressable>
@@ -403,11 +432,18 @@ const TVSourceManagerModal = ({
             onPress={onClose}
             style={[
               styles.footerBtn,
-              styles.footerDark,
-              zone === 'footer' && footerIdx === 1 ? styles.footerBtnFocused : null,
+              { backgroundColor: palette.pillBg, borderColor: palette.border },
+              zone === 'footer' && footerIdx === 1 ? [styles.footerBtnFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusRing }] : null,
             ]}
           >
-            <Text style={[styles.footerBtnText, zone === 'footer' && footerIdx === 1 ? styles.footerBtnTextFocused : null]} numberOfLines={1}>
+            <Text
+              style={[
+                styles.footerBtnText,
+                { color: zone === 'footer' && footerIdx === 1 ? palette.focusText : palette.text },
+                zone === 'footer' && footerIdx === 1 ? styles.footerBtnTextFocused : null,
+              ]}
+              numberOfLines={1}
+            >
               完成
             </Text>
           </Pressable>
@@ -424,7 +460,6 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(2,4,10,0.84)',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 820,
@@ -434,10 +469,8 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     width: tvSize(840),
     maxWidth: '90%',
     maxHeight: '86%',
-    backgroundColor: 'rgba(18,21,32,0.98)',
     borderRadius: tvSize(28),
     borderWidth: 1,
-    borderColor: tvColors.border,
     paddingTop: tvSize(26),
     paddingBottom: tvSize(22),
     paddingHorizontal: tvSize(28),
@@ -483,17 +516,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     gap: tvSize(14),
     paddingHorizontal: tvSize(18),
     borderRadius: tvSize(18),
-    backgroundColor: 'rgba(255,255,255,0.065)',
     borderWidth: 2,
-    borderColor: tvColors.border,
-  },
-  sourceRowActive: {
-    backgroundColor: 'rgba(138,173,255,0.14)',
-    borderColor: 'rgba(138,173,255,0.42)',
-  },
-  sourceRowFocused: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
   },
   sourceInfo: {
     flex: 1,
@@ -507,64 +530,34 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     paddingHorizontal: tvSize(12),
     paddingVertical: tvSize(5),
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
     flexShrink: 0,
-  },
-  statusPillActive: {
-    backgroundColor: 'rgba(138,173,255,0.22)',
-    borderColor: 'rgba(138,173,255,0.50)',
-  },
-  statusPillActiveFocused: {
-    backgroundColor: tvColors.focusAccent,
-    borderColor: tvColors.focusAccent,
-  },
-  statusPillIdleFocused: {
-    backgroundColor: 'rgba(15,23,42,0.09)',
-    borderColor: 'rgba(15,23,42,0.16)',
   },
   statusText: {
     fontSize: tvFont(14),
     fontWeight: '700',
-    color: tvColors.subtext,
   },
-  statusTextActive: {
-    color: tvColors.primaryHigh,
+  statusTextBold: {
     fontWeight: '800',
-  },
-  statusTextActiveFocused: {
-    color: '#FFFFFF',
-    fontWeight: '800',
-  },
-  statusTextIdleFocused: {
-    color: tvColors.focusSubtext,
-    fontWeight: '700',
   },
   manageBtn: {
     height: tvSize(52),
     minWidth: tvSize(84),
     paddingHorizontal: tvSize(16),
     borderRadius: tvSize(16),
-    backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   manageBtnFocused: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
     transform: [{ scale: 1.04 }],
   },
   manageText: {
     fontSize: tvFont(16),
     fontWeight: '800',
-    color: tvColors.subtext,
   },
   manageTextFocused: {
-    color: tvColors.focusText,
     fontWeight: '900',
   },
   footer: {
@@ -582,26 +575,14 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'center',
     borderWidth: 2,
   },
-  footerPrimary: {
-    backgroundColor: 'rgba(138,173,255,0.22)',
-    borderColor: 'rgba(138,173,255,0.52)',
-  },
-  footerDark: {
-    backgroundColor: 'rgba(255,255,255,0.10)',
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
   footerBtnFocused: {
-    backgroundColor: tvColors.focusBg,
-    borderColor: tvColors.focusRing,
     transform: [{ scale: 1.04 }],
   },
   footerBtnText: {
     fontSize: tvFont(17),
     fontWeight: '800',
-    color: '#FFFFFF',
   },
   footerBtnTextFocused: {
-    color: tvColors.focusText,
     fontWeight: '900',
   },
 }
