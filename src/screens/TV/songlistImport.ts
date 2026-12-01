@@ -1,5 +1,6 @@
 import { createList, getListMusics, overwriteListMusics } from '@/core/list'
 import { getListDetail, getListDetailAll } from '@/core/songlist'
+import { saveTVUserListCover } from '@/core/tvListCovers'
 import { userLists } from '@/utils/listManage'
 import { deduplicationList, filterMusicList, fixNewMusicInfoQuality, toNewMusicInfo } from '@/utils'
 import { findMusic } from '@/utils/musicSdk'
@@ -35,6 +36,7 @@ interface ParsedList {
   id?: string
   source?: LX.OnlineSource
   sourceListId?: string
+  cover?: string
   list: LX.Music.MusicInfo[]
 }
 
@@ -107,9 +109,9 @@ const resolveSourceFromUrl = (url: string): LX.OnlineSource | null => {
 
 /** 从链接里尽力抠出数字 ID，作为 SDK 解析失败时的兜底 */
 const extractListId = (url: string) => {
-  const byQuery = /[?&]id=(\d+)/.exec(url)
+  const byQuery = /[?&](?:id|disstid|tid)=(\d+)/.exec(url)
   if (byQuery) return byQuery[1]
-  const byPath = /\/(?:playlist|playlist_detail|songlist|special|toplist)\/(\d+)/.exec(url)
+  const byPath = /\/(?:playlist|playsquare|playlist_detail|songlist|special|toplist)\/(\d+)/.exec(url)
   if (byPath) return byPath[1]
   const byHtml = /\/(\d+)\.html/.exec(url)
   if (byHtml) return byHtml[1]
@@ -351,6 +353,7 @@ const createListsFromParsed = async(
         continue
       }
     }
+    if (item.cover) void saveTVUserListCover(id, item.cover)
     createdNames.push(name)
     added += list.length
   }
@@ -402,10 +405,12 @@ const importFromLinks = async(
     }
     onProgress?.(`正在拉取歌单 ${i + 1}/${links.length}…`)
     let name = ''
+    let cover = ''
     let list: LX.Music.MusicInfoOnline[] = []
     try {
       const detail = await getListDetail(url, source, 1)
       name = detail?.info?.name ?? ''
+      cover = detail?.info?.img ?? ''
       list = (await getListDetailAll(source, url)) as LX.Music.MusicInfoOnline[]
     } catch {
       const fallbackId = extractListId(url)
@@ -416,6 +421,7 @@ const importFromLinks = async(
       try {
         const detail = await getListDetail(fallbackId, source, 1)
         name = detail?.info?.name ?? ''
+        cover = detail?.info?.img ?? ''
         list = (await getListDetailAll(source, fallbackId)) as LX.Music.MusicInfoOnline[]
       } catch {
         failed += 1
@@ -429,6 +435,7 @@ const importFromLinks = async(
     items.push({
       name: name || `${getSourceName(source)} 歌单 ${items.length + 1}`,
       source,
+      cover: cover || undefined,
       list: list as unknown as LX.Music.MusicInfo[],
     })
   }
