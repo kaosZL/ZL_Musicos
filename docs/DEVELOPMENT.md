@@ -222,6 +222,7 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 2. 先 `git fetch` 并把本地 master 对齐 `origin/master`（上一次发版后 CI 机器人会直接向 master 提交更新清单），再 merge dev --no-ff（message 带「老板实测通过」）→ tag → push（推送断连用 代理 7897/直连 交替重试）；推完比对远端 sha，确认真的推上去了
 3. API 建 Release（notes 中文，make_latest=true）→ 等 CI 绿 → 确认 5 APK + 清单已自动更新
 4. 旧 Release 只保留最近 3 个（滚动删）
+5. 清理 GitHub Actions 历史运行记录：除保留的最近 3 个正式发版（`master` release）对应的构建记录外，其余 `dev` 测试构建与已淘汰版本的旧 Actions Run 全部删除
 
 注意：每次向 master 推送都会触发 CI 重新构建，并覆盖上传当前版本 Release 里的 APK（纯文档改动也会）。
 
