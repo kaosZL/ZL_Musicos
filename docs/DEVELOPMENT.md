@@ -250,6 +250,8 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 | 电视输入法弹出时按键被 `MainActivity` 抢走 | `MainActivity.dispatchKeyEvent` 在 TV 构建下截获方向/OK/返回键 → 呼出系统 IME 期间通过 `UtilsModule.setImePassthrough(true)` 放行给系统，且在 `keyboardDidHide`、`onBlur`、`onSubmitEditing`、页面失焦/卸载及 `Activity.onStop()` 全部兜底复位 `false`，杜绝按键死锁 |
 | 自定义音源在播放页显示 `USER_API_xxx` | `getSourceName(apiSource)` 找不到自定义源 ID 时会直接 `toUpperCase()` → 必须经 `resolvePlayerSourceLabel` 查 `userApiList` 真实名称，兜底平台缩写（KW/KG/TX/WY/MG），绝不裸露内部 ID |
 | Android 弹层 `elevation` 倒挂把二级 `TVDialog` 压在底下 | RN Paper (`newArchEnabled=false`) 上硬件 `elevation` 优先级高于 `zIndex`，`TVAppleScaffold` 内容区必须标 `collapsable={false}`，且全端弹层 `elevation` 必须严格与 `zIndex` 单调一致：`TVSourceManagerModal(16)` < `qrOverlay(24/26)` < `TVDialog(48)` < `TVPactModal(60)` |
+| React Native 0.73 未实现 `URL.hostname` | `Libraries/Blob/URL.js` 里访问 `new URL(u).hostname` 直接抛 `URL.hostname is not implemented` → 运行时禁止使用 `URL.hostname`，统一走 `songlistImportLogic.ts` 纯正则解析 |
+| 网易云 `linux/forward` 502 + `weapi` 随机 15 字节密钥崩盘 | `/api/linux/forward` 已失效返回 502（Issue #22），歌单详情改走 `weapi/v3/playlist/detail`；且 `wy/utils/crypto.js` 中 `String(Math.random()).substring(2, 18)` 在尾数为 0 时仅 15 字节导致 AES-128 约 10% 随机抛错，必须 `.padEnd(16, '0')` |
 
 ## 12. 修改守则
 
@@ -263,4 +265,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-12-01（v1.9.30·259：修复 React Native 0.73 `URL.hostname` 未实现导致全平台外部歌单链接导入失败的严重 BUG（Issue #23 根因），抽取零依赖纯正则解析并补齐单测与运行日志）*
+*最后更新：2026-12-01（v1.9.30·260：五平台歌单导入全链路实测与集中修复——修复 WY `/api/linux/forward` 502（Issue #22）与 `weapi` 随机 15 字节密钥崩盘、KG 重定向 `gcid_` 误匹配 `link` 与 H5 `plist/list` 失败、MG 经典 `/playlist/<id>` 分支顺序颠倒与重试错调、KW `?pid=` 链接与多余 `}`、TX 缺少 `page` 参数、手机 App 带文案分享链接误搜及分页边界防护，5 平台 11 组真实链接端到端全绿）*

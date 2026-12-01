@@ -11,13 +11,22 @@
 
 export type SonglistOnlineSource = 'wy' | 'tx' | 'kg' | 'kw' | 'mg'
 
+/** 匹配分享文本中的 http/https URL，排除中英文括弧和句末标点 */
+export const IMPORT_URL_RXP = /https?:\/\/[^\s"'<>()（）【】[\]，,。；;！!]+/gi
+
 const SOURCE_HOST_RULES: Array<{ source: SonglistOnlineSource, host: RegExp }> = [
-  { source: 'wy', host: /(^|\.)music\.163\.com$|(^|\.)163cn\.tv$|(^|\.)music\.126\.net$/ },
+  { source: 'wy', host: /(^|\.)music\.163\.com$|(^|\.)163cn\.(?:tv|link)$|(^|\.)music\.126\.net$/ },
   { source: 'tx', host: /(^|\.)y\.qq\.com$/ },
   { source: 'kg', host: /(^|\.)kugou\.com$/ },
   { source: 'kw', host: /(^|\.)kuwo\.cn$/ },
   { source: 'mg', host: /(^|\.)music\.migu\.cn$|(^|\.)migu\.cn$/ },
 ]
+
+/** 从单行文本中提取所有 URL（兼容手机 App 一键复制的带文案分享链接） */
+export const extractUrlsFromLine = (line: string): string[] => {
+  const matched = line.match(IMPORT_URL_RXP)
+  return matched ? [...matched] : []
+}
 
 /** 不依赖 `new URL().hostname`，兼容 React Native 0.73 的纯正则主机名提取 */
 export const extractHostnameFromUrl = (rawUrl: string): string => {
@@ -37,13 +46,33 @@ export const resolveSonglistSourceFromUrl = (url: string): SonglistOnlineSource 
   return null
 }
 
+/** 这一行里只要包含已识别的五大平台歌单链接，周围文案（如「分享xxx的歌单 (@QQ音乐)」）就不是歌名 */
+export const isPlatformShareLine = (urls: string[]): boolean => {
+  return urls.some(url => resolveSonglistSourceFromUrl(url) !== null)
+}
+
 /** 从主流音乐平台歌单分享链接中提取数字歌单 ID */
 export const extractSonglistIdFromUrl = (url: string): string => {
-  const byQuery = /[?&](?:id|disstid|tid)=(\d+)/.exec(url)
+  const byQuery = /[?&](?:id|disstid|tid|playlistId|pid)=(\d+)/.exec(url)
   if (byQuery) return byQuery[1]
-  const byPath = /\/(?:playlist|playsquare|playlist_detail|songlist|special|toplist)\/(\d+)/.exec(url)
+  const byPath = /\/(?:playlist|playsquare|playlist_detail|songlist|special|toplist|plist\/list)\/(\d+)/.exec(url)
   if (byPath) return byPath[1]
   const byHtml = /\/(\d+)\.html/.exec(url)
   if (byHtml) return byHtml[1]
   return ''
+}
+
+/**
+ * 构造链接直拉失败后的 ID 兜底候选列表：
+ * 酷狗 SDK 把纯数字视为「酷狗码」，`id_<数字>` 才走官方歌单详情接口，
+ * 因此酷狗官方歌单链接（special/single 或 plist/list）需优先尝试 `id_<id>`。
+ */
+export const buildFallbackImportIds = (source: SonglistOnlineSource, url: string): string[] => {
+  const id = extractSonglistIdFromUrl(url)
+  if (!id) return []
+  if (source === 'kg' && /^\d+$/.test(id)) {
+    const isOfficialSpecial = /\/(?:special\/single|plist\/list)\//i.test(url)
+    return isOfficialSpecial ? [`id_${id}`, id] : [id, `id_${id}`]
+  }
+  return [id]
 }

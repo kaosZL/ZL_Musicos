@@ -6,7 +6,13 @@ import { userLists } from '@/utils/listManage'
 import { deduplicationList, filterMusicList, fixNewMusicInfoQuality, toNewMusicInfo } from '@/utils'
 import { findMusic } from '@/utils/musicSdk'
 import { LIST_IDS } from '@/config/constant'
-import { extractSonglistIdFromUrl, resolveSonglistSourceFromUrl } from './songlistImportLogic'
+import {
+  buildFallbackImportIds,
+  extractUrlsFromLine,
+  IMPORT_URL_RXP,
+  isPlatformShareLine,
+  resolveSonglistSourceFromUrl,
+} from './songlistImportLogic'
 import { getSourceName } from './utils'
 import { tvText } from './labels'
 
@@ -47,7 +53,6 @@ const MAX_SEARCH_LINES = 300
 /** 搜索匹配的并发度，太高容易被平台限流 */
 const SEARCH_CONCURRENCY = 3
 
-const URL_RXP = /https?:\/\/[^\s"'<>）)】\]，,]+/gi
 // 注意两个短横是不同字符：' – ' 是 U+2013 en-dash、' ‐ ' 是 U+2010 hyphen（此前 U+2013 写重了两遍）
 const LINE_SPLITTERS = [' - ', ' – ', ' ‐ ', ' — ', ' -', '- ', '\t', '｜', '|', '／', '/', '、', '，', ',', '·']
 const INDEX_PREFIX_RXP = /^\s*[(（\[]?\d{1,3}[)）\]]?\s*[.、,，)）:：]\s*/
@@ -156,11 +161,6 @@ const parseLxListFile = (text: string): ParsedList[] | null => {
   return lists.length ? lists : null
 }
 
-const extractUrls = (line: string) => {
-  const matched = line.match(URL_RXP)
-  return matched ? matched : []
-}
-
 const parseSongLine = (line: string): { name: string, singer: string } | null => {
   const text = line.trim().replace(INDEX_PREFIX_RXP, '').trim()
   if (!text) return null
@@ -181,12 +181,14 @@ const splitInput = (text: string) => {
     const line = rawLine.trim()
     if (!line) continue
     if (line.startsWith('#') || line.startsWith('//')) continue
-    const urls = extractUrls(line)
+    const urls = extractUrlsFromLine(line)
     if (urls.length) {
       for (const url of urls) {
         if (!links.includes(url)) links.push(url)
       }
-      const rest = line.replace(URL_RXP, '').trim()
+      // 手机 App 一键复制的分享文案（如「分享xxx的歌单《xxx》https://... (@QQ音乐)」）周围文字不是歌曲名
+      if (isPlatformShareLine(urls)) continue
+      const rest = line.replace(IMPORT_URL_RXP, '').trim()
       // 去掉链接后只剩空白/标点/分隔符 → 整行是纯链接行，没有歌名信息
       // （横线变体要含 U+2010/2011，与 LINE_SPLITTERS 一致，否则用它们连接的纯链接行会被当成歌名）
       if (!rest.replace(/[\s:：,，、|·\-—–‐‑]/g, '')) continue
@@ -385,18 +387,23 @@ const importFromLinks = async(
       list = (await getListDetailAll(source, url)) as LX.Music.MusicInfoOnline[]
     } catch (err: unknown) {
       debugLog(`歌单导入: ${source} 链接直拉失败(${err instanceof Error ? err.message : String(err)})，尝试 ID 兜底`)
-      const fallbackId = extractSonglistIdFromUrl(url)
-      if (!fallbackId) {
-        failed += 1
-        continue
+      const fallbackIds = buildFallbackImportIds(source, url)
+      let recovered = false
+      for (const fallbackId of fallbackIds) {
+        try {
+          const detail = await getListDetail(fallbackId, source, 1)
+          name = detail?.info?.name ?? ''
+          cover = detail?.info?.img ?? ''
+          list = (await getListDetailAll(source, fallbackId)) as LX.Music.MusicInfoOnline[]
+          if (list.length) {
+            recovered = true
+            break
+          }
+        } catch (fallbackErr: unknown) {
+          debugLog(`歌单导入: ${source} ID(${fallbackId}) 兜底仍失败: ${fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)}`)
+        }
       }
-      try {
-        const detail = await getListDetail(fallbackId, source, 1)
-        name = detail?.info?.name ?? ''
-        cover = detail?.info?.img ?? ''
-        list = (await getListDetailAll(source, fallbackId)) as LX.Music.MusicInfoOnline[]
-      } catch (fallbackErr: unknown) {
-        debugLog(`歌单导入: ${source} ID(${fallbackId}) 兜底仍失败: ${fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)}`)
+      if (!recovered) {
         failed += 1
         continue
       }
