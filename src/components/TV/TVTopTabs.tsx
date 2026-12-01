@@ -5,7 +5,8 @@ import TVText from './TVText'
 import TVTouchBackButton from './TVTouchBackButton'
 import { useSettingValue } from '@/store/setting/hook'
 import { blurActiveTVTarget } from './tvFocusManager'
-import { tvColors, tvSize, tvTokens } from '@/theme/tv'
+import { tvSize, tvTokens } from '@/theme/tv'
+import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 export interface TVTabItem {
   id: string
@@ -27,13 +28,37 @@ interface Props {
   onActiveTabReady?: () => void
 }
 
-const TabButton = forwardRef<any, ComponentProps<typeof Focusable> & { item: TVTabItem, compact?: boolean }>(({ item, compact, ...props }, ref) => (
-  <Focusable ref={ref} style={[styles.tab, compact ? styles.tabCompact : null]} focusStyle={styles.tabFocus} onPress={() => {
-    if (item.noop) return
-    blurActiveTVTarget()
-    item.onPress()
-  }} {...props}>
-    <TVText variant="body" numberOfLines={1} allowFontScaling={false} style={styles.tabText}>{item.label}</TVText>
+const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children'> & { item: TVTabItem, active?: boolean, compact?: boolean, palette: TVPalette }>(({ item, active, compact, palette, ...props }, ref) => (
+  <Focusable
+    ref={ref}
+    style={[
+      styles.tab,
+      active ? { backgroundColor: palette.tabActiveBg, borderColor: palette.tabActiveBorder } : null,
+      compact ? styles.tabCompact : null,
+    ]}
+    focusStyle={[styles.tabFocus, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
+    onPress={() => {
+      if (item.noop) return
+      blurActiveTVTarget()
+      item.onPress()
+    }}
+    {...props}
+  >
+    {focused => (
+      <TVText
+        variant="body"
+        numberOfLines={1}
+        allowFontScaling={false}
+        style={[
+          styles.tabText,
+          { color: focused ? palette.focusText : (active ? palette.text : palette.tabInactiveText) },
+          active ? styles.tabTextActive : null,
+          focused ? styles.tabTextFocused : null,
+        ]}
+      >
+        {item.label}
+      </TVText>
+    )}
   </Focusable>
 ))
 
@@ -41,6 +66,7 @@ type TabNode = ComponentRef<typeof Focusable> | null
 
 const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredFocus, nextFocusDown, activeTabRef, onActiveTabReady }: Props) => {
   const showTouchBack = useSettingValue('tv.showTouchBackButton')
+  const palette = useTVTheme()
   const { width: screenWidth } = useWindowDimensions()
   const compactNav = screenWidth < 920
   const hideBrandForBack = !!backComponentId && showTouchBack && screenWidth < 900
@@ -62,37 +88,43 @@ const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredF
   return (
     <View style={[styles.root, compactNav ? styles.rootCompact : null]}>
       <View style={[styles.brandWrap, backComponentId && showTouchBack ? styles.brandWrapWithBack : null]}>
-        {backComponentId ? <TVTouchBackButton componentId={backComponentId} /> : null}
+        {backComponentId ? <TVTouchBackButton componentId={backComponentId} light={palette.isLight} /> : null}
         {!hideBrandForBack ? (
           <View style={styles.brandTitleWrap}>
             <TVText variant="brand" numberOfLines={1} allowFontScaling={false}>ZL-Music</TVText>
-            {subtitle ? <TVText variant="caption" numberOfLines={1} allowFontScaling={false} style={styles.subtitle}>{subtitle}</TVText> : null}
+            {subtitle ? <TVText variant="caption" color={palette.dimText} numberOfLines={1} allowFontScaling={false} style={styles.subtitle}>{subtitle}</TVText> : null}
           </View>
         ) : null}
       </View>
       <View style={[styles.tabs, compactNav ? styles.tabsCompact : null]}>
-        {items.map((item, index) => (
-          <TabButton
-            key={item.id}
-            compact={compactNav}
-            ref={(node: TabNode) => {
-              tabRefs.current[item.id] = node
-              if (item.id === activeId && activeTabRef) {
-                activeTabRef.current = node
-                // 只在节点真正变化时通知一次，避免上面说明的重渲染死循环
-                if (node && readyNodeRef.current !== node) {
-                  readyNodeRef.current = node
-                  onActiveTabReady?.()
+        {items.map((item, index) => {
+          const selfHandle = getHandle(index) ?? undefined
+          return (
+            <TabButton
+              key={item.id}
+              active={item.id === activeId}
+              compact={compactNav}
+              palette={palette}
+              ref={(node: TabNode) => {
+                tabRefs.current[item.id] = node
+                if (item.id === activeId && activeTabRef) {
+                  activeTabRef.current = node
+                  // 只在节点真正变化时通知一次，避免上面说明的重渲染死循环
+                  if (node && readyNodeRef.current !== node) {
+                    readyNodeRef.current = node
+                    onActiveTabReady?.()
+                  }
                 }
-              }
-            }}
-            item={item}
-            hasTVPreferredFocus={hasTVPreferredFocus && index === activeIndex}
-            nextFocusLeft={getHandle(index - 1) ?? undefined}
-            nextFocusRight={getHandle(index + 1) ?? undefined}
-            nextFocusDown={nextFocusDown}
-          />
-        ))}
+              }}
+              item={item}
+              hasTVPreferredFocus={hasTVPreferredFocus && index === activeIndex}
+              nextFocusUp={selfHandle}
+              nextFocusLeft={getHandle(index - 1) ?? selfHandle}
+              nextFocusRight={getHandle(index + 1) ?? selfHandle}
+              nextFocusDown={nextFocusDown}
+            />
+          )
+        })}
       </View>
     </View>
   )
@@ -100,7 +132,7 @@ const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredF
 
 const styles: Record<string, ViewStyle | TextStyle> = {
   root: {
-    minHeight: tvSize(74),
+    height: tvSize(74),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -124,7 +156,6 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   subtitle: {
     marginTop: tvSize(4),
-    color: tvColors.dimText,
   },
   tabs: {
     flex: 1,
@@ -132,27 +163,37 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'flex-end',
     alignItems: 'center',
     gap: tvSize(6),
+    paddingHorizontal: tvSize(4),
+    paddingVertical: tvSize(4),
   },
   tabsCompact: {
     gap: tvSize(4),
   },
   tab: {
-    minHeight: tvSize(48),
-    paddingHorizontal: tvSize(13),
+    height: tvSize(46),
+    paddingHorizontal: tvSize(14),
     borderRadius: tvTokens.radiusPill,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
   tabCompact: {
     paddingHorizontal: tvSize(9),
   },
+  // Apple tvOS 顶栏聚焦态：高对比实心胶囊 + 轻弹突出（颜色随暗/亮主题自动反色）
   tabFocus: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    transform: [{ scale: 1.04 }],
   },
   tabText: {
-    color: tvColors.subtext,
     fontSize: tvTokens.nav,
     fontWeight: '700',
+  },
+  tabTextActive: {
+    fontWeight: '800',
+  },
+  tabTextFocused: {
+    fontWeight: '900',
   },
 }
 

@@ -132,12 +132,6 @@ const getExplicitNextFocusHandle = (target: FocusTarget, direction: Direction) =
   }
 }
 
-const getExplicitNextTarget = (target: FocusTarget, measured: FocusTarget[], direction: Direction) => {
-  const nextHandle = getExplicitNextFocusHandle(target, direction)
-  if (!nextHandle) return null
-  return measured.find(item => getNativeHandle(item) === nextHandle) ?? null
-}
-
 const getCandidateScore = (from: FocusRect, to: FocusRect, direction: Direction) => {
   const fromX = centerX(from)
   const fromY = centerY(from)
@@ -166,10 +160,14 @@ const getCandidateScore = (from: FocusRect, to: FocusRect, direction: Direction)
 }
 
 /**
- * 两个矩形在垂直方向是否有重叠（用于左右移动判定「同一排」）。
+ * 两个矩形在垂直方向是否有实质重叠（用于左右移动判定「同一排」）。
+ * 留出微小阈值防止相邻两行因 1px 亚像素贴边而误判为同一排。
  */
-const hasVerticalOverlap = (from: FocusRect, to: FocusRect) =>
-  Math.min(from.y + from.height, to.y + to.height) > Math.max(from.y, to.y)
+const hasVerticalOverlap = (from: FocusRect, to: FocusRect) => {
+  const overlap = Math.min(from.y + from.height, to.y + to.height) - Math.max(from.y, to.y)
+  const minOverlap = Math.min(4, Math.min(from.height, to.height) * 0.15)
+  return overlap > minOverlap
+}
 
 /**
  * 两个矩形在水平方向是否有重叠（用于上下移动判定「同一列」）。
@@ -180,13 +178,12 @@ const hasHorizontalOverlap = (from: FocusRect, to: FocusRect) =>
 /**
  * 从候选里挑出「同排 / 同列」的那些。
  *
- * 为什么需要这一步：getCandidateScore 里主轴差 ×1000、副轴差 ×1，
- * 于是「副轴偏离」的权重几乎为 0 —— 只要在主轴方向上近 1px（1000 分），
- * 就足以压过一个副轴偏离几百像素的候选。
- * 典型翻车现场：顶部导航条（tab）与下方内容卡片在水平方向上落在同一段 x 区间时，
- * 从卡片按「右」会被导航条抢走（导航条水平上近几像素，竖直上偏了三五百像素），
- * 反之从导航条按「左」也会跳到下方卡片上。用户表现就是「遥控器选不中那张卡」。
- * 这里先只看「有重叠」的候选（同一排 / 同一列），没有重叠候选时才退回原来的全局打分。
+ * 1. 左右移动（horizontalMove）：严格限定在当前水平带（有垂直重叠）内，
+ *    到排头/排尾找不到同排候选时直接返回空数组、原地停住，绝不退回全屏打分斜飞到
+ *    上方顶栏或下方无关卡片（对齐 Apple tvOS / Netflix / YouTube TV 的 Focus Group 边界约束；
+ *    需要跨栏切换的场景通过显式 nextFocusLeft/Right 指定）。
+ * 2. 上下移动：优先选有水平重叠的同列候选，没有时再退回全局打分（例如从靠右的顶栏
+ *    按「下」进入靠左的 Hero 按钮）。
  */
 const getSameBandCandidates = (from: FocusRect, candidates: Array<{ target: FocusTarget, score: number }>, direction: Direction) => {
   const horizontalMove = direction === 'left' || direction === 'right'
@@ -194,6 +191,7 @@ const getSameBandCandidates = (from: FocusRect, candidates: Array<{ target: Focu
     if (!target.rect) return false
     return horizontalMove ? hasVerticalOverlap(from, target.rect) : hasHorizontalOverlap(from, target.rect)
   })
+  if (horizontalMove) return inBand
   return inBand.length ? inBand : candidates
 }
 
@@ -320,10 +318,15 @@ const moveTVFocusInner = async(direction: Direction) => {
     return true
   }
 
-  const explicitTarget = getExplicitNextTarget(active, measured, direction)
-  if (explicitTarget) {
-    setActiveTarget(explicitTarget)
-    return true
+  const explicitHandle = getExplicitNextFocusHandle(active, direction)
+  if (explicitHandle) {
+    // 显式指向自身（nextFocus*={selfHandle}）：边缘硬截停，直接原地不动且不重发原生聚焦
+    if (explicitHandle === getNativeHandle(active)) return false
+    const explicitTarget = measured.find(item => getNativeHandle(item) === explicitHandle) ?? null
+    if (explicitTarget) {
+      setActiveTarget(explicitTarget)
+      return true
+    }
   }
 
   const candidates: Array<{ target: FocusTarget, score: number }> = []

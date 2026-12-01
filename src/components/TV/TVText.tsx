@@ -1,6 +1,7 @@
 import { memo, type PropsWithChildren } from 'react'
 import { Text, type TextProps, type TextStyle } from 'react-native'
-import { tvColors, tvFont, tvTokens } from '@/theme/tv'
+import { tvFont, tvTokens } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 
 interface Props extends TextProps {
   variant?: 'brand' | 'pageTitle' | 'sectionTitle' | 'cardTitle' | 'body' | 'caption' | 'meta'
@@ -9,50 +10,47 @@ interface Props extends TextProps {
 
 const variants: Record<NonNullable<Props['variant']>, TextStyle> = {
   brand: {
-    color: tvColors.text,
     fontSize: tvFont(28),
     fontWeight: '900',
   },
   pageTitle: {
-    color: tvColors.text,
     fontSize: tvTokens.title,
     fontWeight: '900',
   },
   sectionTitle: {
-    color: tvColors.text,
     fontSize: tvTokens.railTitle,
     fontWeight: '800',
   },
   cardTitle: {
-    color: tvColors.text,
     fontSize: tvTokens.cardTitle,
     fontWeight: '800',
   },
   body: {
-    color: tvColors.text,
     fontSize: tvTokens.body,
   },
   caption: {
-    color: tvColors.subtext,
     fontSize: tvTokens.caption,
   },
   meta: {
-    color: tvColors.subtext,
     fontSize: tvFont(15),
   },
 }
 
-const TVText = ({ variant = 'body', color, style, children, ...props }: PropsWithChildren<Props>) => (
-  <Text
-    style={[
-      variants[variant],
-      color ? { color } : null,
-      style,
-    ]}
-    {...props}
-  >
-    {children}
-  </Text>
-)
+const TVText = ({ variant = 'body', color, style, children, ...props }: PropsWithChildren<Props>) => {
+  const palette = useTVTheme()
+  const defaultColor = variant === 'caption' || variant === 'meta' ? palette.subtext : palette.text
+  return (
+    <Text
+      style={[
+        variants[variant],
+        { color: color ?? defaultColor },
+        style,
+      ]}
+      {...props}
+    >
+      {children}
+    </Text>
+  )
+}
 
 export default memo(TVText)

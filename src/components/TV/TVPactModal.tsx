@@ -4,7 +4,8 @@ import { debugLog, exitApp, onTVRemoteEvent, setImePassthrough } from '@/utils/n
 import { setTVDialogActive } from './tvFocusManager'
 import { registerTVBack } from './tvBackManager'
 import TVText from './TVText'
-import { tvColors, tvFont, tvSize } from '@/theme/tv'
+import { tvFont, tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 
 let visiblePactModalCount = 0
 export const isTVPactModalVisible = () => visiblePactModalCount > 0
@@ -39,6 +40,7 @@ interface Props {
 }
 
 const TVPactModal = ({ visible, onAccept }: Props) => {
+  const palette = useTVTheme()
   // 默认聚焦「同意并继续」（索引 1），无倒计时直接可点；左键可切到「不同意并退出」（索引 0）
   const [focusedIdx, setFocusedIdx] = useState(1)
   const focusedIdxRef = useRef(1)
@@ -120,23 +122,23 @@ const TVPactModal = ({ visible, onAccept }: Props) => {
   if (!visible) return null
 
   return (
-    <View style={styles.backdrop}>
-      <View style={styles.card}>
+    <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
+      <View style={[styles.card, { backgroundColor: palette.modalCardBg, borderColor: palette.border }]}>
         <View style={styles.header}>
           <TVText variant="sectionTitle" style={styles.title}>许可协议与版权声明</TVText>
-          <TVText variant="caption" color={tvColors.subtext}>
+          <TVText variant="caption" color={palette.subtext}>
             首次使用 ZL-Music TV 请先阅读并确认 · 遥控器 上/下键滚动条款，左/右键切换按钮
           </TVText>
         </View>
 
-        <View style={styles.noticeBanner}>
-          <TVText variant="caption" color={tvColors.warn} style={styles.noticeText}>
+        <View style={[styles.noticeBanner, { backgroundColor: palette.warnBg, borderColor: palette.warnBorder }]}>
+          <TVText variant="caption" color={palette.warnText} style={styles.noticeText}>
             本软件完全免费且开源发布，如果您是花钱购买的，请立即申请退款并给差评！
           </TVText>
         </View>
 
         <View
-          style={styles.scrollWrap}
+          style={[styles.scrollWrap, { backgroundColor: palette.subtleBg, borderColor: palette.line }]}
           onLayout={event => { viewportHeightRef.current = event.nativeEvent.layout.height }}
         >
           <ScrollView
@@ -149,29 +151,37 @@ const TVPactModal = ({ visible, onAccept }: Props) => {
           >
             {PACT_SECTIONS.map(section => (
               <View key={section.heading} style={styles.sectionBlock}>
-                <TVText variant="body" style={styles.sectionHeading}>{section.heading}</TVText>
-                <TVText variant="caption" color={tvColors.subtext} style={styles.sectionBody}>{section.body}</TVText>
+                <TVText variant="body" color={palette.text} style={styles.sectionHeading}>{section.heading}</TVText>
+                <TVText variant="caption" color={palette.subtext} style={styles.sectionBody}>{section.body}</TVText>
               </View>
             ))}
           </ScrollView>
         </View>
 
-        <TVText variant="caption" color={tvColors.dimText} style={styles.footerTip}>
+        <TVText variant="caption" color={palette.dimText} style={styles.footerTip}>
           点击「同意并继续」即表示您已阅读并接受上述协议；如不同意请选择「不同意并退出」。
         </TVText>
 
         <View style={styles.buttonRow}>
           <Pressable
             onPress={handleReject}
-            style={[styles.btnBase, styles.btnDanger, focusedIdx === 0 && styles.btnFocused]}
+            style={[
+              styles.btnBase,
+              { backgroundColor: palette.dangerBg, borderColor: palette.dangerBorder },
+              focusedIdx === 0 && { backgroundColor: palette.focusDangerBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] },
+            ]}
           >
-            <Text style={styles.btnText} numberOfLines={1}>不同意并退出</Text>
+            <Text style={[styles.btnText, { color: focusedIdx === 0 ? '#FFFFFF' : palette.dangerText }, focusedIdx === 0 && styles.btnTextFocused]} numberOfLines={1}>不同意并退出</Text>
           </Pressable>
           <Pressable
             onPress={handleConfirm}
-            style={[styles.btnBase, styles.btnPrimary, focusedIdx === 1 && styles.btnFocused]}
+            style={[
+              styles.btnBase,
+              { backgroundColor: palette.accentBg, borderColor: palette.accentBorder },
+              focusedIdx === 1 && { backgroundColor: palette.focusBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] },
+            ]}
           >
-            <Text style={styles.btnText} numberOfLines={1}>同意并继续</Text>
+            <Text style={[styles.btnText, { color: focusedIdx === 1 ? palette.focusText : palette.accentText }, focusedIdx === 1 && styles.btnTextFocused]} numberOfLines={1}>同意并继续</Text>
           </Pressable>
         </View>
       </View>
@@ -186,20 +196,17 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(2,4,10,0.86)',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1100,
-    elevation: 40,
+    elevation: 60,
   },
   card: {
     width: tvSize(820),
     maxWidth: '88%',
     maxHeight: '88%',
-    backgroundColor: 'rgba(18,21,32,0.98)',
     borderRadius: tvSize(28),
     borderWidth: 1,
-    borderColor: tvColors.border,
     paddingTop: tvSize(26),
     paddingBottom: tvSize(22),
     paddingHorizontal: tvSize(30),
@@ -213,9 +220,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     lineHeight: tvFont(34),
   },
   noticeBanner: {
-    backgroundColor: 'rgba(241,195,109,0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(241,195,109,0.34)',
     borderRadius: tvSize(14),
     paddingVertical: tvSize(9),
     paddingHorizontal: tvSize(14),
@@ -229,10 +234,8 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     flexShrink: 1,
     height: tvSize(280),
     overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.045)',
     borderRadius: tvSize(18),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.10)',
     marginBottom: tvSize(12),
   },
   scrollContent: {
@@ -245,7 +248,6 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   sectionHeading: {
     fontWeight: '700',
-    color: tvColors.text,
   },
   sectionBody: {
     lineHeight: tvSize(23),
@@ -268,23 +270,12 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'center',
     borderWidth: 2,
   },
-  btnDanger: {
-    backgroundColor: 'rgba(241,195,109,0.14)',
-    borderColor: 'rgba(241,195,109,0.36)',
-  },
-  btnPrimary: {
-    backgroundColor: 'rgba(138,173,255,0.22)',
-    borderColor: 'rgba(138,173,255,0.48)',
-  },
-  btnFocused: {
-    backgroundColor: 'rgba(255,255,255,0.28)',
-    borderColor: '#FFFFFF',
-    transform: [{ scale: 1.05 }],
-  },
   btnText: {
-    fontWeight: '900',
+    fontWeight: '800',
     fontSize: tvSize(18),
-    color: '#FFFFFF',
+  },
+  btnTextFocused: {
+    fontWeight: '900',
   },
 }
 

@@ -2,7 +2,8 @@ import { forwardRef, memo, useCallback, useEffect, useRef, useState, type Compon
 import { View, type ImageStyle, type ViewStyle } from 'react-native'
 import Image from '@/components/common/Image'
 import { getPicUrl } from '@/core/music/online'
-import { tvColors, tvSize } from '@/theme/tv'
+import { tvSize } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 import Focusable from './Focusable'
 import TVText from './TVText'
 
@@ -43,6 +44,7 @@ const TVMusicRow = forwardRef<any, Props>(({
   onTVFocusChange,
   ...props
 }, ref) => {
+  const palette = useTVTheme()
   const showArt = image !== undefined || lazyMusicInfo !== undefined
   // 封面初始值直接用歌曲数据自带的专辑图（v1.9.25·239 实测：播放列表仍首字——队列条目
   // 是拍平形状 .pic，歌单/详情条目是 meta.picUrl，两个都要读）；没有的再走聚焦时的
@@ -62,7 +64,7 @@ const TVMusicRow = forwardRef<any, Props>(({
   }, [initialImage, lazyKey])
 
   const triggerLazyPicLoad = useCallback(() => {
-    if (!lazyMusicInfo || !lazyKey || resolvedImage || loadedKeyRef.current === lazyKey) return
+    if (!lazyMusicInfo || !lazyKey || !!resolvedImage || loadedKeyRef.current === lazyKey) return
     loadedKeyRef.current = lazyKey
     const requestKey = lazyKey
     void getPicUrl({ musicInfo: lazyMusicInfo, isRefresh: false, allowToggleSource: false }).then((url) => {
@@ -84,32 +86,47 @@ const TVMusicRow = forwardRef<any, Props>(({
   return (
     <Focusable
       ref={ref}
-      style={[styles.root, active ? styles.active : null, style]}
-      focusStyle={styles.focus}
+      style={[
+        styles.root,
+        { backgroundColor: palette.rowBg, borderColor: palette.isLight ? palette.line : 'transparent' },
+        active ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
+        style,
+      ]}
+      focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
       {...props}
       onFocus={handleRowFocus}
       onTVFocusChange={handleRowTVFocusChange}
     >
-      <View style={styles.indexBox}>
-        <TVText variant="body" color={active ? tvColors.primaryHigh : tvColors.dimText}>
-          {typeof index === 'number' ? String(index + 1).padStart(2, '0') : '\u266b'}
-        </TVText>
-      </View>
-      {showArt ? (
-        <View style={styles.art}>
-          {resolvedImage
-            ? <Image url={resolvedImage} resizeMode="cover" style={styles.artImage as ImageStyle} />
-            : <TVText variant="body" style={styles.artPlaceholder}>{artFallback === 'icon' ? '♪' : title.slice(0, 1)}</TVText>}
-        </View>
-      ) : null}
-      <View style={styles.info}>
-        <TVText variant="cardTitle" numberOfLines={1}>{title}</TVText>
-        {subtitle ? <TVText variant="caption" style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
-      </View>
-      <View style={styles.meta}>
-        {badge ? <TVText variant="caption" color={tvColors.primaryHigh} numberOfLines={1}>{badge}</TVText> : null}
-        {meta ? <TVText variant="caption" style={styles.metaText} numberOfLines={1}>{meta}</TVText> : null}
-      </View>
+      {focused => (
+        <>
+          <View style={styles.indexBox}>
+            <TVText variant="body" color={focused ? palette.focusSurfaceAccent : (active ? palette.accentText : palette.dimText)} style={focused ? styles.indexFocused : undefined}>
+              {typeof index === 'number' ? String(index + 1).padStart(2, '0') : '\u266b'}
+            </TVText>
+          </View>
+          {showArt ? (
+            <View
+              style={[
+                styles.art,
+                { backgroundColor: palette.coverSurface, borderColor: palette.line },
+                focused ? { backgroundColor: 'rgba(15,23,42,0.06)', borderColor: 'rgba(15,23,42,0.12)' } : null,
+              ]}
+            >
+              {resolvedImage
+                ? <Image url={resolvedImage} resizeMode="cover" style={styles.artImage as ImageStyle} />
+                : <TVText variant="body" color={focused ? palette.focusSurfaceAccent : palette.accentText} style={styles.artPlaceholder}>{artFallback === 'icon' ? '♪' : title.slice(0, 1)}</TVText>}
+            </View>
+          ) : null}
+          <View style={styles.info}>
+            <TVText variant="cardTitle" color={focused ? palette.focusSurfaceText : palette.text} numberOfLines={1}>{title}</TVText>
+            {subtitle ? <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
+          </View>
+          <View style={styles.meta}>
+            {badge ? <TVText variant="caption" color={focused ? palette.focusSurfaceAccent : palette.accentText} style={focused ? styles.badgeFocused : undefined} numberOfLines={1}>{badge}</TVText> : null}
+            {meta ? <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.metaText} numberOfLines={1}>{meta}</TVText> : null}
+          </View>
+        </>
+      )}
     </Focusable>
   )
 })
@@ -127,21 +144,13 @@ const styles: Record<string, ViewStyle | any> = {
     alignItems: 'center',
     alignSelf: 'stretch',
     width: '100%',
-    backgroundColor: 'rgba(20,24,36,0.55)',
     borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  // 焦点态单层化：去 elevation/阴影（电视上渲染成硬边灰块），描边+微放大即可
-  focus: {
-    // 不用 scale（实测反馈：焦点把内容撑开不好看）
-    backgroundColor: tvColors.glassHigh,
-    borderColor: tvColors.primaryHigh,
-  },
-  active: {
-    backgroundColor: tvColors.surfaceRed,
   },
   indexBox: {
     width: tvSize(50),
+  },
+  indexFocused: {
+    fontWeight: '900',
   },
   art: {
     width: tvSize(58),
@@ -151,16 +160,13 @@ const styles: Record<string, ViewStyle | any> = {
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: tvSize(16),
-    backgroundColor: tvColors.surfaceWarm,
     borderWidth: 1,
-    borderColor: tvColors.line,
   },
   artImage: {
     width: '100%',
     height: '100%',
   },
   artPlaceholder: {
-    color: tvColors.primaryHigh,
     fontWeight: '900',
   },
   info: {
@@ -174,6 +180,9 @@ const styles: Record<string, ViewStyle | any> = {
   meta: {
     minWidth: tvSize(86),
     alignItems: 'flex-end',
+  },
+  badgeFocused: {
+    fontWeight: '800',
   },
   metaText: {
     marginTop: tvSize(4),

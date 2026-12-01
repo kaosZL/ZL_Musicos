@@ -1,8 +1,10 @@
 import { memo, type PropsWithChildren } from 'react'
-import { View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
-import Image from '@/components/common/Image'
+import { ImageBackground, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import Image, { defaultHeaders } from '@/components/common/Image'
 import TVText from './TVText'
-import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
+import { useTVScale } from './useTVScale'
+import { tvFont, tvSize, tvTokens } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 
 interface Props {
   kicker?: string
@@ -12,19 +14,46 @@ interface Props {
   style?: ViewStyle | ViewStyle[]
 }
 
-const TVHeroShelf = ({ kicker, title, subtitle, image, style, children }: PropsWithChildren<Props>) => (
-  <View style={[styles.root, style]}>
-    <View style={styles.copy}>
-      {kicker ? <TVText variant="caption" style={styles.kicker}>{kicker}</TVText> : null}
-      <TVText variant="pageTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
-      {subtitle ? <TVText variant="body" style={styles.subtitle} numberOfLines={2}>{subtitle}</TVText> : null}
-      <View style={styles.actions}>{children}</View>
+const TVHeroShelf = ({ kicker, title, subtitle, image, style, children }: PropsWithChildren<Props>) => {
+  const palette = useTVTheme()
+  const { isUhd } = useTVScale()
+  return (
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: palette.glass,
+          borderColor: palette.isLight ? 'rgba(255,255,255,0.82)' : palette.border,
+        },
+        style,
+      ]}
+    >
+      {/* 歌曲封面磨砂沉浸底色：深色与浅色模式共享实时封面漫射质感，修复浅色模式卡片死白无沉浸感的问题 */}
+      {image ? (
+        <ImageBackground
+          source={{ uri: image, headers: defaultHeaders }}
+          blurRadius={isUhd ? 22 : 36}
+          resizeMode="cover"
+          style={[styles.ambientBg, palette.isLight ? styles.ambientBgLight : styles.ambientBgDark]}
+        >
+          <View
+            pointerEvents="none"
+            style={[styles.ambientVeil, palette.isLight ? styles.ambientVeilLight : styles.ambientVeilDark]}
+          />
+        </ImageBackground>
+      ) : null}
+      <View style={styles.copy}>
+        {kicker ? <TVText variant="caption" color={palette.accentText} style={styles.kicker}>{kicker}</TVText> : null}
+        <TVText variant="pageTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
+        {subtitle ? <TVText variant="body" color={palette.subtext} style={styles.subtitle} numberOfLines={2}>{subtitle}</TVText> : null}
+        <View style={styles.actions}>{children}</View>
+      </View>
+      <View style={[styles.coverWrap, { backgroundColor: palette.coverSurface, borderColor: palette.isLight ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.16)' }]}>
+        {image ? <Image url={image} resizeMode="cover" style={styles.cover as ImageStyle} /> : <TVText variant="pageTitle" color={palette.accentText} style={styles.placeholder}>♪</TVText>}
+      </View>
     </View>
-    <View style={styles.coverWrap}>
-      {image ? <Image url={image} resizeMode="cover" style={styles.cover as ImageStyle} /> : <TVText variant="pageTitle" style={styles.placeholder}>?</TVText>}
-    </View>
-  </View>
-)
+  )
+}
 
 const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   root: {
@@ -33,9 +62,30 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     padding: tvSize(32),
     flexDirection: 'row',
     overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.075)',
     borderWidth: 1,
-    borderColor: tvColors.border,
+    position: 'relative',
+  },
+  ambientBg: {
+    position: 'absolute',
+    left: -tvSize(36),
+    right: -tvSize(36),
+    top: -tvSize(36),
+    bottom: -tvSize(36),
+  },
+  ambientBgLight: {
+    opacity: 0.58,
+  },
+  ambientBgDark: {
+    opacity: 0.42,
+  },
+  ambientVeil: {
+    flex: 1,
+  },
+  ambientVeilLight: {
+    backgroundColor: 'rgba(255,255,255,0.62)',
+  },
+  ambientVeilDark: {
+    backgroundColor: 'rgba(8,11,22,0.50)',
   },
   copy: {
     flex: 1,
@@ -43,7 +93,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     paddingRight: tvSize(30),
   },
   kicker: {
-    color: tvColors.primaryHigh,
     fontWeight: '900',
     letterSpacing: 1.2,
   },
@@ -54,7 +103,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   },
   subtitle: {
     marginTop: tvSize(12),
-    color: tvColors.subtext,
     lineHeight: tvFont(29),
   },
   actions: {
@@ -70,7 +118,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(145,164,196,0.18)',
+    borderWidth: 1,
   },
   cover: {
     width: '100%',

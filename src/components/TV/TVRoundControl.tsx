@@ -31,36 +31,43 @@ const TVRoundControl = forwardRef<any, Props>(({ label, iconName, primary, light
       : (primary ? styles.primaryFocus : styles.focus)}
     {...props}
   >
-    {iconName
-      ? (
-          <Icon
-            name={iconName}
-            rawSize={Math.round(size * (primary ? 0.42 : 0.46))}
-            color={light ? (primary ? '#FFFFFF' : '#111827') : (primary ? tvColors.bgDeep : tvColors.text)}
-            style={[styles.icon, { width: size, height: size, lineHeight: size }, iconStyle]}
-          />
-        )
-      : (
-          <Text
-            style={[
-              styles.text,
-              {
-                width: size,
-                height: size,
-                lineHeight: size,
-                fontSize: Math.round(size * (primary ? 0.44 : 0.48)),
-              },
-              light
-                ? (primary ? styles.primaryTextLight : styles.textLight)
-                : (primary ? styles.primaryText : null),
-              textStyle,
-            ]}
-            numberOfLines={1}
-            allowFontScaling={false}
-          >
-            {label}
-          </Text>
-        )}
+    {focused => {
+      const iconColor = light
+        ? (primary
+            ? (focused ? '#007AFF' : '#FFFFFF')
+            : (focused ? '#FFFFFF' : '#141824'))
+        : (primary
+            ? (focused ? '#0066E6' : '#0B101B')
+            : (focused ? '#0B101B' : tvColors.text))
+      return iconName
+        ? (
+            <Icon
+              name={iconName}
+              rawSize={Math.round(size * (primary ? 0.42 : 0.46))}
+              color={iconColor}
+              style={[styles.icon, { width: size, height: size, lineHeight: size }, iconStyle]}
+            />
+          )
+        : (
+            <Text
+              style={[
+                styles.text,
+                {
+                  width: size,
+                  height: size,
+                  lineHeight: size,
+                  fontSize: Math.round(size * (primary ? 0.44 : 0.48)),
+                  color: iconColor,
+                },
+                textStyle,
+              ]}
+              numberOfLines={1}
+              allowFontScaling={false}
+            >
+              {label}
+            </Text>
+          )
+    }}
   </Focusable>
 ))
 
@@ -68,41 +75,45 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   root: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    borderWidth: 2,
   },
   normal: {
     backgroundColor: 'rgba(255,255,255,0.10)',
     borderColor: 'rgba(255,255,255,0.16)',
   },
   primary: {
-    backgroundColor: tvColors.text,
-    borderColor: tvColors.text,
+    backgroundColor: 'rgba(247,249,252,0.90)',
+    borderColor: 'rgba(255,255,255,0.94)',
   },
   normalLight: {
-    backgroundColor: 'rgba(15,23,42,0.08)',
-    borderColor: 'rgba(15,23,42,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.82)',
+    borderColor: 'rgba(15,23,42,0.10)',
   },
   primaryLight: {
-    backgroundColor: '#111827',
-    borderColor: '#111827',
+    backgroundColor: '#007AFF',
+    borderColor: '#007AFF',
   },
+  // Apple Music TV 播放控制圆钮：深色纯白抬升，浅色苹果蓝/悬浮纯白高对比
   focus: {
-    backgroundColor: 'rgba(255,255,255,0.22)',
-    borderColor: tvColors.text,
+    backgroundColor: '#F7F9FC',
+    borderColor: '#FFFFFF',
+    transform: [{ scale: 1.08 }],
   },
   primaryFocus: {
-    backgroundColor: '#ffffff',
-    borderColor: tvColors.primaryHigh,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#4DA3FF',
+    transform: [{ scale: 1.08 }],
   },
   focusLight: {
-    backgroundColor: 'rgba(29,78,216,0.16)',
-    borderColor: '#1D4ED8',
-    borderWidth: 2,
+    backgroundColor: '#007AFF',
+    borderColor: '#66B2FF',
+    transform: [{ scale: 1.08 }],
   },
   primaryFocusLight: {
-    backgroundColor: '#1D4ED8',
-    borderColor: '#1E40AF',
-    borderWidth: 2,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#007AFF',
+    borderWidth: 3,
+    transform: [{ scale: 1.08 }],
   },
   text: {
     color: tvColors.text,
@@ -111,19 +122,10 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     textAlign: 'center',
     textAlignVertical: 'center',
   },
-  textLight: {
-    color: '#111827',
-  },
   icon: {
     includeFontPadding: false,
     textAlign: 'center',
     textAlignVertical: 'center',
-  },
-  primaryText: {
-    color: tvColors.bgDeep,
-  },
-  primaryTextLight: {
-    color: '#FFFFFF',
   },
 }
 

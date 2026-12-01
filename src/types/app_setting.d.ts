@@ -32,9 +32,14 @@ declare global {
       'common.tvUpdateAlertsOffMigrated': boolean
 
       /**
-       * TV 播放页浅色主题（白底黑字）
+       * TV 播放页浅色主题（旧版布尔开关，保留兼容；优先读取 tv.themeMode）
        */
       'tv.playerLightTheme': boolean
+
+      /**
+       * TV 全局外观主题模式：'' 表示未显式设置（沿用旧版 tv.playerLightTheme），支持 dark / light / system
+       */
+      'tv.themeMode': '' | 'dark' | 'light' | 'system'
 
       /**
        * TV 播放页是否显示歌手后的音源标识

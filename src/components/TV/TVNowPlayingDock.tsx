@@ -37,7 +37,7 @@ const styles: Record<string, ViewStyle> = {
     overflow: 'hidden',
   },
   progressTrackLight: {
-    backgroundColor: 'rgba(15,23,42,0.14)',
+    backgroundColor: 'rgba(15,23,42,0.12)',
   },
   progressBar: {
     height: '100%',
@@ -45,7 +45,7 @@ const styles: Record<string, ViewStyle> = {
     backgroundColor: tvColors.text,
   },
   progressBarLight: {
-    backgroundColor: '#111827',
+    backgroundColor: '#007AFF',
   },
   timeRow: {
     flexDirection: 'row',

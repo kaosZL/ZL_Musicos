@@ -815,6 +815,38 @@
     font-size: 14px;
   }
 
+  /* 歌单导入注意事项卡片 */
+  .import-tips {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border-radius: 13px;
+    background: var(--ghost-bg);
+    border: 0.5px solid var(--card-border);
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--text-2);
+  }
+
+  .import-tips-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 6px;
+  }
+
+  .import-tips ul {
+    margin: 0;
+    padding-left: 16px;
+  }
+
+  .import-tips li + li {
+    margin-top: 5px;
+  }
+
+  .import-tips b {
+    color: var(--text);
+  }
+
   /* 日志盒子 */
   .log-box {
     background: var(--log-bg);
@@ -1028,8 +1060,8 @@
       <div class="card-head">
         <h2 class="card-title">导入歌单</h2>
       </div>
-      <label class="field-label" for="slText">方式一：粘贴歌单链接 / ID / 歌曲清单（一行一首）</label>
-      <textarea id="slText" class="field" placeholder="https://music.163.com/playlist?id=123456&#10;或者：&#10;晴天 - 周杰伦&#10;稻香 - 周杰伦"></textarea>
+      <label class="field-label" for="slText">方式一：粘贴歌单分享链接 或 歌曲清单（一行一首）</label>
+      <textarea id="slText" class="field" placeholder="粘贴 QQ 音乐 / 网易云 / 酷狗 / 酷我 / 咪咕 的分享链接&#10;例如：https://y.qq.com/n/ryqq/playlist/7217720898&#10;或者逐行输入：&#10;晴天 - 周杰伦&#10;稻香 - 周杰伦"></textarea>
       <label class="field-label" for="slFile">方式二：选择本地歌单文件</label>
       <label class="file-picker" for="slFile">
         <input id="slFile" type="file">
@@ -1047,7 +1079,14 @@
       <input id="slName" class="field" placeholder="例如：车载歌单" autocapitalize="off" autocorrect="off" maxlength="40">
       <button class="btn" type="button" onclick="doImportSonglist()">导入歌单到电视</button>
       <p id="songlistMsg" class="msg"></p>
-      <p class="hint">支持主流平台歌单链接、洛雪导出的 <b>.json / .lxmc</b>、整包备份 <b>lx_list.lxmc</b>（连同试听/收藏一并恢复）、压缩包内歌单以及「歌名 - 歌手」纯文本。</p>
+      <div class="import-tips">
+        <div class="import-tips-title">导入注意事项</div>
+        <ul>
+          <li><b>链接直导支持平台</b>：QQ 音乐、网易云音乐、酷狗音乐（普通版链接）、酷我音乐、咪咕音乐。直接粘贴 App 复制的整段分享文案即可，会自动提取其中的 <b>http(s):// 链接</b>（不支持仅填写纯数字歌单 ID 或酷狗码）。</li>
+          <li><b>QQ 音乐歌单提示</b>：请先将歌单设为<b>「公开」</b>，再点「分享 → 复制链接」粘贴；「我喜欢」等私密歌单无法直链读取，建议先在 QQ 音乐新建公开歌单并批量添加后再复制链接导入。</li>
+          <li><b>其他平台 / 兜底方案</b>：Apple Music、Spotify、汽水音乐、酷狗概念版或链接失效时，可改用「<b>歌名 - 歌手</b>」纯文本清单（每行一首，最多 300 首），或导入洛雪 <b>.json / .lxmc</b> 备份文件（整包备份 lx_list.lxmc 会连同试听/收藏一并恢复）。</li>
+        </ul>
+      </div>
     </div>
 
     <div class="card">

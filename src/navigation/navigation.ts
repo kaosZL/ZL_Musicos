@@ -17,6 +17,7 @@ import {
   TV_MYLIST_SCREEN,
   TV_RENAME_SCREEN,
   TV_PREFERENCES_SCREEN,
+  TV_SINGER_SCREEN,
   PACT_MODAL,
   SYNC_MODE_MODAL,
 } from './screenNames'
@@ -26,7 +27,7 @@ import { NAV_SHEAR_NATIVE_IDS } from '@/config/constant'
 import { getStatusBarStyle } from './utils'
 import { windowSizeTools } from '@/utils/windowSizeTools'
 import { type ListInfoItem } from '@/store/songlist/state'
-import type { TVDetailPayload } from '@/screens/TV/types'
+import type { TVDetailPayload, TVSingerPayload } from '@/screens/TV/types'
 
 const TV_BACKGROUND_COLOR = '#060810'
 const TV_PUSH_ANIMATION = {
@@ -677,6 +678,40 @@ export const pushTVPreferencesScreen = (componentId: string) => {
   void Navigation.push(componentId, {
     component: {
       name: TV_PREFERENCES_SCREEN,
+      options: {
+        topBar: {
+          visible: false,
+          height: 0,
+          drawBehind: false,
+        },
+        statusBar: {
+          drawBehind: true,
+          visible: false,
+          style: getStatusBarStyle(theme.isDark),
+        },
+        navigationBar: {
+          backgroundColor: TV_BACKGROUND_COLOR,
+        },
+        layout: {
+          componentBackgroundColor: TV_BACKGROUND_COLOR,
+        },
+        animations: {
+          push: TV_PUSH_ANIMATION,
+          pop: TV_POP_ANIMATION,
+        },
+      },
+    },
+  })
+}
+
+export const pushTVSingerScreen = (componentId: string, payload: TVSingerPayload) => {
+  const theme = themeState.theme
+  void Navigation.push(componentId, {
+    component: {
+      name: TV_SINGER_SCREEN,
+      passProps: {
+        payload,
+      },
       options: {
         topBar: {
           visible: false,

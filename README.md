@@ -17,7 +17,7 @@
 
 </div>
 
-<img width="100%" src="docs/screenshots/播放页.png" alt="ZL-Music TV 播放页"/>
+<img width="100%" src="docs/screenshots/播放页.png" alt="ZL-Music TV 播放页 · 流光背景与逐字歌词"/>
 
 ---
 
@@ -25,9 +25,7 @@
 
 一台电视、一个遥控器、一部手机——**电视负责好看好听，手机负责一切输入**。
 
-ZL-Music TV 是面向 Android TV / 盒子的洛雪生态音乐播放器：播放页随专辑主色呼吸浸染，
-歌单与收藏通过洛雪同步服务在所有设备间流转，音源脚本、歌单导入、数据同步、故障排查
-全部在手机浏览器上一扫即达。装好之后，你几乎不需要再碰电视上的输入框。
+ZL-Music TV 是面向 Android TV / 盒子的洛雪生态音乐播放器：支持**深色 / 浅色 / 根据系统**全局三态外观，播放页搭载 GPU 驱动**动态流光背景与逐字扫光歌词**，内置**音乐馆（排行 / 歌手 / 分类歌单）**与**搜歌手联动**，歌单与收藏通过洛雪同步服务在多端流转，音源脚本、歌单导入、远程搜歌、数据同步与故障排查全部在手机浏览器一扫即达。
 
 > ⚠️ 本项目仅用于学习、研究与个人设备体验，不内置任何版权音乐资源，不提供付费分发服务；如有权利问题请联系处理或删除相关内容。
 
@@ -37,14 +35,16 @@ ZL-Music TV 是面向 Android TV / 盒子的洛雪生态音乐播放器：播放
 
 | | |
 | --- | --- |
-| 🎨 **沉浸播放** | Apple Music TV 版式，背景随专辑主色浸染流转；长按歌词进入全屏歌词 |
+| 🎨 **流光逐字播放** | Apple Music TV 版式，GPU 原生动态流光背景 + 毫秒级逐字扫光歌词；长按歌词进入全屏逐字歌词 |
+| 🌓 **全局三态主题** | 偏好页支持**深色 / 浅色 / 根据系统**一键切换，全端大厂级分层焦点视觉与封面磨砂沉浸色 |
+| 🎵 **音乐馆与歌手** | 排行（官方榜/特色榜）、歌手（多地区筛选 + 无限分页 + 我的关注）、分类歌单与全宽歌曲详情页 |
+| 🔍 **搜歌与搜歌手** | 拼音首字母联想 + 联网热搜，支持「歌曲 / 歌手」双模式搜索，歌手快捷关注与音乐馆实时同步 |
 | 🔄 **数据同步** | 对接洛雪桌面版/移动版同步服务，或自部署 [lx-music-sync-server](https://github.com/lyswhut/lx-music-sync-server) 作私人多端同步；首次合并手机选方式、电视做确认 |
-| 📱 **互联控制台** | 手机扫码即达的网页控制台：音源、歌单、同步、日志——会话常驻，关码不断连 |
+| 📱 **互联控制台** | 手机扫码即达的网页控制台：远程搜歌、音源、歌单、同步、日志——会话常驻，关码不断连 |
 | 🎚 **四档音质** | 128K / 320K / FLAC / Hi-Res 24bit；逐首自动匹配，取链失败自动降档，设一次不用管 |
-| ⬆️ **在线更新** | 启动自动检查新版本，国内镜像直连下载、一键安装，告别侧载 |
-| 🎮 **遥控引擎** | 自研空间焦点导航：方向精准移动、长按呼出菜单、播放页全键位语义化 |
+| ⬆️ **在线更新** | 冷启动 10 秒静默检查新版本，国内镜像直连下载、一键直达安装，告别侧载 |
+| 🎮 **遥控引擎** | 自研空间焦点导航：横向边界截停、方向精准移动、长按呼出菜单、播放页全键位语义化；78 项单测护航 |
 | 🖥 **4K 恒定版式** | 1080p 观感基准，任意密度 4K 比例完全一致，只更清晰 |
-| 🔍 **拼音联想** | `zjl`、`qt` 即出「猜你想搜」，204 位歌手 + 221 首歌曲内置词典 |
 
 ---
 
@@ -53,13 +53,23 @@ ZL-Music TV 是面向 Android TV / 盒子的洛雪生态音乐播放器：播放
 <table>
   <tr>
     <td width="33%" align="center"><sub><b>首页 · 今日推荐</b></sub><br/><img src="docs/screenshots/首页.png" alt="首页"/></td>
-    <td width="33%" align="center"><sub><b>排行榜 · 歌单详情</b></sub><br/><img src="docs/screenshots/排行榜.png" alt="排行榜"/></td>
-    <td width="33%" align="center"><sub><b>播放页 · 控制栏</b></sub><br/><img src="docs/screenshots/播放页2.png" alt="播放页控制栏"/></td>
+    <td width="33%" align="center"><sub><b>全屏逐字歌词 · 流光背景</b></sub><br/><img src="docs/screenshots/全屏歌词.png" alt="全屏逐字歌词"/></td>
+    <td width="33%" align="center"><sub><b>歌单详情 · 全宽表格</b></sub><br/><img src="docs/screenshots/歌单详情.png" alt="歌单详情"/></td>
   </tr>
   <tr>
-    <td width="33%" align="center"><sub><b>播放列表 · 长按管理</b></sub><br/><img src="docs/screenshots/播放列表.png" alt="播放列表"/></td>
+    <td width="33%" align="center"><sub><b>音乐馆 · 官方榜</b></sub><br/><img src="docs/screenshots/排行榜.png" alt="音乐馆排行"/></td>
+    <td width="33%" align="center"><sub><b>音乐馆 · 热门歌手与关注</b></sub><br/><img src="docs/screenshots/音乐馆-歌手.png" alt="音乐馆歌手"/></td>
+    <td width="33%" align="center"><sub><b>音乐馆 · 分类歌单</b></sub><br/><img src="docs/screenshots/音乐馆-分类歌单.png" alt="音乐馆分类歌单"/></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><sub><b>搜索 · 歌曲与歌手</b></sub><br/><img src="docs/screenshots/搜索.png" alt="搜索"/></td>
     <td width="33%" align="center"><sub><b>我的歌单</b></sub><br/><img src="docs/screenshots/我的歌单.png" alt="我的歌单"/></td>
-    <td width="33%" align="center"><sub><b>设置 · 音质与更新</b></sub><br/><img src="docs/screenshots/设置.png" alt="设置"/></td>
+    <td width="33%" align="center"><sub><b>播放列表</b></sub><br/><img src="docs/screenshots/播放列表.png" alt="播放列表"/></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><sub><b>偏好 · 全局三态主题</b></sub><br/><img src="docs/screenshots/偏好-外观.png" alt="偏好外观"/></td>
+    <td width="33%" align="center"><sub><b>偏好 · 操控与启动</b></sub><br/><img src="docs/screenshots/偏好-操控.png" alt="偏好操控"/></td>
+    <td width="33%" align="center"><sub><b>设置 · 单栏主页</b></sub><br/><img src="docs/screenshots/设置.png" alt="设置"/></td>
   </tr>
 </table>
 

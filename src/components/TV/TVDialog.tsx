@@ -6,7 +6,8 @@ import { registerTVBack } from './tvBackManager'
 import { isTVPactModalVisible } from './TVPactModal'
 import { resolveDismissedDialogRequest, resolveInitialDialogButtonIndex } from './tvDialogState'
 import TVText from './TVText'
-import { tvColors, tvSize } from '@/theme/tv'
+import { tvSize } from '@/theme/tv'
+import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 export { resolveDismissedDialogRequest, resolveInitialDialogButtonIndex }
 
@@ -84,15 +85,16 @@ interface TVDialogProps {
 }
 
 // 纯 Pressable 弹窗按钮：不用 Focusable/TVButton/引擎，React state → 条件样式 → 渲染，100% 可靠
-const getToneStyle = (tone?: string): ViewStyle => {
+const getToneStyle = (tone: string | undefined, p: TVPalette): ViewStyle => {
   switch (tone) {
-    case 'danger': return { backgroundColor: 'rgba(241,195,109,0.14)', borderColor: 'rgba(241,195,109,0.36)' }
-    case 'primary': return { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.2)' }
-    default: return { backgroundColor: 'rgba(255,255,255,0.08)', borderColor: 'rgba(255,255,255,0.15)' }
+    case 'danger': return { backgroundColor: p.dangerBg, borderColor: p.dangerBorder }
+    case 'primary': return { backgroundColor: p.accentBg, borderColor: p.accentBorder }
+    default: return { backgroundColor: p.pillBg, borderColor: p.border }
   }
 }
 
 const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVDialogProps) => {
+  const palette = useTVTheme()
   const [focusedIdx, setFocusedIdx] = useState(0)
   const focusedIdxRef = useRef(0)
   const buttonsRef = useRef(buttons)
@@ -169,29 +171,46 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
 
   if (!visible) return null
   return (
-    <View style={styles.backdrop}>
-      <View style={styles.card}>
+    <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
+      <View style={[styles.card, { backgroundColor: palette.modalCardBg, borderColor: palette.border }]}>
         <TVText variant="cardTitle" style={styles.title}>{title}</TVText>
-        {message ? <TVText variant="caption" color={tvColors.subtext} style={styles.message}>{message}</TVText> : null}
+        {message ? <TVText variant="caption" color={palette.subtext} style={styles.message}>{message}</TVText> : null}
         <View style={styles.buttonRow}>
-          {buttons.map((button, index) => (
-            <Pressable
-              key={`${button.label}_${index}`}
-              onPress={() => {
-                // 与遥控 select 路径保持一致：必须先执行按钮动作再通知 onDismiss，
-                // 避免飞鼠/鼠标点击 confirmDialog「确认」时 onDismiss 先 resolve(false)
-                button.onPress?.()
-                onDismissRef.current?.()
-              }}
-              style={[
-                styles.btnBase,
-                getToneStyle(button.tone),
-                index === focusedIdx && styles.btnFocused,
-              ]}
-            >
-              <Text style={styles.btnText} numberOfLines={1}>{button.label}</Text>
-            </Pressable>
-          ))}
+          {buttons.map((button, index) => {
+            const focused = index === focusedIdx
+            const isDanger = button.tone === 'danger'
+            const idleColor = isDanger ? palette.dangerText : (button.tone === 'primary' ? palette.accentText : palette.text)
+            const textColor = focused ? (isDanger ? '#FFFFFF' : palette.focusText) : idleColor
+            return (
+              <Pressable
+                key={`${button.label}_${index}`}
+                onPress={() => {
+                  // 与遥控 select 路径保持一致：必须先执行按钮动作再通知 onDismiss，
+                  // 避免飞鼠/鼠标点击 confirmDialog「确认」时 onDismiss 先 resolve(false)
+                  button.onPress?.()
+                  onDismissRef.current?.()
+                }}
+                style={[
+                  styles.btnBase,
+                  getToneStyle(button.tone, palette),
+                  focused && (isDanger
+                    ? { backgroundColor: palette.focusDangerBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] }
+                    : { backgroundColor: palette.focusBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] }),
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.btnText,
+                    { color: textColor },
+                    focused && styles.btnTextFocused,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {button.label}
+                </Text>
+              </Pressable>
+            )
+          })}
         </View>
       </View>
     </View>
@@ -222,20 +241,20 @@ export const TVDialogHost = memo(() => {
 const styles: Record<string, ViewStyle | TextStyle> = {
   backdrop: {
     position: 'absolute',
-    top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: 'rgba(2,3,8,0.72)',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 999,
-    elevation: 24,
+    elevation: 48,
   },
   card: {
     width: tvSize(620),
     maxWidth: '86%',
-    backgroundColor: 'rgba(18,20,30,0.98)',
     borderRadius: tvSize(28),
     borderWidth: 1,
-    borderColor: tvColors.border,
     paddingTop: tvSize(30),
     paddingBottom: tvSize(24),
     paddingHorizontal: tvSize(30),
@@ -258,15 +277,12 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'center',
     borderWidth: 2,
   },
-  btnFocused: {
-    backgroundColor: 'rgba(255,255,255,0.28)',
-    borderColor: '#FFFFFF',
-    transform: [{ scale: 1.06 }],
-  },
   btnText: {
-    fontWeight: '900',
+    fontWeight: '800',
     fontSize: tvSize(18),
-    color: '#FFFFFF',
+  },
+  btnTextFocused: {
+    fontWeight: '900',
   },
 }
 

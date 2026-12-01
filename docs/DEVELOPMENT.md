@@ -83,6 +83,7 @@ __tests__/                  零依赖单测（esbuild 打包 + node 跑，npm te
 |---|---|---|
 | 400 | TVPactModal | 首次版权/许可协议弹窗强制拦截返回键（不可绕过） |
 | 300 | TVDialog | 关闭弹窗 |
+| 240 | TVSourceManagerModal | 关闭设置页音源选择/管理浮层 |
 | 200 | 设置页二维码弹层 | 收起弹层 |
 | 100 | 播放页 | 退出全屏歌词 / 收起控制栏 |
 | 10 | `useTVNavigationBack(componentId)` | 导航返回 |
@@ -98,9 +99,9 @@ __tests__/                  零依赖单测（esbuild 打包 + node 跑，npm te
 **移动决策顺序**（moveTVFocus）：
 1. 测量当前 scope 内全部目标（measureInWindow 异步回调）
 2. 活动目标无 rect（未挂载）→ 回退 preferred 目标
-3. **显式 nextFocus\*（上下左右）优先**——`getExplicitNextTarget` 按 findNodeHandle 匹配
+3. **显式 nextFocus\*（上下左右）优先**：若显式目标句柄等于自身（`selfHandle`），直接返回 `false` 原地截停且不重发原生聚焦；否则按 `findNodeHandle` 精确跳转
 4. 空间打分 `getCandidateScore`：主轴距离 ×1000 + 副轴距离 ×1（主轴 = 移动方向轴）
-5. **同排优先 `getSameBandCandidates`**：左右移动时只在「与活动目标有垂直重叠」的候选里选（上下移动则看水平重叠）；同排无候选才回退全局打分。防「顶部导航条抢走内容区焦点」类 bug（有回归单测）
+5. **同排严格截停 `getSameBandCandidates`（v1.9.29 升级）**：左右移动时严格只在「与活动目标有实质垂直重叠」的同排候选里选，到排头/排尾无同排候选时直接返回空并**停在原地不动**（对齐 Apple tvOS / Netflix / YouTube TV，不再退回全屏打分导致按第 8 下右键斜飞到下方按钮；双栏切换通过显式 `nextFocusLeft/Right` 声明）；上下移动优先同列重叠，无同列候选时保留全局兜底
 6. **合并排队**：测量在途时新按键只记最新方向，当前移动完成后接着执行（长按连发不丢步，Issue #11 修复）
 
 **焦点仲裁**：`setActiveTarget` 是唯一改 `activeTargetId` 的入口（显式移动/程序聚焦共用）；`focusPreferredTVTarget` 只兜底不抢活焦点（防 FlatList 滚动抢焦点，09-22 教训）；preferred 调度统一走 `scheduleTVInitialFocus`（260ms 去抖）。
@@ -120,6 +121,17 @@ __tests__/                  零依赖单测（esbuild 打包 + node 跑，npm te
 **铁律（v1.9.23 双触发修复的教训）**：计数类副作用（如播放页 controlFocusCountRef）必须挂 `onTVFocusChange`——它双路触发（引擎/原生）且内部 focusedRef 去重；**不要**只挂原生 onFocus（部分电视引擎送焦点时原生事件不回调）。
 
 Pressable 的 TV 焦点属性（hasTVPreferredFocus/nextFocus*）在 RN 0.73 类型里缺失但运行时有效，组件内整体断言（`tvFocusProps as unknown as PressableProps`）。
+
+**大厂级焦点视觉与防裁字规范（v1.9.29）**：
+- `Focusable` 支持 render-prop 子节点 `children?: ReactNode | ((focused: boolean) => ReactNode)`，统一按 Apple tvOS / Material 3 TV 规范在获焦时切换为高对比实心纯白表面（`tvColors.focusBg`）+ 深墨黑文字（`tvColors.focusText`）+ 主题蓝徽标（`tvColors.focusAccent`），按钮/顶栏/海报卡/圆钮配克制微弹（`1.03~1.08`），`FlatList` 全宽列表行严格锁高不缩放防错位。
+- 设置页（`Settings.tsx`）取消左右分栏，收口为单区域 4 行水平整卡（音源管理 / 音乐音质 / 手机互联 / 应用更新）+ 居中独立 `TVSourceManagerModal`（z=240），杜绝「文上按钮下」的竖向堆叠与获焦滚屏文字裁切；所有页面补齐首尾边界锁与分组/首排滚屏回顶保护。
+- **音乐馆 + 搜索歌手联动 + 全局三态明暗主题（v1.9.29·257）**：
+  - 顶栏第 2 项更名为「音乐馆」（`History.tsx`），内置 `排行 | 歌手 | 分类歌单` 三子 Tab 与 5 平台切源；下划线常驻占高防切换跳动，歌手/分类歌单/专辑/我的歌单网格按容器实宽整行等分铺满；歌手列表支持首屏 60~80 位 + 底部「加载更多歌手」无限翻页与长按快捷关注。
+  - 搜索页（`Search.tsx`）新增「歌曲 / 歌手」双模式切换，搜索关键词时并行检索歌手并实时展示数量角标；每条歌手结果提供主卡查看详情 + 右侧直达「♥ 已关注 / + 关注」按钮，跨平台关注状态通过 `isTVSingerFollowed` 与 `tv_followed_singers` 和音乐馆「我的关注」/ 歌手详情页实时双向联动。
+  - 二级沉浸页（歌单/榜单/专辑详情 `Detail.tsx`、歌手详情 `Singer.tsx`、改名页 `Rename.tsx`）统一使用 `TVSubPageHeader`，隐藏 7-Tab 主导航与右上角「正在播放」，左上角「← 返回」仅在偏好开启「触屏返回按钮（平板 / 车机模式）」时展示。
+  - 详情页与歌手页单击单曲只追加并播放当前单曲（不把整张推荐歌单倒进播放列表），「播放全部」与长按「从此首起播全部」承载整单播放；收藏推荐歌单时同步通过 `tvListCovers.ts` 持久化封面，并在 `MyList.tsx` 支持多曲扫描与首曲封面异步回补。
+  - 全局外观升级为三态切换（`tv.themeMode`：`深色 / 浅色 / 根据系统`，接入 `useColorScheme()` 并兼容旧键 `tv.playerLightTheme`）；参考 Apple tvOS / Apple Music / Material 3 重构双色板与分层焦点（浅色按钮/顶栏使用清澈苹果蓝 `#007AFF`+纯白字，列表行与大卡片采用悬浮纯白 `#FFFFFF`+亮蓝焦点环），并修复浅色模式 `TVAppleScaffold` 与 `TVHeroShelf` 封面沉浸氛围色。
+  - 播放页与全屏歌词升级借鉴 Coda 的 **流光背景**（`TVAuroraBackdrop.tsx` + `playerAurora.ts` + 256×256 抖动径向柔光 `aurora_orb.png`，100% `useNativeDriver: true`）与 **逐字歌词**（`TVKaraokeLyricLine.tsx` + `playerWordLyrics.ts`，优先解析 WY/KG/KW 原生 `lxlrc` 毫秒时间戳，无逐字源时按自然语速合成平滑扫光）。
 
 ## 6. 播放页（Player.tsx + 模块群）
 
@@ -237,6 +249,7 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 | `FlatList` 点击「加载更多」焦点跳回首行 | 追加新页后 `ListFooterComponent` 被顶出视口或卸载，原生回退把焦点推到第 1 首并触发回顶滚动 → `Detail.tsx` / `Search.tsx` 补齐 `getItemLayout` + `pendingLoadMoreTargetRef` 屏蔽窗口 + 异步轮询 `focusTVTargetByRef` 将焦点精准落在新页首条（如第 31 首） |
 | 电视输入法弹出时按键被 `MainActivity` 抢走 | `MainActivity.dispatchKeyEvent` 在 TV 构建下截获方向/OK/返回键 → 呼出系统 IME 期间通过 `UtilsModule.setImePassthrough(true)` 放行给系统，且在 `keyboardDidHide`、`onBlur`、`onSubmitEditing`、页面失焦/卸载及 `Activity.onStop()` 全部兜底复位 `false`，杜绝按键死锁 |
 | 自定义音源在播放页显示 `USER_API_xxx` | `getSourceName(apiSource)` 找不到自定义源 ID 时会直接 `toUpperCase()` → 必须经 `resolvePlayerSourceLabel` 查 `userApiList` 真实名称，兜底平台缩写（KW/KG/TX/WY/MG），绝不裸露内部 ID |
+| Android 弹层 `elevation` 倒挂把二级 `TVDialog` 压在底下 | RN Paper (`newArchEnabled=false`) 上硬件 `elevation` 优先级高于 `zIndex`，`TVAppleScaffold` 内容区必须标 `collapsable={false}`，且全端弹层 `elevation` 必须严格与 `zIndex` 单调一致：`TVSourceManagerModal(16)` < `qrOverlay(24/26)` < `TVDialog(48)` < `TVPactModal(60)` |
 
 ## 12. 修改守则
 
@@ -250,4 +263,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-11-30（v1.9.28·254：新增 TV 首次启动版权/许可协议弹窗、冷启动 10 秒自动静默检查更新 + 去更新直达下载、偏好页新增自动检查更新开关）*
+*最后更新：2026-12-01（v1.9.29·257：音乐馆歌手全量分页与搜索页搜歌手双向关注联动、参考大厂重构深/浅分层焦点配色与「深色/浅色/根据系统」三态主题、修复浅色模式首页封面磨砂沉浸色）*

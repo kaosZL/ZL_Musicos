@@ -1,9 +1,10 @@
-import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState, type ComponentRef } from 'react'
+import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Pressable, type NativeSyntheticEvent, type PressableProps, type StyleProp, type TargetedEvent, type ViewStyle } from 'react-native'
-import { tvColors, tvSize, tvTokens } from '@/theme/tv'
-import { notifyTVTargetFocused, registerTVFocusTarget, scheduleTVInitialFocus, subscribeTVTargetFocusState, TVFocusScopeContext, unregisterTVFocusTarget, updateTVFocusTarget } from './tvFocusManager'
+import { tvColors, tvTokens } from '@/theme/tv'
+import { notifyTVTargetFocused, registerTVFocusTarget, subscribeTVTargetFocusState, TVFocusScopeContext, unregisterTVFocusTarget, updateTVFocusTarget } from './tvFocusManager'
 
-export interface FocusableProps extends PressableProps {
+export interface FocusableProps extends Omit<PressableProps, 'children'> {
+  children?: ReactNode | ((focused: boolean) => ReactNode)
   focusStyle?: StyleProp<ViewStyle>
   onPress?: PressableProps['onPress']
   onLongPress?: PressableProps['onLongPress']
@@ -128,6 +129,8 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
   // 运行时有效——原生 View 层支持），这里整体断言绕过类型缺口
   const tvFocusProps = { hasTVPreferredFocus, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp } as unknown as PressableProps
 
+  const isFocused = focused || !!forceFocused
+
   return (
     <Pressable
       ref={nativeRef}
@@ -143,12 +146,12 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       style={state => [
         styles.base,
         typeof style === 'function' ? style(state) : style,
-        (focused || forceFocused) ? styles.focused : null,
-        (focused || forceFocused) ? focusStyle : null,
+        isFocused ? styles.focused : null,
+        isFocused ? focusStyle : null,
       ]}
       {...rest}
     >
-      {children}
+      {typeof children === 'function' ? children(isFocused) : children}
     </Pressable>
   )
 })
@@ -159,13 +162,11 @@ const styles: Record<string, ViewStyle> = {
     borderWidth: 2,
     borderColor: 'transparent',
   },
-  // 焦点态单层化（v1.9.25 实测反馈「分层显示块」）：Android 的 elevation 在电视上渲染成
-  // 硬边灰色矩形，叠加在组件自身背景上就是「框套块、块套条」的多层贴片感。
-  // 改为单层：描边 + 轻微放大 + 柔和提亮，去掉一切系统阴影/高度
+  // 焦点态对齐 Apple tvOS / Material 3 TV（单层高对比，拒绝 Android 硬边灰块 elevation）：
+  // 纯白高光描边 + 明亮表面提亮，10 英尺外一眼锁定当前焦点
   focused: {
-    // 不用 scale（实测反馈：焦点把内容撑开不好看）——描边 + 柔和提亮足够
-    borderColor: tvColors.primaryHigh,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderColor: tvColors.focusRing,
+    backgroundColor: 'rgba(255,255,255,0.16)',
   },
 }
 
