@@ -30,6 +30,7 @@ import {
   pushTVMyListScreen,
   pushTVPlayerScreen,
   pushTVPreferencesScreen,
+  pushTVQueueScreen,
   pushTVSearchScreen,
   pushTVSettingsScreen,
 } from '@/navigation/navigation'
@@ -69,6 +70,7 @@ function TVHome({ componentId }: { componentId: string }) {
   const startupTab = resolveTVStartupTab(useSettingValue('tv.startupTab'))
   const [songlists, setSonglists] = useState<ListInfoItem[]>([])
   const playFocus = useTVFocusRef()
+  const queueFocus = useTVFocusRef()
   const searchFocus = useTVFocusRef()
   const firstCardFocus = useTVFocusRef()
   const contentScrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
@@ -347,6 +349,7 @@ function TVHome({ componentId }: { componentId: string }) {
   const hasSonglists = songlists.length > 0
   const heroNextDownHandle = hasSonglists ? (firstCardFocus.getNodeHandle() ?? undefined) : undefined
   const playHandle = playFocus.getNodeHandle() ?? undefined
+  const queueHandle = queueFocus.getNodeHandle() ?? undefined
   const searchHandle = searchFocus.getNodeHandle() ?? undefined
 
   return (
@@ -362,11 +365,12 @@ function TVHome({ componentId }: { componentId: string }) {
         >
           <View onLayout={event => { sectionOffsetRef.current.hero = event.nativeEvent.layout.y }}>
             <TVHeroShelf kicker={tvText.todayRecommend} title={heroTitle} subtitle={heroSubtitle} image={musicInfo.pic}>
-              <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '查看详情' : tvText.searchSong} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => {
+              <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '查看详情' : tvText.viewSonglists} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => {
                 if (musicInfo.id) { pushTVPlayerScreen(componentId); return }
-                pushTVSearchScreen(componentId)
-              }} nextFocusUp={getActiveTabHandle() ?? playHandle} nextFocusLeft={playHandle} nextFocusRight={searchHandle ?? playHandle} nextFocusDown={hasSonglists ? heroNextDownHandle : playHandle} />
-              <TVButton ref={searchFocus.ref as any} label={tvText.search} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => { pushTVSearchScreen(componentId) }} nextFocusUp={getActiveTabHandle() ?? searchHandle} nextFocusLeft={playHandle ?? searchHandle} nextFocusRight={searchHandle} nextFocusDown={hasSonglists ? heroNextDownHandle : searchHandle} />
+                pushTVMyListScreen(componentId)
+              }} nextFocusUp={getActiveTabHandle() ?? playHandle} nextFocusLeft={playHandle} nextFocusRight={queueHandle ?? searchHandle ?? playHandle} nextFocusDown={hasSonglists ? heroNextDownHandle : playHandle} />
+              <TVButton ref={queueFocus.ref as any} label={tvText.playlist} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => { pushTVQueueScreen(componentId) }} nextFocusUp={getActiveTabHandle() ?? queueHandle} nextFocusLeft={playHandle ?? queueHandle} nextFocusRight={searchHandle ?? queueHandle} nextFocusDown={hasSonglists ? heroNextDownHandle : queueHandle} />
+              <TVButton ref={searchFocus.ref as any} label={tvText.searchSong} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => { pushTVSearchScreen(componentId) }} nextFocusUp={getActiveTabHandle() ?? searchHandle} nextFocusLeft={queueHandle ?? playHandle ?? searchHandle} nextFocusRight={searchHandle} nextFocusDown={hasSonglists ? heroNextDownHandle : searchHandle} />
             </TVHeroShelf>
           </View>
 

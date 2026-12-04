@@ -13,6 +13,7 @@ export const tvText = {
   continuePlay: '\u7ee7\u7eed\u64ad\u653e',
   pause: '\u6682\u505c\u64ad\u653e',
   searchSong: '\u641c\u7d22\u6b4c\u66f2',
+  viewSonglists: '查看歌单',
   playlist: '\u64ad\u653e\u5217\u8868',
   musicHall: '音乐馆',
   charts: '\u6392\u884c\u699c',
