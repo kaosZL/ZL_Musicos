@@ -119,11 +119,12 @@ jobs:
               if not abi:
                   continue
               assets.append({"abi": abi, "name": name, "url": mirror + a["browser_download_url"], "size": a["size"]})
+          raw_body = (rel.get("body") or "").strip()
           manifest = {
               "version": tag[1:],
               "tagName": tag,
               "releaseUrl": rel.get("html_url", ""),
-              "body": (rel.get("name") or tag),
+              "body": raw_body or (rel.get("name") or tag),
               "assets": assets,
           }
           with open("publish/tv-version.json", "w") as f:

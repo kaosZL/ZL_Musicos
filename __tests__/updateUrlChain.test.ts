@@ -1,5 +1,12 @@
 import { test, eq } from './harness'
-import { buildDownloadCandidates, validateDownloadedApk } from '../src/screens/TV/updateUrlChain'
+import {
+  UPDATE_SUMMARY_FALLBACK,
+  buildDownloadCandidates,
+  buildTVUpdateDialogMessage,
+  formatTVUpdateSummary,
+  shouldShowAutoUpdatePrompt,
+  validateDownloadedApk,
+} from '../src/screens/TV/updateUrlChain'
 
 const GH = 'https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.23/ZL-Musicos-v1.9.23-arm64-v8a.apk'
 
@@ -37,4 +44,54 @@ test('下载校验：镜像站返回 403/502 错误页或低于 1MB → 拒绝�
   eq(validateDownloadedApk(403, 18_500_000, 18_500_000).ok, false)
   eq(validateDownloadedApk(200, 4096, 18_500_000).ok, false)
   eq(validateDownloadedApk(200, 5_000_000, 18_500_000).ok, false)
+})
+
+test('更新说明格式化：清洗 Markdown、截断安装包表格并兜底旧版单行标题', () => {
+  const releaseNotes = [
+    '## ZL-Music TV v1.9.31',
+    '### 主要更新',
+    '- **播放页右侧抽屉**：底栏一键打开当前队列（支持 `OK` 切歌）',
+    '- **首页大卡片升级**：新增 [播放列表](https://example.com) 入口',
+    '---',
+    '### 安装包说明',
+    '| 文件 | 架构 |',
+    '| --- | --- |',
+    '| arm64 | 64位电视 |',
+  ].join('\n')
+
+  eq(formatTVUpdateSummary(releaseNotes), [
+    '• 播放页右侧抽屉：底栏一键打开当前队列（支持 OK 切歌）',
+    '• 首页大卡片升级：新增 播放列表 入口',
+  ].join('\n'))
+
+  // 旧版清单 body 仅含版本号标题或为空时回退默认描述
+  eq(formatTVUpdateSummary('ZL-Music TV v1.9.30'), UPDATE_SUMMARY_FALLBACK)
+  eq(formatTVUpdateSummary(''), UPDATE_SUMMARY_FALLBACK)
+  eq(formatTVUpdateSummary(null), UPDATE_SUMMARY_FALLBACK)
+})
+
+test('更新弹窗正文与自动提醒忽略门控：自动检查跳过已忽略版本，新版本恢复提醒', () => {
+  const msgAuto = buildTVUpdateDialogMessage({
+    currentVersion: '1.9.30',
+    version: '1.9.31',
+    sizeBytes: 14_471_085,
+    body: '- 新增播放列表抽屉',
+    fromSettings: false,
+  })
+  eq(msgAuto.includes('当前 v1.9.30 → 最新 v1.9.31 · 13.8 MB'), true)
+  eq(msgAuto.includes('• 新增播放列表抽屉'), true)
+  eq(msgAuto.includes('前往设置页并立即开始下载'), true)
+
+  const msgManual = buildTVUpdateDialogMessage({
+    currentVersion: '1.9.30',
+    version: '1.9.31',
+    body: '- 新增播放列表抽屉',
+    fromSettings: true,
+  })
+  eq(msgManual.includes('立即开始下载安装包'), true)
+
+  eq(shouldShowAutoUpdatePrompt('1.9.31', ''), true)
+  eq(shouldShowAutoUpdatePrompt('1.9.31', '1.9.30'), true)
+  eq(shouldShowAutoUpdatePrompt('1.9.31', '1.9.31'), false)
+  eq(shouldShowAutoUpdatePrompt('1.9.32', '1.9.31'), true)
 })

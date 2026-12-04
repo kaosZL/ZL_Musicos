@@ -31,6 +31,7 @@ import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { dot, tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
 import { TV_CURRENT_VERSION, checkTVUpdate, consumePendingTVUpdateAction, downloadTVUpdate, getDownloadedTVUpdatePath, hasPendingTVUpdateAction, installTVUpdate, type PendingTVUpdateAction, type TVUpdateInfo } from './update'
+import { buildTVUpdateDialogMessage } from './updateUrlChain'
 
 interface SourceItem {
   id: string
@@ -257,10 +258,42 @@ function TVSettings({ componentId }: { componentId: string }) {
       // 若检查在途期间外部触发了自动下载，不覆盖正在进行的下载态
       if (!mountedRef.current || updateStatusRef.current !== 'checking') return
       if (result.hasUpdate && result.info) {
-        setUpdateInfo(result.info)
+        const latestInfo = result.info
+        setUpdateInfo(latestInfo)
         updateStatusRef.current = 'available'
         setUpdateStatus('available')
         setUpdateMessage(tvText.updateAvailable)
+        if (isActiveTVFocusScope(componentId) && !isTVDialogVisible()) {
+          showTVDialog({
+            title: `发现新版本 v${latestInfo.version}`,
+            message: buildTVUpdateDialogMessage({
+              currentVersion: latestInfo.currentVersion,
+              version: latestInfo.version,
+              sizeBytes: latestInfo.asset.size,
+              body: latestInfo.body,
+              fromSettings: true,
+            }),
+            buttons: [
+              {
+                label: '忽略',
+                tone: 'dark',
+                onPress: () => {
+                  updateSetting({ 'tv.ignoredUpdateVersion': latestInfo.version })
+                },
+              },
+              {
+                label: '去更新',
+                tone: 'primary',
+                autoFocus: true,
+                onPress: () => {
+                  updateSetting({ 'tv.ignoredUpdateVersion': '' })
+                  focusUpdateButton()
+                  void handleDownloadUpdate(latestInfo)
+                },
+              },
+            ],
+          })
+        }
       } else {
         setUpdateInfo(null)
         updateStatusRef.current = 'latest'
@@ -282,6 +315,7 @@ function TVSettings({ componentId }: { componentId: string }) {
       return
     }
     if (updateStatusRef.current === 'downloading' || updateStatusRef.current === 'installing') return
+    updateSetting({ 'tv.ignoredUpdateVersion': '' })
     setUpdateInfo(targetInfo)
     updateStatusRef.current = 'downloading'
     setUpdateStatus('downloading')

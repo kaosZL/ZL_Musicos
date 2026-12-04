@@ -42,6 +42,7 @@ import TVPactModal, { isTVPactModalVisible } from '@/components/TV/TVPactModal'
 import { getActiveTVFocusScope, isTVDialogActive, scheduleTVInitialFocus } from '@/components/TV/tvFocusManager'
 import { isTVSettingsScreenActive } from './Settings'
 import { checkTVUpdate, isTVUpdateDownloading, setPendingTVUpdateAction } from './update'
+import { buildTVUpdateDialogMessage, shouldShowAutoUpdatePrompt } from './updateUrlChain'
 import {
   resolveStartupTabAction,
   resolveTVStartupTab,
@@ -164,9 +165,7 @@ function TVHome({ componentId }: { componentId: string }) {
       void checkTVUpdate().then(result => {
         if (cancelled || !mountedRef.current || !result.hasUpdate || !result.info || isTVUpdateDownloading()) return
         const latestInfo = result.info
-        const rawSummary = (latestInfo.body || '优化体验，修复问题').replace(/\r\n/g, '\n').trim()
-        const summaryLines = rawSummary.split('\n').filter(line => line.trim()).slice(0, 4).join('\n')
-        const summary = summaryLines.length > 160 ? `${summaryLines.slice(0, 159)}…` : summaryLines
+        if (!shouldShowAutoUpdatePrompt(latestInfo.version, settingState.setting['tv.ignoredUpdateVersion'])) return
 
         let tries = 0
         const presentWhenIdle = () => {
@@ -179,14 +178,29 @@ function TVHome({ componentId }: { componentId: string }) {
           }
           showTVDialog({
             title: `发现新版本 v${latestInfo.version}`,
-            message: `${summary}\n\n点击「去更新」将直接前往设置页并开始下载安装包。`,
+            message: buildTVUpdateDialogMessage({
+              currentVersion: latestInfo.currentVersion,
+              version: latestInfo.version,
+              sizeBytes: latestInfo.asset.size,
+              body: latestInfo.body,
+              fromSettings: false,
+            }),
             buttons: [
-              { label: '稍后再说', tone: 'dark' },
+              {
+                label: '忽略',
+                tone: 'dark',
+                onPress: () => {
+                  updateSetting({ 'tv.ignoredUpdateVersion': latestInfo.version })
+                },
+              },
               {
                 label: '去更新',
                 tone: 'primary',
                 autoFocus: true,
                 onPress: () => {
+                  if (settingState.setting['tv.ignoredUpdateVersion']) {
+                    updateSetting({ 'tv.ignoredUpdateVersion': '' })
+                  }
                   setPendingTVUpdateAction({ info: latestInfo, autoDownload: true })
                   if (isTVSettingsScreenActive()) {
                     global.app_event.tvPendingUpdateReady()
