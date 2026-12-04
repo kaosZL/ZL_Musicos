@@ -18,8 +18,9 @@ const MEDIA_EVENTS = new Set<TVRemoteEventType>(['playPause', 'previous', 'rewin
 export const useTVRemoteActions = (
   actions: TVRemoteActions,
   componentId?: string,
-  options?: { allowMediaDuringOverlay?: boolean },
+  options?: { allowMediaDuringOverlay?: boolean, enabled?: boolean },
 ) => {
+  const enabled = options?.enabled ?? true
   const actionsRef = useRef(actions)
   const allowMediaRef = useRef(!!options?.allowMediaDuringOverlay)
 
@@ -32,7 +33,7 @@ export const useTVRemoteActions = (
   }, [options?.allowMediaDuringOverlay])
 
   useEffect(() => {
-    if (!getCachedIsTV()) return
+    if (!enabled || !getCachedIsTV()) return
 
     return onTVRemoteEvent(({ eventType, eventKeyAction, repeatCount }) => {
       if (componentId && !isActiveTVFocusScope(componentId)) return
@@ -42,6 +43,6 @@ export const useTVRemoteActions = (
       if (repeatCount > 0) return
       actionsRef.current[eventType]?.()
     })
-  }, [componentId])
+  }, [componentId, enabled])
 }
 

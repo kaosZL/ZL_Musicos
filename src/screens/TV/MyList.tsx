@@ -22,6 +22,7 @@ import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
+import type { TVTabPanelProps } from './tvTabShell'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
@@ -34,7 +35,13 @@ let lastSonglistResultCache: SonglistResult | null = null
 // 面板内边距。抽成常量是为了让「聚焦滚动」的坐标换算与 styles.panel 用同一个值，不会各写一份。
 const PANEL_PADDING = tvSize(28)
 
-function TVMyList({ componentId }: { componentId: string }) {
+function TVMyList({
+  componentId,
+  embedded,
+  topTabRef,
+  onPrimaryFocusNodeChange,
+  onRegisterScrollTop,
+}: TVTabPanelProps) {
   const palette = useTVTheme()
   const musicInfo = usePlayerMusicInfo()
   const allLists = useMyList()
@@ -107,7 +114,10 @@ function TVMyList({ componentId }: { componentId: string }) {
   const listRefresh = useTVFocusRefresh()
   // 顶部导航接线契约：首排卡片按上直达导航栏（不接的话靠几何回退兜底，布局一变就脆）
   const activeTabFocus = useRef<FocusNode>(null)
-  const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
+  const getActiveTabHandle = () => {
+    const node = embedded ? topTabRef?.current : activeTabFocus.current
+    return node ? findNodeHandle(node) : null
+  }
 
   // ── 「聚焦即滚动」 ──────────────────────────────────────────────
   // 本页 ScrollView 原先没有任何滚动管理：卡片换行到第二排及以后时，整排在屏幕外，
@@ -178,10 +188,24 @@ function TVMyList({ componentId }: { componentId: string }) {
     return () => { clearTimeout(timer) }
   }, [listRefresh])
 
-  useTVNavigationBack(componentId)
+  useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({
     playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) },
-  }, componentId)
+  }, componentId, { enabled: !embedded })
+
+  const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
+  primaryFocusCbRef.current = onPrimaryFocusNodeChange
+  useEffect(() => {
+    return () => { primaryFocusCbRef.current?.(null) }
+  }, [])
+  useEffect(() => {
+    if (!onRegisterScrollTop) return
+    onRegisterScrollTop(() => {
+      scrollYRef.current = 0
+      contentScrollRef.current?.scrollTo({ y: 0, animated: true })
+    })
+    return () => { onRegisterScrollTop(null) }
+  }, [onRegisterScrollTop])
 
   // 性能关键：ref 回调必须保持稳定引用，并且只在「节点真的换了」时才触发刷新。
   // 若每次渲染都新建箭头函数，React 会在每次提交时先以 null、再以节点调用它，
@@ -198,7 +222,10 @@ function TVMyList({ componentId }: { componentId: string }) {
         cardRefs.current[key] = node
         if (!node) return
         const needSyncFirst = syncFirst && firstCardFocus.ref.current !== node
-        if (needSyncFirst) firstCardFocus.ref.current = node as any
+        if (needSyncFirst) {
+          firstCardFocus.ref.current = node as any
+          primaryFocusCbRef.current?.(node)
+        }
         const freshNode = notifiedCardNodes.current[key] !== node
         if (freshNode) notifiedCardNodes.current[key] = node
         if (freshNode || needSyncFirst) listRefresh()
@@ -222,126 +249,119 @@ function TVMyList({ componentId }: { componentId: string }) {
 
   const hasLists = userSonglists.length > 0
 
+  const contentBody = (
+    <ScrollView
+      ref={contentScrollRef}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+      scrollEventThrottle={16}
+      onScroll={(e) => { scrollYRef.current = e.nativeEvent.contentOffset.y }}
+      onLayout={(e) => { viewportHRef.current = e.nativeEvent.layout.height }}
+    >
+      <View style={styles.header}>
+        <TVText variant="pageTitle">{tvText.mySonglists}</TVText>
+        <TVText variant="body" color={palette.subtext} style={styles.subtitle}>{hasLists ? `${userSonglists.length} ${tvText.songlist}` : tvText.emptyMySonglists}</TVText>
+        <TVText variant="caption" color={palette.dimText} style={styles.hint}>{tvText.myListHint}</TVText>
+        <TVText variant="caption" color={palette.dimText} style={styles.hint}>歌单的新建 / 导入 / 删除 / 改名请在手机页操作：设置 → 手机扫码导入</TVText>
+      </View>
+      {/* TVGlassPanel 只透传 style/accent、不接受 onLayout，量不到面板在【滚动内容坐标系】里的 y；
+          这里外套一层透明 View 专门取这个 y，作为 revealCardRow 的坐标基准 */}
+      <View onLayout={(e) => { panelTopRef.current = e.nativeEvent.layout.y }}>
+        <TVGlassPanel style={styles.panel}>
+          <View
+            style={styles.grid}
+            onLayout={(e) => {
+              const usableW = Math.max(0, e.nativeEvent.layout.width - 2)
+              const minCardW = tvSize(188)
+              const gap = tvSize(18)
+              const nextCols = Math.max(2, Math.floor((usableW + gap) / (minCardW + gap)))
+              const nextWidth = Math.max(120, Math.floor((usableW - gap * (nextCols - 1)) / nextCols))
+              setGridCols(prev => (prev === nextCols ? prev : nextCols))
+              setGridCardWidth(prev => (Math.abs(prev - nextWidth) <= 1 ? prev : nextWidth))
+            }}
+          >
+            {/* 「我的收藏」常驻卡（v1.9.25 起是本页第一张卡，接管首卡焦点同步）：
+                歌单的新建/导入/删除/改名全部集中在手机页（老板拍板），本页不再放导入入口卡 */}
+            {(() => {
+              const cardNav = (cardIndex: number, key: string) => {
+                const total = allCardKeys.length
+                const cols = Math.max(1, gridCols)
+                const row = Math.floor(cardIndex / cols)
+                const col = cardIndex % cols
+                const lastRow = Math.floor((total - 1) / cols)
+                const selfHandle = getCardHandle(key) ?? undefined
+                const upKey = row === 0 ? null : allCardKeys[cardIndex - cols]
+                const downKey = cardIndex + cols < total
+                  ? allCardKeys[cardIndex + cols]
+                  : (row < lastRow ? allCardKeys[total - 1] : null)
+                const leftKey = col === 0 ? null : allCardKeys[cardIndex - 1]
+                const rightKey = (col === cols - 1 || cardIndex === total - 1) ? null : allCardKeys[cardIndex + 1]
+                return {
+                  nextFocusUp: row === 0 ? (getActiveTabHandle() ?? selfHandle) : (getCardHandle(upKey) ?? selfHandle),
+                  nextFocusDown: downKey ? (getCardHandle(downKey) ?? selfHandle) : selfHandle,
+                  nextFocusLeft: leftKey ? (getCardHandle(leftKey) ?? selfHandle) : selfHandle,
+                  nextFocusRight: rightKey ? (getCardHandle(rightKey) ?? selfHandle) : selfHandle,
+                }
+              }
+              return (
+                <>
+                  <TVPosterCard
+                    key="mylist_love"
+                    ref={getCardRefCallback('mylist_love', true) as any}
+                    title="我的收藏"
+                    subtitle={`收藏 · ${songCounts[LIST_IDS.LOVE] ?? '…'} 首`}
+                    size="medium"
+                    cardWidth={gridCardWidth}
+                    tint={tvColors.warn}
+                    coverFallback="music"
+                    image={cardCovers[LIST_IDS.LOVE] || undefined}
+                    onPress={() => {
+                      pushTVDetailScreen(componentId, { type: 'userlist', id: LIST_IDS.LOVE, title: '我的收藏', subtitle: '收藏', userlist: { id: LIST_IDS.LOVE, name: '我的收藏', locationUpdateTime: null } as unknown as LX.List.UserListInfo })
+                    }}
+                    onFocus={() => { revealCardRow('mylist_love') }}
+                    onLayout={(e) => { recordCardBox('mylist_love', e.nativeEvent.layout.y, e.nativeEvent.layout.height) }}
+                    {...cardNav(0, 'mylist_love')}
+                  />
+                  {userSonglists.map((item, index) => {
+                    const key = `mylist_${item.id}`
+                    return (
+                      <TVPosterCard
+                        key={key}
+                        ref={getCardRefCallback(key) as any}
+                        title={item.name}
+                        subtitle={`${item.source ? getSourceName(item.source) : tvText.songlist} · ${songCounts[item.id] ?? '…'} 首`}
+                        meta={tvText.longPressManage}
+                        size="medium"
+                        cardWidth={gridCardWidth}
+                        tint={index % 2 ? tvColors.primary : tvColors.purple}
+                        coverFallback="music"
+                        image={(savedCovers[item.id] || cardCovers[item.id]) || undefined}
+                        onPress={() => { openMySonglist(item) }}
+                        onLongPress={() => { handleManageSonglistLogged(item) }}
+                        onFocus={() => { revealCardRow(key) }}
+                        onLayout={(e) => { recordCardBox(key, e.nativeEvent.layout.y, e.nativeEvent.layout.height) }}
+                        {...cardNav(index + 1, key)}
+                      />
+                    )
+                  })}
+                </>
+              )
+            })()}
+          </View>
+          {importResult
+            ? <TVText variant="caption" color={importResult.ok ? palette.accentText : palette.warnText} style={styles.resultLine}>{`${tvText.lastImportResult}${importResult.message}`}</TVText>
+            : null}
+        </TVGlassPanel>
+      </View>
+    </ScrollView>
+  )
+
+  if (embedded) return contentBody
+
   return (
     <TVAppleScaffold image={musicInfo.pic}>
       <TVTopTabs items={createTVTabs(componentId, 'mylist')} activeId="mylist" backComponentId={componentId} hasTVPreferredFocus nextFocusDown={firstCardFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus} onActiveTabReady={listRefresh} />
-      {/* 聚焦即滚动：ScrollView 记录滚动位移 / 可视高度，卡片获焦时把它所在的【整排】滚进视野（见上方 revealCardRow） */}
-      <ScrollView
-        ref={contentScrollRef}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.content}
-        scrollEventThrottle={16}
-        onScroll={(e) => { scrollYRef.current = e.nativeEvent.contentOffset.y }}
-        onLayout={(e) => { viewportHRef.current = e.nativeEvent.layout.height }}
-      >
-        <View style={styles.header}>
-          <TVText variant="pageTitle">{tvText.mySonglists}</TVText>
-          <TVText variant="body" color={palette.subtext} style={styles.subtitle}>{hasLists ? `${userSonglists.length} ${tvText.songlist}` : tvText.emptyMySonglists}</TVText>
-          <TVText variant="caption" color={palette.dimText} style={styles.hint}>{tvText.myListHint}</TVText>
-          <TVText variant="caption" color={palette.dimText} style={styles.hint}>歌单的新建 / 导入 / 删除 / 改名请在手机页操作：设置 → 手机扫码导入</TVText>
-        </View>
-        {/* TVGlassPanel 只透传 style/accent、不接受 onLayout，量不到面板在【滚动内容坐标系】里的 y；
-            这里外套一层透明 View 专门取这个 y，作为 revealCardRow 的坐标基准 */}
-        <View onLayout={(e) => { panelTopRef.current = e.nativeEvent.layout.y }}>
-          <TVGlassPanel style={styles.panel}>
-            {/* 注意：这里【不再】按 hasLists 二选一渲染。
-                以前「导入歌单」入口只长在空态卡上，一旦导入成功第一张歌单，hasLists 变 true，
-                整张空态卡（连同 onPress → 扫码页）就被卸载了，页面上再也没有第二次导入的入口 ——
-                这就是「歌单只能导入一个，想导入第二个没反应」的直接原因。
-
-                入口卡【保持与歌单卡同一排】的方形卡（而不是独占整行的横幅）：
-                焦点可达性已由 tvFocusManager 的「同带优先」独立解决
-                （见 focus_geometry_sim.js 实验 L：现状引擎 112 组不可达 → 同带优先 0 组），
-                不需要再靠「改布局」兜底；横幅还会造成明显的布局位移。
-                本页另已补「聚焦即滚动」，无论卡片换行到第几排都能被滚进视野。
-                与歌单卡的视觉区分改用【虚线边框 + ＋ 号】实现 —— 对早年导入、名字仍是
-                「导入歌单 MM-DD HH:mm」的旧数据同样有效（改名只影响之后新导入的）。 */}
-            <View
-              style={styles.grid}
-              onLayout={(e) => {
-                const usableW = Math.max(0, e.nativeEvent.layout.width - 2)
-                const minCardW = tvSize(188)
-                const gap = tvSize(18)
-                const nextCols = Math.max(2, Math.floor((usableW + gap) / (minCardW + gap)))
-                const nextWidth = Math.max(120, Math.floor((usableW - gap * (nextCols - 1)) / nextCols))
-                setGridCols(prev => (prev === nextCols ? prev : nextCols))
-                setGridCardWidth(prev => (Math.abs(prev - nextWidth) <= 1 ? prev : nextWidth))
-              }}
-            >
-              {/* 「我的收藏」常驻卡（v1.9.25 起是本页第一张卡，接管首卡焦点同步）：
-                  歌单的新建/导入/删除/改名全部集中在手机页（老板拍板），本页不再放导入入口卡 */}
-              {(() => {
-                const cardNav = (cardIndex: number, key: string) => {
-                  const total = allCardKeys.length
-                  const cols = Math.max(1, gridCols)
-                  const row = Math.floor(cardIndex / cols)
-                  const col = cardIndex % cols
-                  const lastRow = Math.floor((total - 1) / cols)
-                  const selfHandle = getCardHandle(key) ?? undefined
-                  const upKey = row === 0 ? null : allCardKeys[cardIndex - cols]
-                  const downKey = cardIndex + cols < total
-                    ? allCardKeys[cardIndex + cols]
-                    : (row < lastRow ? allCardKeys[total - 1] : null)
-                  const leftKey = col === 0 ? null : allCardKeys[cardIndex - 1]
-                  const rightKey = (col === cols - 1 || cardIndex === total - 1) ? null : allCardKeys[cardIndex + 1]
-                  return {
-                    nextFocusUp: row === 0 ? (getActiveTabHandle() ?? selfHandle) : (getCardHandle(upKey) ?? selfHandle),
-                    nextFocusDown: downKey ? (getCardHandle(downKey) ?? selfHandle) : selfHandle,
-                    nextFocusLeft: leftKey ? (getCardHandle(leftKey) ?? selfHandle) : selfHandle,
-                    nextFocusRight: rightKey ? (getCardHandle(rightKey) ?? selfHandle) : selfHandle,
-                  }
-                }
-                return (
-                  <>
-                    <TVPosterCard
-                      key="mylist_love"
-                      ref={getCardRefCallback('mylist_love', true) as any}
-                      title="我的收藏"
-                      subtitle={`收藏 · ${songCounts[LIST_IDS.LOVE] ?? '…'} 首`}
-                      size="medium"
-                      cardWidth={gridCardWidth}
-                      tint={tvColors.warn}
-                      coverFallback="music"
-                      image={cardCovers[LIST_IDS.LOVE] || undefined}
-                      onPress={() => {
-                        pushTVDetailScreen(componentId, { type: 'userlist', id: LIST_IDS.LOVE, title: '我的收藏', subtitle: '收藏', userlist: { id: LIST_IDS.LOVE, name: '我的收藏', locationUpdateTime: null } as unknown as LX.List.UserListInfo })
-                      }}
-                      onFocus={() => { revealCardRow('mylist_love') }}
-                      onLayout={(e) => { recordCardBox('mylist_love', e.nativeEvent.layout.y, e.nativeEvent.layout.height) }}
-                      {...cardNav(0, 'mylist_love')}
-                    />
-                    {userSonglists.map((item, index) => {
-                      const key = `mylist_${item.id}`
-                      return (
-                        <TVPosterCard
-                          key={key}
-                          ref={getCardRefCallback(key) as any}
-                          title={item.name}
-                          subtitle={`${item.source ? getSourceName(item.source) : tvText.songlist} · ${songCounts[item.id] ?? '…'} 首`}
-                          meta={tvText.longPressManage}
-                          size="medium"
-                          cardWidth={gridCardWidth}
-                          tint={index % 2 ? tvColors.primary : tvColors.purple}
-                          coverFallback="music"
-                          image={(savedCovers[item.id] || cardCovers[item.id]) || undefined}
-                          onPress={() => { openMySonglist(item) }}
-                          onLongPress={() => { handleManageSonglistLogged(item) }}
-                          onFocus={() => { revealCardRow(key) }}
-                          onLayout={(e) => { recordCardBox(key, e.nativeEvent.layout.y, e.nativeEvent.layout.height) }}
-                          {...cardNav(index + 1, key)}
-                        />
-                      )
-                    })}
-                  </>
-                )
-              })()}
-            </View>
-            {importResult
-              ? <TVText variant="caption" color={importResult.ok ? palette.accentText : palette.warnText} style={styles.resultLine}>{`${tvText.lastImportResult}${importResult.message}`}</TVText>
-              : null}
-          </TVGlassPanel>
-        </View>
-      </ScrollView>
+      {contentBody}
     </TVAppleScaffold>
   )
 }

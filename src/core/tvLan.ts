@@ -17,6 +17,7 @@ import { getActiveTVFocusScope } from '@/components/TV/tvFocusManager'
 import { pushTVSearchScreen } from '@/navigation/navigation'
 import commonState from '@/store/common/state'
 import { isTVSearchScreenActive } from '@/screens/TV/Search'
+import { requestTVMainTab } from '@/screens/TV/tvTabShell'
 import { importSonglist } from '@/screens/TV/songlistImport'
 import { getSourceName } from '@/screens/TV/utils'
 import { tvText } from '@/screens/TV/labels'
@@ -215,7 +216,7 @@ const handleLanEvent = async(action: string, payload: string) => {
       debugLog(`手机远程搜歌: ${keyword}`)
       if (isTVSearchScreenActive()) {
         global.app_event.tvLanSearch(keyword)
-      } else {
+      } else if (!requestTVMainTab('search', { focusContent: true, searchKeyword: keyword })) {
         const targetScope = getActiveTVFocusScope() ?? commonState.componentIds.home
         if (targetScope) pushTVSearchScreen(targetScope, keyword)
         else global.app_event.tvLanSearch(keyword)

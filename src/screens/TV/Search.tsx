@@ -43,6 +43,7 @@ import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { LIST_IDS } from '@/config/constant'
 import { tvText } from './labels'
 import { createTVTabs, getMusicSubtitle, getSourceName } from './utils'
+import type { TVTabPanelProps } from './tvTabShell'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
@@ -71,7 +72,16 @@ export const isTVSearchScreenActive = () => {
   return !!active && searchScopeIds.has(active)
 }
 
-function TVSearch({ componentId, initialKeyword }: { componentId: string, initialKeyword?: string }) {
+function TVSearch({
+  componentId,
+  initialKeyword,
+  embedded,
+  topTabRef,
+  onPrimaryFocusNodeChange,
+  onRegisterScrollTop,
+  pendingSearchKeyword,
+  onPendingSearchKeywordConsumed,
+}: TVTabPanelProps & { initialKeyword?: string }) {
   const palette = useTVTheme()
   const musicInfo = usePlayerMusicInfo()
   const searchSystemIme = !!useSettingValue('tv.searchSystemIme')
@@ -127,7 +137,20 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
   // 顶部导航接线契约：内容首行按上直达导航栏（activeTabRef 挂 native handle 后
   // 靠 onActiveTabReady 触发重渲染，nextFocusUp 才有值，否则退化成几何回退）
   const activeTabFocus = useRef<FocusNode>(null)
-  const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
+  const getActiveTabHandle = () => {
+    const node = embedded ? topTabRef?.current : activeTabFocus.current
+    return node ? findNodeHandle(node) : null
+  }
+  const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
+  primaryFocusCbRef.current = onPrimaryFocusNodeChange
+  const reportPrimaryFocus = useCallback(() => {
+    const node = (
+      searchSystemIme
+        ? (inputBoxFocus.ref.current ?? searchButtonFocus.ref.current)
+        : (firstKeyboardKeyFocus.current ?? searchButtonFocus.ref.current)
+    ) as FocusNode
+    if (node) primaryFocusCbRef.current?.(node)
+  }, [inputBoxFocus.ref, searchButtonFocus.ref, searchSystemIme])
   const loadMoreFocus = useTVFocusRef()
   const singerLoadMoreFocus = useTVFocusRef()
   const playAllFocus = useTVFocusRef()
@@ -195,15 +218,28 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
 
   useEffect(() => {
     mountedRef.current = true
+    requestAnimationFrame(reportPrimaryFocus)
+    const primaryTimer = setTimeout(reportPrimaryFocus, 200)
     return () => {
       mountedRef.current = false
+      clearTimeout(primaryTimer)
+      primaryFocusCbRef.current?.(null)
       qrOpenSeqRef.current += 1
       qrOpeningRef.current = false
       releaseImePassthrough()
       if (loadMoreFocusTimerRef.current) clearTimeout(loadMoreFocusTimerRef.current)
       if (singerLoadMoreFocusTimerRef.current) clearTimeout(singerLoadMoreFocusTimerRef.current)
     }
-  }, [releaseImePassthrough])
+  }, [releaseImePassthrough, reportPrimaryFocus])
+
+  useEffect(() => {
+    if (!onRegisterScrollTop) return
+    onRegisterScrollTop(() => {
+      listRef.current?.scrollToOffset({ offset: 0, animated: true })
+      singerListRef.current?.scrollToOffset({ offset: 0, animated: true })
+    })
+    return () => { onRegisterScrollTop(null) }
+  }, [onRegisterScrollTop])
 
   useEffect(() => {
     if (!searchSystemIme) {
@@ -449,10 +485,10 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
     }
   }
 
-  useTVNavigationBack(componentId)
+  useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({
     playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) },
-  }, componentId)
+  }, componentId, { enabled: !embedded })
 
   const getInputHandle = () => inputRef.current ? findNodeHandle(inputRef.current) : null
   const getKeyboardHandle = () => firstKeyboardKeyFocus.current ? findNodeHandle(firstKeyboardKeyFocus.current) : null
@@ -931,6 +967,17 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
   }, [initialKeyword])
 
   useEffect(() => {
+    const cleaned = pendingSearchKeyword?.trim()
+    if (!cleaned) return
+    onPendingSearchKeywordConsumed?.()
+    releaseImePassthrough()
+    inputRef.current?.blur()
+    handleCloseQr()
+    setText(cleaned)
+    void handleSearchRef.current(1, cleaned)
+  }, [handleCloseQr, onPendingSearchKeywordConsumed, pendingSearchKeyword, releaseImePassthrough])
+
+  useEffect(() => {
     const onRemoteSearch = (keyword: string) => {
       if (!isActiveTVFocusScope(componentId)) return
       const cleaned = keyword.trim()
@@ -1002,9 +1049,13 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
     ? prevKeyboardTopUpsRef.current
     : (prevKeyboardTopUpsRef.current = rawKeyboardTopRowFocusUps)
 
-  return (
-    <TVAppleScaffold image={musicInfo.pic}>
-      <TVTopTabs items={createTVTabs(componentId, 'search')} activeId="search" backComponentId={componentId} nextFocusDown={inputBoxHandle ?? searchButtonHandle ?? lanSearchHandle} activeTabRef={activeTabFocus} onActiveTabReady={queueFocusRefresh} />
+  const handleKeyboardFirstKeyReady = useCallback(() => {
+    reportPrimaryFocus()
+    queueFocusRefresh()
+  }, [queueFocusRefresh, reportPrimaryFocus])
+
+  const contentBody = (
+    <>
       <View style={styles.root}>
         <TVGlassPanel style={styles.leftPanel}>
           <View style={styles.leftHeader}>
@@ -1072,7 +1123,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                 }
               }} />
             )}
-            <TVButton ref={searchButtonFocus.ref as any} label={(searchMode === 'song' ? loading : singerLoading) ? tvText.searching : tvText.search} tone="dark" onPress={() => { void handleSearch() }} hasTVPreferredFocus nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? searchButtonHandle} nextFocusLeft={inputBoxHandle ?? getInputHandle() ?? searchButtonHandle} nextFocusRight={rightEntryHandle ?? searchButtonHandle} nextFocusDown={firstHotHandle ?? searchButtonHandle} />
+            <TVButton ref={searchButtonFocus.ref as any} label={(searchMode === 'song' ? loading : singerLoading) ? tvText.searching : tvText.search} tone="dark" onPress={() => { void handleSearch() }} hasTVPreferredFocus={!embedded} nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? searchButtonHandle} nextFocusLeft={inputBoxHandle ?? getInputHandle() ?? searchButtonHandle} nextFocusRight={rightEntryHandle ?? searchButtonHandle} nextFocusDown={firstHotHandle ?? searchButtonHandle} />
           </View>
           <TVText variant="cardTitle" style={styles.blockTitle}>{showSuggest ? '猜你想搜' : tvText.hotSearch}</TVText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hotWrap} contentContainerStyle={styles.hotContent}>
@@ -1154,7 +1205,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
               </ScrollView>
             </>
           )}
-          <TVSearchKeyboard firstKeyRef={firstKeyboardKeyFocus} onFirstKeyReady={queueFocusRefresh} onKeyPress={handleKeyboardKey} onBackspace={handleKeyboardBackspace} onClear={handleKeyboardClear} onSubmit={handleKeyboardSubmit} nextFocusUp={hasHistory ? (lastHistoryHandle ?? clearHistoryHandle ?? lastHotHandle) : lastHotHandle} topRowFocusUpTargets={keyboardTopRowFocusUps} nextFocusRight={rightEntryHandle} />
+          <TVSearchKeyboard firstKeyRef={firstKeyboardKeyFocus} onFirstKeyReady={handleKeyboardFirstKeyReady} onKeyPress={handleKeyboardKey} onBackspace={handleKeyboardBackspace} onClear={handleKeyboardClear} onSubmit={handleKeyboardSubmit} nextFocusUp={hasHistory ? (lastHistoryHandle ?? clearHistoryHandle ?? lastHotHandle) : lastHotHandle} topRowFocusUpTargets={keyboardTopRowFocusUps} nextFocusRight={rightEntryHandle} />
         </TVGlassPanel>
         <TVGlassPanel style={[styles.resultPanel, { backgroundColor: palette.panelBg }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sourceTabWrap} contentContainerStyle={styles.sourceTabContent}>
@@ -1280,7 +1331,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
                   const nextKey = results[index + 1] ? getResultKey(results[index + 1]) : null
                   const selfHandle = getResultHandle(itemKey) ?? undefined
                   const isLast = index === results.length - 1
-                  return <TVMusicRow ref={bindResultRef(itemKey, index === 0) as any} hasTVPreferredFocus={index === 0 && !!results.length} index={index} title={item.name} subtitle={getMusicSubtitle(item)} meta={item.interval ?? undefined} onTVFocusChange={focused => { if (focused) handleResultFocus(index) }} onPress={() => { void handleOpenPlayer(item) }} onLongPress={() => { handleOpenSearchSongMenu(item) }} nextFocusLeft={searchButtonHandle ?? selfHandle} nextFocusRight={selfHandle} nextFocusUp={index === 0 ? (modeSongHandle ?? playAllHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfHandle) : (getResultHandle(prevKey) ?? undefined)} nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfHandle) : (getResultHandle(nextKey) ?? undefined)} />
+                  return <TVMusicRow ref={bindResultRef(itemKey, index === 0) as any} hasTVPreferredFocus={!embedded && index === 0 && !!results.length} index={index} title={item.name} subtitle={getMusicSubtitle(item)} meta={item.interval ?? undefined} onTVFocusChange={focused => { if (focused) handleResultFocus(index) }} onPress={() => { void handleOpenPlayer(item) }} onLongPress={() => { handleOpenSearchSongMenu(item) }} nextFocusLeft={searchButtonHandle ?? selfHandle} nextFocusRight={selfHandle} nextFocusUp={index === 0 ? (modeSongHandle ?? playAllHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfHandle) : (getResultHandle(prevKey) ?? undefined)} nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfHandle) : (getResultHandle(nextKey) ?? undefined)} />
                 }}
               />
             </>
@@ -1397,6 +1448,15 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
           <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕关闭二维码</TVText>
         </Pressable>
       ) : null}
+    </>
+  )
+
+  if (embedded) return contentBody
+
+  return (
+    <TVAppleScaffold image={musicInfo.pic}>
+      <TVTopTabs items={createTVTabs(componentId, 'search')} activeId="search" backComponentId={componentId} nextFocusDown={inputBoxHandle ?? keyboardHandle ?? searchButtonHandle ?? lanSearchHandle} activeTabRef={activeTabFocus} onActiveTabReady={queueFocusRefresh} />
+      {contentBody}
     </TVAppleScaffold>
   )
 }

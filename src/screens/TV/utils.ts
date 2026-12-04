@@ -1,6 +1,7 @@
 import { popToRoot } from '@/navigation'
 import { pushTVHistoryScreen, pushTVMyListScreen, pushTVPreferencesScreen, pushTVSearchScreen, pushTVSettingsScreen } from '@/navigation/navigation'
 import type { TVTabItem } from '@/components/TV/TVTopTabs'
+import type { TVStartupTab } from './tvPreferences'
 import { dot, tvText } from './labels'
 
 type TVMusicLike = Partial<LX.Music.MusicInfo> & Partial<LX.Player.MusicInfo>
@@ -22,18 +23,34 @@ const sourceNames: Record<string, string> = {
 }
 
 /**
- * 顶部导航 6-Tab（方案 C：播放列表收拢至播放页右侧抽屉 + 我的歌单入口卡）。
- * currentId 传当前屏自己的 tab id：该 tab 标记 noop（不跳转、不 blur），
- * 否则会把同屏再压一层、返回键要多按一次。
+ * 顶部导航 6-Tab（方案 C 单容器顶栏聚焦自动切页）。
+ * - 传入 onSelectTab（主壳单容器模式）：所有 Tab 响应 OK/点击（已激活 Tab 按 OK 直接进内容区首焦点）；
+ * - 未传 onSelectTab（独立屏兼容模式）：保留原 popToRoot / push 路由，当前屏 Tab 标记 noop。
  */
-export const createTVTabs = (componentId: string, currentId?: string): TVTabItem[] => [
-  { id: 'home', label: tvText.recommend, noop: currentId === 'home', onPress: () => { void popToRoot(componentId) } },
-  { id: 'new', label: tvText.musicHall, noop: currentId === 'new', onPress: () => { pushTVHistoryScreen(componentId) } },
-  { id: 'mylist', label: tvText.mySonglistsNav, noop: currentId === 'mylist', onPress: () => { pushTVMyListScreen(componentId) } },
-  { id: 'search', label: tvText.search, noop: currentId === 'search', onPress: () => { pushTVSearchScreen(componentId) } },
-  { id: 'preferences', label: tvText.preferences, noop: currentId === 'preferences', onPress: () => { pushTVPreferencesScreen(componentId) } },
-  { id: 'settings', label: tvText.settings, noop: currentId === 'settings', onPress: () => { pushTVSettingsScreen(componentId) } },
-]
+export const createTVTabs = (
+  componentId: string,
+  currentId?: string,
+  onSelectTab?: (tabId: TVStartupTab) => void,
+): TVTabItem[] => {
+  if (onSelectTab) {
+    return [
+      { id: 'home', label: tvText.recommend, onPress: () => { onSelectTab('home') } },
+      { id: 'new', label: tvText.musicHall, onPress: () => { onSelectTab('new') } },
+      { id: 'mylist', label: tvText.mySonglistsNav, onPress: () => { onSelectTab('mylist') } },
+      { id: 'search', label: tvText.search, onPress: () => { onSelectTab('search') } },
+      { id: 'preferences', label: tvText.preferences, onPress: () => { onSelectTab('preferences') } },
+      { id: 'settings', label: tvText.settings, onPress: () => { onSelectTab('settings') } },
+    ]
+  }
+  return [
+    { id: 'home', label: tvText.recommend, noop: currentId === 'home', onPress: () => { void popToRoot(componentId) } },
+    { id: 'new', label: tvText.musicHall, noop: currentId === 'new', onPress: () => { pushTVHistoryScreen(componentId) } },
+    { id: 'mylist', label: tvText.mySonglistsNav, noop: currentId === 'mylist', onPress: () => { pushTVMyListScreen(componentId) } },
+    { id: 'search', label: tvText.search, noop: currentId === 'search', onPress: () => { pushTVSearchScreen(componentId) } },
+    { id: 'preferences', label: tvText.preferences, noop: currentId === 'preferences', onPress: () => { pushTVPreferencesScreen(componentId) } },
+    { id: 'settings', label: tvText.settings, noop: currentId === 'settings', onPress: () => { pushTVSettingsScreen(componentId) } },
+  ]
+}
 
 export const normalizeMusicInfo = (musicInfo?: LX.Player.PlayMusic | LX.Player.MusicInfo | LX.Music.MusicInfo | null) => {
   if (!musicInfo) return emptyMusicInfo

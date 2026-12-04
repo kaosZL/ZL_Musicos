@@ -30,6 +30,7 @@ import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { dot, tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
+import type { TVTabPanelProps } from './tvTabShell'
 import { TV_CURRENT_VERSION, checkTVUpdate, consumePendingTVUpdateAction, downloadTVUpdate, getDownloadedTVUpdatePath, hasPendingTVUpdateAction, installTVUpdate, type PendingTVUpdateAction, type TVUpdateInfo } from './update'
 import { buildTVUpdateDialogMessage } from './updateUrlChain'
 
@@ -86,7 +87,13 @@ const getMaxSupportedQuality = (): LX.Quality | null => {
   return null
 }
 
-function TVSettings({ componentId }: { componentId: string }) {
+function TVSettings({
+  componentId,
+  embedded,
+  topTabRef,
+  onPrimaryFocusNodeChange,
+  onRegisterScrollTop,
+}: TVTabPanelProps) {
   const palette = useTVTheme()
   const apiSource = useSettingValue('common.apiSource')
   const playQuality = useSettingValue('player.playQuality')
@@ -125,23 +132,46 @@ function TVSettings({ componentId }: { componentId: string }) {
   const settingsFocusRefresh = useTVFocusRefresh()
   // 顶部导航接线契约：首行按上直达导航栏
   const activeTabFocus = useRef<FocusNode>(null)
-  const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
+  const getActiveTabHandle = () => {
+    const node = embedded ? topTabRef?.current : activeTabFocus.current
+    return node ? findNodeHandle(node) : null
+  }
+  const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
+  primaryFocusCbRef.current = onPrimaryFocusNodeChange
 
   useEffect(() => {
     mountedRef.current = true
     settingsScopeIds.add(componentId)
+    const reportPrimary = () => {
+      const target = (openedForUpdate ? updateRowFocus.ref.current : sourceRowFocus.ref.current) as FocusNode
+      if (target) primaryFocusCbRef.current?.(target)
+    }
+    requestAnimationFrame(reportPrimary)
     // 首帧挂载后补刷一次焦点句柄，保证四行 nextFocusUp/Down/Left/Right 锁边全部就位
-    const refreshTimer = setTimeout(() => { settingsFocusRefresh() }, 200)
+    const refreshTimer = setTimeout(() => {
+      reportPrimary()
+      settingsFocusRefresh()
+    }, 200)
     return () => {
       mountedRef.current = false
       settingsScopeIds.delete(componentId)
+      primaryFocusCbRef.current?.(null)
       clearTimeout(refreshTimer)
       if (focusUpdateTimerRef.current) clearTimeout(focusUpdateTimerRef.current)
     }
-  }, [componentId, settingsFocusRefresh])
+  }, [componentId, openedForUpdate, settingsFocusRefresh, sourceRowFocus.ref, updateRowFocus.ref])
 
-  useTVNavigationBack(componentId)
-  useTVRemoteActions({ playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) } }, componentId)
+  useEffect(() => {
+    if (!onRegisterScrollTop) return
+    onRegisterScrollTop(() => {
+      scrollYRef.current = 0
+      scrollRef.current?.scrollTo({ y: 0, animated: true })
+    })
+    return () => { onRegisterScrollTop(null) }
+  }, [onRegisterScrollTop])
+
+  useTVNavigationBack(embedded ? undefined : componentId)
+  useTVRemoteActions({ playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) } }, componentId, { enabled: !embedded })
 
   useEffect(() => {
     if (alertsMigrated || !userApiList.length) return
@@ -707,17 +737,8 @@ function TVSettings({ componentId }: { componentId: string }) {
   const lanRowHandle = lanRowFocus.getNodeHandle() ?? undefined
   const updateRowHandle = updateRowFocus.getNodeHandle() ?? undefined
 
-  return (
-    <TVAppleScaffold image={musicInfo.pic}>
-      <TVTopTabs
-        items={createTVTabs(componentId, 'settings')}
-        activeId="settings"
-        subtitle={tvText.settings}
-        backComponentId={componentId}
-        nextFocusDown={sourceRowHandle}
-        activeTabRef={activeTabFocus}
-        onActiveTabReady={settingsFocusRefresh}
-      />
+  const contentBody = (
+    <>
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
@@ -744,7 +765,7 @@ function TVSettings({ componentId }: { componentId: string }) {
                     activeSource ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
                   ]}
                   focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
-                  hasTVPreferredFocus={!openedForUpdate}
+                  hasTVPreferredFocus={!embedded && !openedForUpdate}
                   onTVFocusChange={focused => { if (focused) revealSettingRow('source') }}
                   onPress={() => { setSourceModalVisible(true) }}
                   nextFocusUp={getActiveTabHandle() ?? undefined}
@@ -922,7 +943,7 @@ function TVSettings({ componentId }: { componentId: string }) {
                     updateHighlight ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
                   ]}
                   focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
-                  hasTVPreferredFocus={openedForUpdate}
+                  hasTVPreferredFocus={!embedded && openedForUpdate}
                   onTVFocusChange={focused => { if (focused) revealSettingRow('update') }}
                   onPress={() => { void handleUpdatePress() }}
                   nextFocusUp={lanRowHandle}
@@ -1010,6 +1031,23 @@ function TVSettings({ componentId }: { componentId: string }) {
           <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕收起二维码（手机页保持连接，断开请到设置页长按手机互联）</TVText>
         </Pressable>
       ) : null}
+    </>
+  )
+
+  if (embedded) return contentBody
+
+  return (
+    <TVAppleScaffold image={musicInfo.pic}>
+      <TVTopTabs
+        items={createTVTabs(componentId, 'settings')}
+        activeId="settings"
+        subtitle={tvText.settings}
+        backComponentId={componentId}
+        nextFocusDown={sourceRowHandle}
+        activeTabRef={activeTabFocus}
+        onActiveTabReady={settingsFocusRefresh}
+      />
+      {contentBody}
     </TVAppleScaffold>
   )
 }

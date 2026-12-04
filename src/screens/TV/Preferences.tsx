@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, type ComponentRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, type ComponentRef } from 'react'
 import { ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
@@ -23,6 +23,7 @@ import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { debugLog } from '@/utils/nativeModules/utils'
 import { createTVTabs } from './utils'
 import { tvText } from './labels'
+import type { TVTabPanelProps } from './tvTabShell'
 import {
   resolveTVStartupTab,
   TV_PREFERENCE_GROUPS,
@@ -121,7 +122,13 @@ const PreferenceSwitchRow = memo(({
   )
 })
 
-function TVPreferences({ componentId }: { componentId: string }) {
+function TVPreferences({
+  componentId,
+  embedded,
+  topTabRef,
+  onPrimaryFocusNodeChange,
+  onRegisterScrollTop,
+}: TVTabPanelProps) {
   const palette = useTVTheme()
   const themeMode = useTVThemeMode()
   const initialThemeModeRef = useRef<TVThemeMode>(themeMode)
@@ -177,7 +184,10 @@ function TVPreferences({ componentId }: { componentId: string }) {
   })
   const activeTabFocus = useRef<FocusNode>(null)
   const queueFocusRefresh = useTVFocusRefresh()
-  const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
+  const getActiveTabHandle = () => {
+    const node = embedded ? topTabRef?.current : activeTabFocus.current
+    return node ? findNodeHandle(node) : null
+  }
   const getThemePillHandle = (mode: TVThemeMode) => (themePillRefs.current[mode] ? findNodeHandle(themePillRefs.current[mode]) : null)
   const getStartupPillHandle = (tab: TVStartupTab) => (startupPillRefs.current[tab] ? findNodeHandle(startupPillRefs.current[tab]) : null)
   const getItemHandle = (key?: string) => {
@@ -191,10 +201,27 @@ function TVPreferences({ componentId }: { componentId: string }) {
     return itemRefs.current[key] ? findNodeHandle(itemRefs.current[key]) : null
   }
 
-  useTVNavigationBack(componentId)
+  useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({
     playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) },
-  }, componentId)
+  }, componentId, { enabled: !embedded })
+
+  const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
+  primaryFocusCbRef.current = onPrimaryFocusNodeChange
+  useEffect(() => {
+    primaryFocusCbRef.current?.(themePillRefs.current[themeMode] ?? themePillRefs.current.dark)
+  }, [themeMode])
+  useEffect(() => {
+    return () => { primaryFocusCbRef.current?.(null) }
+  }, [])
+  useEffect(() => {
+    if (!onRegisterScrollTop) return
+    onRegisterScrollTop(() => {
+      scrollYRef.current = 0
+      scrollRef.current?.scrollTo({ y: 0, animated: true })
+    })
+    return () => { onRegisterScrollTop(null) }
+  }, [onRegisterScrollTop])
 
   const handleToggle = useCallback((item: TVPreferenceItem, next: boolean) => {
     if (item.key === 'tv.themeMode' || item.key === 'tv.startupTab') return
@@ -262,6 +289,9 @@ function TVPreferences({ componentId }: { componentId: string }) {
   const bindThemePillRef = (mode: TVThemeMode) => (node: FocusNode) => {
     themePillRefs.current[mode] = node
     if (!node) return
+    if (mode === themeMode || (!themePillRefs.current[themeMode] && mode === 'dark')) {
+      primaryFocusCbRef.current?.(node)
+    }
     if (notifiedThemePills.current[mode] !== node) {
       notifiedThemePills.current[mode] = node
       queueFocusRefresh()
@@ -282,26 +312,16 @@ function TVPreferences({ componentId }: { componentId: string }) {
     ? ` · 当前跟随系统：${palette.isLight ? '浅色' : '深色'}`
     : ''
 
-  return (
-    <TVAppleScaffold image={musicInfo.pic}>
-      <TVTopTabs
-        items={createTVTabs(componentId, 'preferences')}
-        activeId="preferences"
-        subtitle={tvText.preferences}
-        backComponentId={componentId}
-        nextFocusDown={firstRowDownHandle}
-        activeTabRef={activeTabFocus}
-        onActiveTabReady={queueFocusRefresh}
-      />
-      <ScrollView
-        ref={scrollRef}
-        style={styles.scroll}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        scrollEventThrottle={16}
-        onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
-        onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
-      >
+  const contentBody = (
+    <ScrollView
+      ref={scrollRef}
+      style={styles.scroll}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.scrollContent}
+      scrollEventThrottle={16}
+      onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
+      onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
+    >
         <View style={styles.header}>
           <TVText variant="pageTitle" style={styles.title}>功能偏好</TVText>
           <TVText variant="body" color={palette.subtext} style={styles.subtitle}>按 OK 键立即切换选项，实时生效并自动保存</TVText>
@@ -372,7 +392,7 @@ function TVPreferences({ componentId }: { componentId: string }) {
                                   styles.segmentPillFocused,
                                   { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
                                 ]}
-                                hasTVPreferredFocus={opt.id === initialThemeModeRef.current}
+                                hasTVPreferredFocus={!embedded && opt.id === initialThemeModeRef.current}
                                 onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
                                 onPress={() => { handleSelectThemeMode(opt.id) }}
                                 nextFocusUp={isFirst ? (getActiveTabHandle() ?? selfHandle) : (getItemHandle(prevKey) ?? undefined)}
@@ -508,6 +528,22 @@ function TVPreferences({ componentId }: { componentId: string }) {
           </View>
         ))}
       </ScrollView>
+  )
+
+  if (embedded) return contentBody
+
+  return (
+    <TVAppleScaffold image={musicInfo.pic}>
+      <TVTopTabs
+        items={createTVTabs(componentId, 'preferences')}
+        activeId="preferences"
+        subtitle={tvText.preferences}
+        backComponentId={componentId}
+        nextFocusDown={firstRowDownHandle}
+        activeTabRef={activeTabFocus}
+        onActiveTabReady={queueFocusRefresh}
+      />
+      {contentBody}
     </TVAppleScaffold>
   )
 }
