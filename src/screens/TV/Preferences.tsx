@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, type ComponentRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, type ComponentRef } from 'react'
 import { ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
@@ -23,11 +23,19 @@ import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { debugLog } from '@/utils/nativeModules/utils'
 import { createTVTabs } from './utils'
 import { tvText } from './labels'
-import { TV_PREFERENCE_GROUPS, type TVPreferenceItem, type TVPreferenceKey } from './tvPreferences'
+import type { TVTabPanelProps } from './tvTabShell'
+import {
+  resolveTVStartupTab,
+  TV_PREFERENCE_GROUPS,
+  TV_STARTUP_TAB_OPTIONS,
+  type TVPreferenceItem,
+  type TVPreferenceKey,
+  type TVStartupTab,
+} from './tvPreferences'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
-type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode'>
+type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.startupTab'>
 
 interface SwitchRowProps {
   groupId: string
@@ -114,7 +122,13 @@ const PreferenceSwitchRow = memo(({
   )
 })
 
-function TVPreferences({ componentId }: { componentId: string }) {
+function TVPreferences({
+  componentId,
+  embedded,
+  topTabRef,
+  onPrimaryFocusNodeChange,
+  onRegisterScrollTop,
+}: TVTabPanelProps) {
   const palette = useTVTheme()
   const themeMode = useTVThemeMode()
   const initialThemeModeRef = useRef<TVThemeMode>(themeMode)
@@ -125,6 +139,7 @@ function TVPreferences({ componentId }: { componentId: string }) {
   const searchSystemIme = useSettingValue('tv.searchSystemIme')
   const rememberLastSource = useSettingValue('tv.rememberLastSource')
   const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
+  const startupTab = resolveTVStartupTab(useSettingValue('tv.startupTab'))
 
   const switchValues: Record<BooleanPreferenceKey, boolean> = useMemo(() => ({
     'tv.showPlayerSource': showPlayerSource,
@@ -151,25 +166,65 @@ function TVPreferences({ componentId }: { componentId: string }) {
   const notifiedNodes = useRef<FocusRefMap>({})
   const themePillRefs = useRef<Record<TVThemeMode, FocusNode>>({ dark: null, light: null, system: null })
   const notifiedThemePills = useRef<Record<TVThemeMode, FocusNode>>({ dark: null, light: null, system: null })
+  const startupPillRefs = useRef<Record<TVStartupTab, FocusNode>>({
+    home: null,
+    new: null,
+    mylist: null,
+    search: null,
+    preferences: null,
+    settings: null,
+  })
+  const notifiedStartupPills = useRef<Record<TVStartupTab, FocusNode>>({
+    home: null,
+    new: null,
+    mylist: null,
+    search: null,
+    preferences: null,
+    settings: null,
+  })
   const activeTabFocus = useRef<FocusNode>(null)
   const queueFocusRefresh = useTVFocusRefresh()
-  const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
+  const getActiveTabHandle = () => {
+    const node = embedded ? topTabRef?.current : activeTabFocus.current
+    return node ? findNodeHandle(node) : null
+  }
   const getThemePillHandle = (mode: TVThemeMode) => (themePillRefs.current[mode] ? findNodeHandle(themePillRefs.current[mode]) : null)
+  const getStartupPillHandle = (tab: TVStartupTab) => (startupPillRefs.current[tab] ? findNodeHandle(startupPillRefs.current[tab]) : null)
   const getItemHandle = (key?: string) => {
     if (!key) return null
     if (key === 'tv.themeMode') {
       return getThemePillHandle(themeMode) ?? getThemePillHandle('dark')
     }
+    if (key === 'tv.startupTab') {
+      return getStartupPillHandle(startupTab) ?? getStartupPillHandle('home')
+    }
     return itemRefs.current[key] ? findNodeHandle(itemRefs.current[key]) : null
   }
 
-  useTVNavigationBack(componentId)
+  useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({
     playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) },
-  }, componentId)
+  }, componentId, { enabled: !embedded })
+
+  const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
+  primaryFocusCbRef.current = onPrimaryFocusNodeChange
+  useEffect(() => {
+    primaryFocusCbRef.current?.(themePillRefs.current[themeMode] ?? themePillRefs.current.dark)
+  }, [themeMode])
+  useEffect(() => {
+    return () => { primaryFocusCbRef.current?.(null) }
+  }, [])
+  useEffect(() => {
+    if (!onRegisterScrollTop) return
+    onRegisterScrollTop(() => {
+      scrollYRef.current = 0
+      scrollRef.current?.scrollTo({ y: 0, animated: true })
+    })
+    return () => { onRegisterScrollTop(null) }
+  }, [onRegisterScrollTop])
 
   const handleToggle = useCallback((item: TVPreferenceItem, next: boolean) => {
-    if (item.key === 'tv.themeMode') return
+    if (item.key === 'tv.themeMode' || item.key === 'tv.startupTab') return
     const patch: Partial<LX.AppSetting> = { [item.key]: next }
     updateSetting(patch)
     debugLog(`[偏好] ${item.title}: ${next ? '开启' : '关闭'}`)
@@ -181,6 +236,11 @@ function TVPreferences({ componentId }: { componentId: string }) {
       'tv.playerLightTheme': nextMode === 'light',
     })
     debugLog(`[偏好] 全局界面主题: ${nextMode}`)
+  }, [])
+
+  const handleSelectStartupTab = useCallback((nextTab: TVStartupTab) => {
+    updateSetting({ 'tv.startupTab': nextTab })
+    debugLog(`[偏好] 默认启动页: ${nextTab}`)
   }, [])
 
   // 视口感知滚动：精确累加 groupWrap + groupList + row 坐标，首项滚回 y=0 保持页头完整露出；
@@ -229,8 +289,20 @@ function TVPreferences({ componentId }: { componentId: string }) {
   const bindThemePillRef = (mode: TVThemeMode) => (node: FocusNode) => {
     themePillRefs.current[mode] = node
     if (!node) return
+    if (mode === themeMode || (!themePillRefs.current[themeMode] && mode === 'dark')) {
+      primaryFocusCbRef.current?.(node)
+    }
     if (notifiedThemePills.current[mode] !== node) {
       notifiedThemePills.current[mode] = node
+      queueFocusRefresh()
+    }
+  }
+
+  const bindStartupPillRef = (tab: TVStartupTab) => (node: FocusNode) => {
+    startupPillRefs.current[tab] = node
+    if (!node) return
+    if (notifiedStartupPills.current[tab] !== node) {
+      notifiedStartupPills.current[tab] = node
       queueFocusRefresh()
     }
   }
@@ -240,26 +312,16 @@ function TVPreferences({ componentId }: { componentId: string }) {
     ? ` · 当前跟随系统：${palette.isLight ? '浅色' : '深色'}`
     : ''
 
-  return (
-    <TVAppleScaffold image={musicInfo.pic}>
-      <TVTopTabs
-        items={createTVTabs(componentId, 'preferences')}
-        activeId="preferences"
-        subtitle={tvText.preferences}
-        backComponentId={componentId}
-        nextFocusDown={firstRowDownHandle}
-        activeTabRef={activeTabFocus}
-        onActiveTabReady={queueFocusRefresh}
-      />
-      <ScrollView
-        ref={scrollRef}
-        style={styles.scroll}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        scrollEventThrottle={16}
-        onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
-        onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
-      >
+  const contentBody = (
+    <ScrollView
+      ref={scrollRef}
+      style={styles.scroll}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.scrollContent}
+      scrollEventThrottle={16}
+      onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
+      onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
+    >
         <View style={styles.header}>
           <TVText variant="pageTitle" style={styles.title}>功能偏好</TVText>
           <TVText variant="body" color={palette.subtext} style={styles.subtitle}>按 OK 键立即切换选项，实时生效并自动保存</TVText>
@@ -330,10 +392,84 @@ function TVPreferences({ componentId }: { componentId: string }) {
                                   styles.segmentPillFocused,
                                   { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
                                 ]}
-                                hasTVPreferredFocus={opt.id === initialThemeModeRef.current}
+                                hasTVPreferredFocus={!embedded && opt.id === initialThemeModeRef.current}
                                 onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
                                 onPress={() => { handleSelectThemeMode(opt.id) }}
                                 nextFocusUp={isFirst ? (getActiveTabHandle() ?? selfHandle) : (getItemHandle(prevKey) ?? undefined)}
+                                nextFocusDown={downHandle ?? selfHandle}
+                                nextFocusLeft={leftHandle}
+                                nextFocusRight={rightHandle}
+                              >
+                                {focused => (
+                                  <TVText
+                                    variant="caption"
+                                    color={focused ? palette.focusText : (selected ? palette.accentText : palette.subtext)}
+                                    style={[
+                                      styles.segmentText,
+                                      selected ? styles.segmentTextActive : null,
+                                      focused ? styles.segmentTextFocused : null,
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {selected ? `✓ ${opt.label}` : opt.label}
+                                  </TVText>
+                                )}
+                              </Focusable>
+                            )
+                          })}
+                        </View>
+                      </View>
+                    )
+                  }
+
+                  if (item.key === 'tv.startupTab') {
+                    const downHandle = getItemHandle(nextKey) ?? undefined
+                    const upHandle = isFirst ? (getActiveTabHandle() ?? undefined) : (getItemHandle(prevKey) ?? undefined)
+                    return (
+                      <View
+                        key={item.key}
+                        style={[
+                          styles.row,
+                          styles.startupRow,
+                          { backgroundColor: palette.cardBg, borderColor: palette.border },
+                        ]}
+                        onLayout={event => {
+                          itemBoxRef.current[item.key] = {
+                            y: event.nativeEvent.layout.y,
+                            height: event.nativeEvent.layout.height,
+                          }
+                        }}
+                      >
+                        <View style={styles.rowBody}>
+                          <TVText variant="cardTitle" color={palette.text} numberOfLines={1}>{item.title}</TVText>
+                          <TVText variant="caption" color={palette.subtext} style={styles.rowDesc} numberOfLines={2}>
+                            {item.desc}
+                          </TVText>
+                        </View>
+                        <View style={[styles.startupSegmentBar, { backgroundColor: palette.subtleBg, borderColor: palette.line }]}>
+                          {TV_STARTUP_TAB_OPTIONS.map((opt, idx) => {
+                            const selected = startupTab === opt.id
+                            const selfHandle = getStartupPillHandle(opt.id) ?? undefined
+                            const leftHandle = idx > 0 ? (getStartupPillHandle(TV_STARTUP_TAB_OPTIONS[idx - 1].id) ?? undefined) : selfHandle
+                            const rightHandle = idx < TV_STARTUP_TAB_OPTIONS.length - 1
+                              ? (getStartupPillHandle(TV_STARTUP_TAB_OPTIONS[idx + 1].id) ?? undefined)
+                              : selfHandle
+                            return (
+                              <Focusable
+                                key={opt.id}
+                                ref={bindStartupPillRef(opt.id) as any}
+                                style={[
+                                  styles.startupSegmentPill,
+                                  { borderColor: 'transparent' },
+                                  selected ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
+                                ]}
+                                focusStyle={[
+                                  styles.segmentPillFocused,
+                                  { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
+                                ]}
+                                onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
+                                onPress={() => { handleSelectStartupTab(opt.id) }}
+                                nextFocusUp={upHandle ?? selfHandle}
                                 nextFocusDown={downHandle ?? selfHandle}
                                 nextFocusLeft={leftHandle}
                                 nextFocusRight={rightHandle}
@@ -392,6 +528,22 @@ function TVPreferences({ componentId }: { componentId: string }) {
           </View>
         ))}
       </ScrollView>
+  )
+
+  if (embedded) return contentBody
+
+  return (
+    <TVAppleScaffold image={musicInfo.pic}>
+      <TVTopTabs
+        items={createTVTabs(componentId, 'preferences')}
+        activeId="preferences"
+        subtitle={tvText.preferences}
+        backComponentId={componentId}
+        nextFocusDown={firstRowDownHandle}
+        activeTabRef={activeTabFocus}
+        onActiveTabReady={queueFocusRefresh}
+      />
+      {contentBody}
     </TVAppleScaffold>
   )
 }
@@ -419,6 +571,29 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   themeRow: {
     borderWidth: 1,
+  },
+  startupRow: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: tvSize(14),
+    borderWidth: 1,
+  },
+  startupSegmentBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(6),
+    padding: tvSize(5),
+    borderRadius: tvSize(16),
+    borderWidth: 1,
+  },
+  startupSegmentPill: {
+    flex: 1,
+    minHeight: tvSize(40),
+    paddingHorizontal: tvSize(10),
+    borderRadius: tvSize(12),
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   rowBody: { flex: 1, minWidth: 0, gap: tvSize(6) },
   rowDesc: { lineHeight: tvFont(21) },

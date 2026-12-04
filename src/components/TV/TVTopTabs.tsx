@@ -1,4 +1,4 @@
-import { forwardRef, memo, useRef, type ComponentProps, type ComponentRef, type MutableRefObject } from 'react'
+import { forwardRef, memo, useEffect, useRef, type ComponentProps, type ComponentRef, type MutableRefObject } from 'react'
 import { View, findNodeHandle, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native'
 import Focusable from './Focusable'
 import TVText from './TVText'
@@ -26,9 +26,20 @@ interface Props {
   nextFocusDown?: number
   activeTabRef?: MutableRefObject<ComponentRef<typeof Focusable> | null>
   onActiveTabReady?: () => void
+  /** 单容器方案 C：焦点移到某个顶栏 Tab 时回调（挂在 onTVFocusChange，双路可靠触发） */
+  onTabFocus?: (tabId: string) => void
+  onTabBlur?: (tabId: string) => void
+  /** 导出所有顶栏 Tab 的 ref 映射，供宿主精准回焦指定 Tab 与同步判定焦点是否在顶栏 */
+  tabRefsMap?: MutableRefObject<Record<string, ComponentRef<typeof Focusable> | null>>
+  /** 单容器模式下点击顶栏 Tab 不提前 blur，防止切页或直进内容瞬间焦点闪断 */
+  disablePressBlur?: boolean
+  /** 仅允许当前已激活 Tab 按 ↓ 进入下方内容，未生效的防抖态 Tab 按 ↓ 锁定自身防踩进旧页面 */
+  blockDownOnInactiveTabs?: boolean
+  /** 将当前激活 Tab 标记为 JS 焦点引擎安全兜底 preferred（防止空焦时误落第 0 项「推荐」） */
+  jsPreferredActiveTab?: boolean
 }
 
-const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children'> & { item: TVTabItem, active?: boolean, compact?: boolean, palette: TVPalette }>(({ item, active, compact, palette, ...props }, ref) => (
+const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children'> & { item: TVTabItem, active?: boolean, compact?: boolean, disablePressBlur?: boolean, palette: TVPalette }>(({ item, active, compact, disablePressBlur, palette, ...props }, ref) => (
   <Focusable
     ref={ref}
     style={[
@@ -39,7 +50,7 @@ const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'childr
     focusStyle={[styles.tabFocus, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
     onPress={() => {
       if (item.noop) return
-      blurActiveTVTarget()
+      if (!disablePressBlur) blurActiveTVTarget()
       item.onPress()
     }}
     {...props}
@@ -64,7 +75,22 @@ const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'childr
 
 type TabNode = ComponentRef<typeof Focusable> | null
 
-const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredFocus, nextFocusDown, activeTabRef, onActiveTabReady }: Props) => {
+const TVTopTabs = ({
+  items,
+  activeId,
+  subtitle,
+  backComponentId,
+  hasTVPreferredFocus,
+  nextFocusDown,
+  activeTabRef,
+  onActiveTabReady,
+  onTabFocus,
+  onTabBlur,
+  tabRefsMap,
+  disablePressBlur,
+  blockDownOnInactiveTabs,
+  jsPreferredActiveTab,
+}: Props) => {
   const showTouchBack = useSettingValue('tv.showTouchBackButton')
   const palette = useTVTheme()
   const { width: screenWidth } = useWindowDimensions()
@@ -78,6 +104,17 @@ const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredF
   // 整个 TV 界面发滞、遥控器换焦点明显变慢。
   const readyNodeRef = useRef<TabNode>(null)
   const activeIndex = Math.max(0, items.findIndex(item => item.id === activeId))
+  useEffect(() => {
+    if (!activeTabRef) return
+    const node = tabRefs.current[activeId] ?? null
+    if (node) {
+      activeTabRef.current = node
+      if (readyNodeRef.current !== node) {
+        readyNodeRef.current = node
+        onActiveTabReady?.()
+      }
+    }
+  }, [activeId, activeTabRef, onActiveTabReady])
   const getHandle = (index: number) => {
     const item = items[index]
     if (!item) return null
@@ -99,15 +136,18 @@ const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredF
       <View style={[styles.tabs, compactNav ? styles.tabsCompact : null]}>
         {items.map((item, index) => {
           const selfHandle = getHandle(index) ?? undefined
+          const isActive = item.id === activeId
           return (
             <TabButton
               key={item.id}
-              active={item.id === activeId}
+              active={isActive}
               compact={compactNav}
+              disablePressBlur={disablePressBlur}
               palette={palette}
               ref={(node: TabNode) => {
                 tabRefs.current[item.id] = node
-                if (item.id === activeId && activeTabRef) {
+                if (tabRefsMap) tabRefsMap.current[item.id] = node
+                if (isActive && activeTabRef) {
                   activeTabRef.current = node
                   // 只在节点真正变化时通知一次，避免上面说明的重渲染死循环
                   if (node && readyNodeRef.current !== node) {
@@ -118,10 +158,15 @@ const TVTopTabs = ({ items, activeId, subtitle, backComponentId, hasTVPreferredF
               }}
               item={item}
               hasTVPreferredFocus={hasTVPreferredFocus && index === activeIndex}
+              tvPreferredFallback={Boolean(jsPreferredActiveTab && isActive)}
+              onTVFocusChange={focused => {
+                if (focused) onTabFocus?.(item.id)
+                else onTabBlur?.(item.id)
+              }}
               nextFocusUp={selfHandle}
               nextFocusLeft={getHandle(index - 1) ?? selfHandle}
               nextFocusRight={getHandle(index + 1) ?? selfHandle}
-              nextFocusDown={nextFocusDown}
+              nextFocusDown={blockDownOnInactiveTabs && !isActive ? selfHandle : nextFocusDown}
             />
           )
         })}

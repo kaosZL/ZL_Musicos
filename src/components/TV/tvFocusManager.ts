@@ -213,6 +213,25 @@ export const clearActiveTVFocusScope = (scopeId: string) => {
 export const isActiveTVFocusScope = (scopeId: string) => activeScopeId === scopeId
 export const getActiveTVFocusScope = () => activeScopeId
 
+/** 查询当前焦点目标对应的原生组件 ref（同步只读，用于主壳判断焦点是否在顶栏） */
+export const getActiveTVTargetRef = (): FocusTargetRef | null => {
+  const active = activeTargetId ? targets.get(activeTargetId) : null
+  if (!active) return null
+  if (activeScopeId && active.scopeId !== activeScopeId) return null
+  return active.ref
+}
+
+/** 同步判断某个 Focusable ref 当前是否正处于焦点状态 */
+export const isTVTargetRefFocused = (ref: FocusTargetRef | null): boolean => {
+  if (!ref) return false
+  const activeRef = getActiveTVTargetRef()
+  if (!activeRef) return false
+  if (activeRef === ref) return true
+  const activeHandle = findNodeHandle(activeRef)
+  const targetHandle = findNodeHandle(ref)
+  return Boolean(activeHandle && targetHandle && activeHandle === targetHandle)
+}
+
 export const registerTVFocusTarget = (scopeId: string, ref: FocusTargetRef | null, preferred: boolean, onPress?: () => void) => {
   const id = nextTargetId++
   targets.set(id, { id, scopeId, ref, preferred, rect: null, onPress })

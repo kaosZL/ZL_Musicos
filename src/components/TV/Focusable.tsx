@@ -10,6 +10,8 @@ export interface FocusableProps extends Omit<PressableProps, 'children'> {
   onLongPress?: PressableProps['onLongPress']
   onTVFocusChange?: (focused: boolean) => void
   hasTVPreferredFocus?: boolean
+  /** 仅标记为 JS 焦点引擎兜底 preferred（不下发原生 hasTVPreferredFocus，避免切 Tab 时原生抢焦） */
+  tvPreferredFallback?: boolean
   forceFocused?: boolean
   nextFocusUp?: number
   nextFocusDown?: number
@@ -26,6 +28,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
   onPress,
   onLongPress,
   hasTVPreferredFocus,
+  tvPreferredFallback,
   forceFocused,
   nextFocusUp,
   nextFocusDown,
@@ -98,7 +101,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
     // 旧版性在 update effect 里重复调度，导致【任何父组件重渲染】都会把焦点抢回
     // preferred 项——设置页睡眠定时的每秒重渲染让焦点在音源列表前两项间来回跳
     // （09-22 老板实测）。初始焦点只该在挂载时发生一次，不随重渲染发生。
-    const id = registerTVFocusTarget(focusScopeId, node, !!hasTVPreferredFocus)
+    const id = registerTVFocusTarget(focusScopeId, node, Boolean(hasTVPreferredFocus) || Boolean(tvPreferredFallback))
     targetIdRef.current = id
     const unsubscribe = subscribeTVTargetFocusState(id, setTVFocused)
 
@@ -115,7 +118,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
     updateTVFocusTarget(id, {
       scopeId: focusScopeId,
       ref: nativeRef.current,
-      preferred: !!hasTVPreferredFocus,
+      preferred: Boolean(hasTVPreferredFocus) || Boolean(tvPreferredFallback),
       nextFocusUp,
       nextFocusDown,
       nextFocusLeft,
@@ -123,7 +126,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       onPress: onPress ? triggerTVPress : undefined,
       onLongPress: onLongPress ? handleLongPress : undefined,
     })
-  }, [focusScopeId, hasTVPreferredFocus, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp, onPress, triggerTVPress, onLongPress, handleLongPress])
+  }, [focusScopeId, hasTVPreferredFocus, tvPreferredFallback, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp, onPress, triggerTVPress, onLongPress, handleLongPress])
 
   // RN 0.73 的 PressableProps 类型未收录 TV 焦点属性（hasTVPreferredFocus / nextFocus*，
   // 运行时有效——原生 View 层支持），这里整体断言绕过类型缺口

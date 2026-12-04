@@ -13,6 +13,8 @@ const defaultSetting: LX.AppSetting = {
   'tv.searchSystemIme': false,
   'tv.rememberLastSource': true,
   'tv.autoCheckUpdate': true,
+  'tv.ignoredUpdateVersion': '',
+  'tv.startupTab': 'home',
   'tv.pactAccepted': false,
   'common.sourceNameType': 'alias',
   'common.shareType': 'system',

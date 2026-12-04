@@ -577,7 +577,7 @@ function TVDetail({ componentId, payload }: Props) {
         },
       })
     }
-    buttons.push({ label: '取消', tone: 'ghost' })
+    buttons.push({ label: '取消', tone: 'dark' })
     setLocalDialog({
       title: item.name ?? tvText.unknownSong,
       message: `${item.singer ?? tvText.unknownSinger}${item.meta?.albumName ? `${dot}${item.meta.albumName}` : ''}`,

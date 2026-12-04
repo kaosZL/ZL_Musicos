@@ -199,7 +199,7 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 - 检查链：镜像前缀 ×2 → raw 直连 → jsDelivr → GitHub API releases/latest（`checkTVUpdate`）
 - 下载链：`buildDownloadCandidates`（清单 URL → GitHub 原链 → 各镜像前缀，纯逻辑有单测）依次尝试；落盘后经 `validateDownloadedApk` 严格校验 `statusCode === 200` 与包体大小（≥1MB 且不低于清单体积的 90%），失败清理坏包继续换镜像
 - Android < 7.0（SDK < 24，如 Android 5.1）：`UtilsModule.installApk` 将 APK 复制到应用外部缓存目录（API 19+ 免存储权限）再拉起 `file://` 安装，绕开私有 `CacheDir`（`0700`）外部安装器无权读取的问题
-- 新版本（v1.9.28+）：由偏好开关 `tv.autoCheckUpdate`（默认开启）控制，每次冷启动在确认 `tv.pactAccepted` 后延迟 10 秒自动静默检查更新（无 24h 冷却，未检出新版或失败不弹）；弹窗点「去更新」携带 `pendingUpdateAction` 跳转设置页直接开始下载并聚焦更新按钮
+- 新版本（v1.9.28+ / v1.9.31 升级）：由偏好开关 `tv.autoCheckUpdate`（默认开启）控制，每次冷启动在确认 `tv.pactAccepted` 后延迟 10 秒自动静默检查更新；冷启动自动检查与设置页手动点击「检查更新」检出新版本后统一弹出更新说明弹窗（经 `formatTVUpdateSummary` 清洗 Markdown 与安装包表，CI 同步将 Release 真实 `body` 写入 `publish/tv-version.json`），提供「忽略」（写入 `tv.ignoredUpdateVersion` 跳过同版本自动提醒，手动检查不受限制）与「去更新」（自动跳转设置页并立即开始下载）双按钮
 - 旧版本（v1.9.13+）：设置页手动检查读同一清单——**清单内容即对旧版本的控制面**
 
 ## 10. 构建与发版
@@ -266,4 +266,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-12-01（v1.9.30·260：五平台歌单导入全链路实测与集中修复——修复 WY `/api/linux/forward` 502（Issue #22）与 `weapi` 随机 15 字节密钥崩盘、KG 重定向 `gcid_` 误匹配 `link` 与 H5 `plist/list` 失败、MG 经典 `/playlist/<id>` 分支顺序颠倒与重试错调、KW `?pid=` 链接与多余 `}`、TX 缺少 `page` 参数、手机 App 带文案分享链接误搜及分页边界防护，5 平台 11 组真实链接端到端全绿）*
+*最后更新：2026-12-04（v1.9.31·264：落地大厂方案 C 单容器顶栏架构 + Issue #24 + 在线更新说明弹窗 + 二级弹窗视觉统一——6 个顶栏主页面收拢至单宿主 `Home.tsx`，实现顶栏 ←/→ 140ms 聚焦自动切页（焦点稳留顶栏、快按 →+↓ 防抖守卫防踩空）、冷启动/快捷跳转/顶栏 OK 直落内容首焦点、二级页返回原位无损恢复焦点与大厂三段式返回键（内容区回顶栏并滚顶 → 非主 Tab 回主 Tab → 主 Tab 退出确认）；首页大卡片升级为「查看详情/查看歌单 · 播放列表 · 搜索歌曲」三按钮；播放页升级为对称 5 键控制栏并新增右侧毛玻璃播放列表抽屉；偏好新增「默认启动页」6-Tab 选项；补齐设置页与冷启动统一更新说明弹窗并修复 CI 清单写入 Release 真实更新日志）*

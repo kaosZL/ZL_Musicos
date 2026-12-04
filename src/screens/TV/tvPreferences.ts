@@ -6,18 +6,30 @@
  * 2) 在下方 TV_PREFERENCE_GROUPS 对应分组追加一条配置即可自动渲染、接入焦点链与持久化。
  */
 
+export type TVStartupTab = 'home' | 'new' | 'mylist' | 'search' | 'preferences' | 'settings'
+
+export const TV_STARTUP_TAB_OPTIONS: ReadonlyArray<{ id: TVStartupTab, label: string }> = [
+  { id: 'home', label: '推荐' },
+  { id: 'new', label: '音乐馆' },
+  { id: 'mylist', label: '我的歌单' },
+  { id: 'search', label: '搜索' },
+  { id: 'preferences', label: '偏好' },
+  { id: 'settings', label: '设置' },
+]
+
 export type TVPreferenceKey =
   | 'tv.themeMode'
   | 'tv.showPlayerSource'
   | 'tv.backgroundPlay'
   | 'tv.showTouchBackButton'
   | 'tv.searchSystemIme'
+  | 'tv.startupTab'
   | 'tv.rememberLastSource'
   | 'tv.autoCheckUpdate'
 
 export interface TVPreferenceItem {
   key: TVPreferenceKey
-  kind?: 'switch' | 'themeMode'
+  kind?: 'switch' | 'themeMode' | 'startupTab'
   title: string
   desc: string
   onLabel?: string
@@ -75,8 +87,14 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
   {
     id: 'source_startup',
     title: '音源与启动',
-    subtitle: '管理冷启动时的音源恢复与自动更新策略',
+    subtitle: '管理默认启动页、冷启动音源恢复与自动更新策略',
     items: [
+      {
+        key: 'tv.startupTab',
+        kind: 'startupTab',
+        title: '默认启动页',
+        desc: '设置每次打开软件后默认进入的页面（对应顶部导航栏 6 个主页面，下次冷启动生效）',
+      },
       {
         key: 'tv.rememberLastSource',
         title: '启动时记住上次使用的音源',
@@ -180,4 +198,30 @@ export const shouldRunStartupAutoUpdate = (params: {
   alreadyCheckedThisSession: boolean
 }): boolean => {
   return params.pactAccepted && params.autoCheckUpdate && !params.alreadyCheckedThisSession
+}
+
+/** 规范化默认启动页配置，非法或旧值一律安全回退到 'home'（推荐） */
+export const resolveTVStartupTab = (raw?: string | null): TVStartupTab => {
+  const matched = TV_STARTUP_TAB_OPTIONS.find(opt => opt.id === raw)
+  return matched ? matched.id : 'home'
+}
+
+/**
+ * 决策本次会话冷启动是否跳转默认启动页：
+ * - 未同意版权协议前不消费也不跳转；
+ * - 同意协议后首次冷启动立即消费本次会话标记（即便设置为 'home' 也标记已消费），
+ *   避免用户在同一次会话中去「偏好」改默认启动页时意外触发立刻跳屏。
+ */
+export const resolveStartupTabAction = (params: {
+  pactAccepted: boolean
+  startupTab: TVStartupTab
+  alreadyConsumedThisSession: boolean
+}): { consumeSession: boolean, targetTab: TVStartupTab | null } => {
+  if (!params.pactAccepted || params.alreadyConsumedThisSession) {
+    return { consumeSession: false, targetTab: null }
+  }
+  return {
+    consumeSession: true,
+    targetTab: params.startupTab === 'home' ? null : params.startupTab,
+  }
 }

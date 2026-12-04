@@ -38,3 +38,102 @@ export const validateDownloadedApk = (
   }
   return { ok: true }
 }
+
+export const UPDATE_SUMMARY_FALLBACK = '优化播放与交互体验，修复已知问题'
+
+const STOP_SECTION_RE = /^(?:安装包|下载说明|选包|安装说明|校验|checksums?|sha256|assets?)/i
+const NOISE_HEADING_RE = /^(?:(?:zl[-\s]?music(?:os)?(?:\s*tv)?)\s*v?\d+(?:\.\d+){1,3}|主要更新|更新内容|更新日志|本次更新|版本说明|changelog|what'?s\s+new|release\s+notes)$/i
+
+const stripInlineMarkdown = (raw: string): string => {
+  return raw
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * 将 GitHub Release / tv-version.json 的 Markdown 更新说明提炼为适合电视大屏弹窗阅读的精简要点：
+ * - 自动过滤安装包表格、分隔线与空泛版本标题，避免电视弹窗出现原始 Markdown 符号；
+ * - 无有效内容（如旧清单只含版本号标题）时优雅回退默认提示。
+ */
+export const formatTVUpdateSummary = (
+  body?: string | null,
+  options?: { maxLines?: number, maxChars?: number },
+): string => {
+  const maxLines = options?.maxLines ?? 5
+  const maxChars = options?.maxChars ?? 220
+  const normalized = (body ?? '').replace(/\r\n/g, '\n').trim()
+  if (!normalized) return UPDATE_SUMMARY_FALLBACK
+
+  const lines: string[] = []
+  for (const rawLine of normalized.split('\n')) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) continue
+    if (/^[-*_]{3,}$/.test(trimmed)) continue
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) continue
+    if (/^<!--.*-->$/.test(trimmed)) continue
+
+    if (/^#{1,6}\s+/.test(trimmed)) {
+      const heading = stripInlineMarkdown(trimmed.replace(/^#{1,6}\s+/, ''))
+      if (!heading) continue
+      if (STOP_SECTION_RE.test(heading)) break
+      if (NOISE_HEADING_RE.test(heading)) continue
+      lines.push(heading)
+    } else {
+      const noQuote = trimmed.replace(/^>\s*/, '')
+      const isBullet = /^[-*+•]\s+/.test(noQuote) || /^\d+[.、)]\s+/.test(noQuote)
+      const content = stripInlineMarkdown(
+        noQuote.replace(/^[-*+•]\s+/, '').replace(/^\d+[.、)]\s+/, ''),
+      )
+      if (!content) continue
+      if (STOP_SECTION_RE.test(content)) break
+      if (NOISE_HEADING_RE.test(content)) continue
+      lines.push(isBullet ? `• ${content}` : content)
+    }
+
+    if (lines.length >= maxLines) break
+  }
+
+  if (!lines.length) return UPDATE_SUMMARY_FALLBACK
+  const joined = lines.join('\n')
+  if (joined.length > maxChars) {
+    return `${joined.slice(0, maxChars - 1).trimEnd()}…`
+  }
+  return joined
+}
+
+const formatUpdateBytes = (size?: number): string => {
+  if (!size || size <= 0) return ''
+  if (size > 1024 * 1024) return `${Math.round(size / 1024 / 1024 * 10) / 10} MB`
+  if (size > 1024) return `${Math.round(size / 1024 * 10) / 10} KB`
+  return `${size} B`
+}
+
+/** 构造统一的「发现新版本」弹窗正文（供冷启动自动检查与设置页手动检查共用） */
+export const buildTVUpdateDialogMessage = (params: {
+  currentVersion: string
+  version: string
+  sizeBytes?: number
+  body?: string | null
+  fromSettings?: boolean
+}): string => {
+  const sizeText = formatUpdateBytes(params.sizeBytes)
+  const metaLine = `当前 v${params.currentVersion} → 最新 v${params.version}${sizeText ? ` · ${sizeText}` : ''}`
+  const summary = formatTVUpdateSummary(params.body)
+  const actionTip = params.fromSettings
+    ? '点击「去更新」将立即开始下载安装包。'
+    : '点击「去更新」将前往设置页并立即开始下载。'
+  return `${metaLine}\n\n更新内容：\n${summary}\n\n${actionTip}`
+}
+
+/** 冷启动自动检查更新忽略判断：若用户已显式点击「忽略」该版本，则不再自动打扰（手动点检查更新不受限制） */
+export const shouldShowAutoUpdatePrompt = (version: string, ignoredVersion?: string | null): boolean => {
+  const target = version.trim()
+  const ignored = (ignoredVersion ?? '').trim()
+  return Boolean(target) && target !== ignored
+}

@@ -1,8 +1,11 @@
 import { test, eq } from './harness'
 import {
   TV_PREFERENCE_GROUPS,
+  TV_STARTUP_TAB_OPTIONS,
   resolvePlayerSourceLabel,
+  resolveStartupTabAction,
   resolveTVStartupApiSource,
+  resolveTVStartupTab,
   shouldAutoPauseOnBackground,
   shouldRunStartupAutoUpdate,
   shouldShowTVPactModal,
@@ -12,19 +15,50 @@ import {
   resolveEffectiveTVTheme,
 } from '../src/theme/tvPalette'
 
-test('偏好注册表：包含全部 7 项开关且 key 唯一无重复', () => {
+test('偏好注册表：包含全部 8 项开关且 key 唯一无重复', () => {
   const keys = TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key))
-  eq(keys.length, 7)
-  eq(new Set(keys).size, 7)
+  eq(keys.length, 8)
+  eq(new Set(keys).size, 8)
   eq(keys, [
     'tv.themeMode',
     'tv.showPlayerSource',
     'tv.backgroundPlay',
     'tv.showTouchBackButton',
     'tv.searchSystemIme',
+    'tv.startupTab',
     'tv.rememberLastSource',
     'tv.autoCheckUpdate',
   ])
+})
+
+test('默认启动页配置（Issue #24）：覆盖顶部 6-Tab 全部页面，冷启动仅消费一次不中途劫持', () => {
+  eq(TV_STARTUP_TAB_OPTIONS.map(o => o.id), ['home', 'new', 'mylist', 'search', 'preferences', 'settings'])
+  eq(resolveTVStartupTab('mylist'), 'mylist')
+  eq(resolveTVStartupTab('new'), 'new')
+  eq(resolveTVStartupTab('queue'), 'home')
+  eq(resolveTVStartupTab(''), 'home')
+  eq(resolveTVStartupTab(null), 'home')
+
+  // 未同意版权协议前不消费、不跳屏
+  eq(resolveStartupTabAction({ pactAccepted: false, startupTab: 'mylist', alreadyConsumedThisSession: false }), {
+    consumeSession: false,
+    targetTab: null,
+  })
+  // 同意协议且设置为「我的歌单」→ 消费并跳至 mylist
+  eq(resolveStartupTabAction({ pactAccepted: true, startupTab: 'mylist', alreadyConsumedThisSession: false }), {
+    consumeSession: true,
+    targetTab: 'mylist',
+  })
+  // 同意协议且设置为默认「推荐」→ 同样消费会话标记，避免稍后在偏好页改配置时当场劫持跳屏
+  eq(resolveStartupTabAction({ pactAccepted: true, startupTab: 'home', alreadyConsumedThisSession: false }), {
+    consumeSession: true,
+    targetTab: null,
+  })
+  // 已消费后无论配置为何都不再跳转
+  eq(resolveStartupTabAction({ pactAccepted: true, startupTab: 'mylist', alreadyConsumedThisSession: true }), {
+    consumeSession: false,
+    targetTab: null,
+  })
 })
 
 test('三态外观主题解析：支持深色 / 浅色 / 根据系统，并无缝兼容旧版布尔开关', () => {

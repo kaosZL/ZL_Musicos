@@ -1,0 +1,65 @@
+import type { ComponentRef, MutableRefObject } from 'react'
+import { popToRoot } from '@/navigation'
+import { getActiveTVFocusScope } from '@/components/TV/tvFocusManager'
+import type Focusable from '@/components/TV/Focusable'
+import type { TVStartupTab } from './tvPreferences'
+
+export type TVTabFocusNode = ComponentRef<typeof Focusable> | null
+
+/**
+ * 主壳单容器（方案 C）向各 Tab 内容组件下发的统一契约。
+ * 独立作为全屏 Screen 打开时 embedded 为 false/undefined，组件保持原有独立渲染兼容。
+ */
+export interface TVTabPanelProps {
+  componentId: string
+  /** 宿主主壳嵌入模式：不再渲染独立 TVAppleScaffold / TVTopTabs，也不各自抢注返回键与媒体键 */
+  embedded?: boolean
+  /** 宿主顶栏当前激活 Tab 的 Focusable ref，用于内容首排 nextFocusUp 直达顶栏 */
+  topTabRef?: MutableRefObject<TVTabFocusNode>
+  /** 向宿主上报当前 Tab 内容区的首选入口焦点（供顶栏 ↓ / 顶栏 OK / 冷启动 / 快捷跳转落焦） */
+  onPrimaryFocusNodeChange?: (node: TVTabFocusNode) => void
+  /** 向宿主注册「回到顶部」回调（内容区按返回键回顶栏时自动同步回顶） */
+  onRegisterScrollTop?: (fn: (() => void) | null) => void
+  /** 当作为嵌入 Tab 时，由宿主传入待执行的远程搜歌关键词（仅 Search 使用） */
+  pendingSearchKeyword?: string | null
+  onPendingSearchKeywordConsumed?: () => void
+}
+
+export interface TVMainTabRequestOptions {
+  focusContent?: boolean
+  searchKeyword?: string
+}
+
+interface TVMainTabHost {
+  componentId: string
+  getActiveTab: () => TVStartupTab
+  switchTab: (tab: TVStartupTab, options?: TVMainTabRequestOptions) => void
+}
+
+let activeHost: TVMainTabHost | null = null
+
+export const registerTVMainTabHost = (host: TVMainTabHost) => {
+  activeHost = host
+  return () => {
+    if (activeHost === host) activeHost = null
+  }
+}
+
+export const isTVMainTabHostMounted = () => activeHost !== null
+
+export const getActiveTVMainTab = (): TVStartupTab | null => activeHost?.getActiveTab() ?? null
+
+/**
+ * 从任意位置（包括二级详情/播放页、手机互联回调、冷启动更新弹窗）请求切到主壳指定 Tab：
+ * - 若当前栈顶位于二级页，先 popToRoot 回到主壳屏，再切至目标 Tab；
+ * - 若主壳未挂载则返回 false，由调用方按旧独立屏逻辑兜底。
+ */
+export const requestTVMainTab = (tab: TVStartupTab, options?: TVMainTabRequestOptions): boolean => {
+  if (!activeHost) return false
+  const currentScope = getActiveTVFocusScope()
+  if (currentScope && currentScope !== activeHost.componentId) {
+    void popToRoot(currentScope).catch(() => { })
+  }
+  activeHost.switchTab(tab, options)
+  return true
+}

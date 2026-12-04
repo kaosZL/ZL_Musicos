@@ -462,7 +462,7 @@ function TVSinger({ componentId, payload }: Props) {
           tone: 'dark',
           onPress: () => { void handlePlayAll(index) },
         },
-        { label: '取消', tone: 'ghost' },
+        { label: '取消', tone: 'dark' },
       ],
     })
   }

@@ -41,6 +41,7 @@ import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { dot, tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
+import type { TVTabPanelProps } from './tvTabShell'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
@@ -98,10 +99,19 @@ interface TagOption {
   name: string
 }
 
-function TVHistory({ componentId }: { componentId: string }) {
+// 记住上次在音乐馆浏览的子分类（排行 / 歌手 / 分类歌单），切走顶栏再回来保留上下文
+let lastHallTabCache: MusicHallTab = 'rank'
+
+function TVHistory({
+  componentId,
+  embedded,
+  topTabRef,
+  onPrimaryFocusNodeChange,
+  onRegisterScrollTop,
+}: TVTabPanelProps) {
   const palette = useTVTheme()
   const currentMusicInfo = usePlayerMusicInfo()
-  const [hallTab, setHallTab] = useState<MusicHallTab>('rank')
+  const [hallTab, setHallTab] = useState<MusicHallTab>(() => lastHallTabCache)
 
   // 平台源选择（09-22 老板需求：记住上次选的源，首页推荐架联动跟随）
   const sourceOptions = useMemo(() => searchMusicState.sources.filter(s => s !== 'all'), [])
@@ -184,17 +194,47 @@ function TVHistory({ componentId }: { componentId: string }) {
   const mountedRef = useRef(true)
   const queueFocusRefresh = useTVFocusRefresh()
 
-  useTVNavigationBack(componentId)
+  const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
+  primaryFocusCbRef.current = onPrimaryFocusNodeChange
+
+  useTVNavigationBack(embedded ? undefined : componentId)
 
   useEffect(() => {
     mountedRef.current = true
-    const timer = setTimeout(() => { queueFocusRefresh() }, 220)
+    const reportPrimary = () => {
+      const node = (
+        hallTab === 'singer'
+          ? tabSingerFocus.ref.current
+          : hallTab === 'songlist'
+            ? tabSonglistFocus.ref.current
+            : tabRankFocus.ref.current
+      ) as FocusNode
+      if (node) primaryFocusCbRef.current?.(node)
+    }
+    requestAnimationFrame(reportPrimary)
+    const timer = setTimeout(() => {
+      reportPrimary()
+      queueFocusRefresh()
+    }, 220)
     return () => {
       mountedRef.current = false
       clearTimeout(timer)
       if (singerFocusTimerRef.current) clearTimeout(singerFocusTimerRef.current)
     }
-  }, [queueFocusRefresh])
+  }, [hallTab, queueFocusRefresh, tabRankFocus.ref, tabSingerFocus.ref, tabSonglistFocus.ref])
+
+  useEffect(() => {
+    return () => { primaryFocusCbRef.current?.(null) }
+  }, [])
+
+  useEffect(() => {
+    if (!onRegisterScrollTop) return
+    onRegisterScrollTop(() => {
+      scrollYRef.current = 0
+      contentScrollRef.current?.scrollTo({ y: 0, animated: true })
+    })
+    return () => { onRegisterScrollTop(null) }
+  }, [onRegisterScrollTop])
 
   useEffect(() => subscribeFollowedSingers(setFollowedSingers), [])
 
@@ -225,6 +265,7 @@ function TVHistory({ componentId }: { componentId: string }) {
 
   const handleHallTabChange = (nextTab: MusicHallTab) => {
     if (nextTab === hallTab) return
+    lastHallTabCache = nextTab
     setHallTab(nextTab)
     scrollYRef.current = 0
     contentScrollRef.current?.scrollTo({ y: 0, animated: false })
@@ -240,7 +281,8 @@ function TVHistory({ componentId }: { componentId: string }) {
         if (!alive) return
         setBoardsState({ source: boardSource, list: [...result] })
         setBoardLoadingText(result.length ? '' : tvText.noAvailableCharts)
-        if (!initialFocusDoneRef.current && result.length) {
+        // 单容器方案 C（embedded）禁止异步加载完后强抢顶栏焦点；独立屏模式保留首焦兼容
+        if (!embedded && !initialFocusDoneRef.current && result.length) {
           initialFocusDoneRef.current = true
           requestAnimationFrame(() => { void focusTVTargetByRef(firstBoardFocus.ref.current) })
         }
@@ -252,7 +294,7 @@ function TVHistory({ componentId }: { componentId: string }) {
     }
     void load()
     return () => { alive = false }
-  }, [boardSource, firstBoardFocus.ref])
+  }, [boardSource, embedded, firstBoardFocus.ref])
 
   // 加载官方榜元信息（封面 + 播放量 + Top3 预览歌），并为缺 Top3 的官方榜异步补拉前 3 首
   useEffect(() => {
@@ -516,7 +558,7 @@ function TVHistory({ componentId }: { componentId: string }) {
             })
           },
         },
-        { label: '取消', tone: 'ghost' },
+        { label: '取消', tone: 'dark' },
       ],
     })
   }
@@ -540,9 +582,12 @@ function TVHistory({ componentId }: { componentId: string }) {
       }
       if (boards[0]) openBoard(boards[0])
     },
-  }, componentId)
+  }, componentId, { enabled: !embedded })
 
-  const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
+  const getActiveTabHandle = () => {
+    const node = embedded ? topTabRef?.current : activeTabFocus.current
+    return node ? findNodeHandle(node) : null
+  }
   const getSourceHandle = (id?: string | null) => (id && sourceRefs.current[id] ? findNodeHandle(sourceRefs.current[id]) : null)
   const bindSourceRef = (id: string) => (node: FocusNode) => {
     sourceRefs.current[id] = node
@@ -702,7 +747,7 @@ function TVHistory({ componentId }: { componentId: string }) {
           ref={bindBoardRef(key, globalIndex === 0) as any}
           style={[styles.boardCard, { backgroundColor: palette.cardBg, borderColor: palette.border }]}
           focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
-          hasTVPreferredFocus={hallTab === 'rank' && globalIndex === 0}
+          hasTVPreferredFocus={!embedded && hallTab === 'rank' && globalIndex === 0}
           onTVFocusChange={focused => {
             if (focused) revealItem(sectionKey, key, globalIndex < 2, sectionKey === 'featured' && sectionIndex < 2)
           }}
@@ -781,17 +826,8 @@ function TVHistory({ componentId }: { componentId: string }) {
     )
   }
 
-  return (
-    <TVAppleScaffold image={currentMusicInfo.pic}>
-      <TVTopTabs
-        items={createTVTabs(componentId, 'new')}
-        activeId="new"
-        backComponentId={componentId}
-        nextFocusDown={activeSubTabHandle}
-        activeTabRef={activeTabFocus as any}
-        onActiveTabReady={queueFocusRefresh}
-      />
-
+  const contentBody = (
+    <>
       <View style={styles.headerBlock}>
         <TVText variant="pageTitle" style={styles.pageTitle}>{tvText.musicHall}</TVText>
         <View style={styles.subHeaderRow}>
@@ -1189,6 +1225,22 @@ function TVHistory({ componentId }: { componentId: string }) {
           </>
         )}
       </ScrollView>
+    </>
+  )
+
+  if (embedded) return contentBody
+
+  return (
+    <TVAppleScaffold image={currentMusicInfo.pic}>
+      <TVTopTabs
+        items={createTVTabs(componentId, 'new')}
+        activeId="new"
+        backComponentId={componentId}
+        nextFocusDown={activeSubTabHandle}
+        activeTabRef={activeTabFocus as any}
+        onActiveTabReady={queueFocusRefresh}
+      />
+      {contentBody}
     </TVAppleScaffold>
   )
 }
