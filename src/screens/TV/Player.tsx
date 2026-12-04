@@ -10,19 +10,25 @@ import TVFadeOverlay from '@/components/TV/TVFadeOverlay'
 import TVTouchBackButton from '@/components/TV/TVTouchBackButton'
 import TVAuroraBackdrop from '@/components/TV/TVAuroraBackdrop'
 import TVKaraokeLyricLine from '@/components/TV/TVKaraokeLyricLine'
+import TVPlayerQueueDrawer from '@/components/TV/TVPlayerQueueDrawer'
+import TVDialog from '@/components/TV/TVDialog'
+import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
+import { useNavigationComponentDidDisappear } from '@/navigation/hooks'
 import { getTVLayoutMetrics, tvColors, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { pop } from '@/navigation'
 import { useIsPlay, usePlayMusicInfo, usePlayerMusicInfo, useProgress } from '@/store/player/hook'
+import { useMyList } from '@/store/list/hook'
+import listState from '@/store/list/state'
 import { useUserApiList } from '@/store/userApi/hook'
-import { playNext, playPrev, togglePlay } from '@/core/player/player'
+import { playList, playNext, playPrev, togglePlay } from '@/core/player/player'
 import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { getDominantColor } from '@/utils/nativeModules/utils'
 import { useLrcPlay, useLrcSet } from '@/plugins/lyric'
-import { MUSIC_TOGGLE_MODE, MUSIC_TOGGLE_MODE_LIST } from '@/config/constant'
+import { LIST_IDS, MUSIC_TOGGLE_MODE, MUSIC_TOGGLE_MODE_LIST } from '@/config/constant'
 import { tvText } from './labels'
 import { getPlayModeName, normalizeMusicInfo } from './utils'
 import { resolvePlayerSourceLabel } from './tvPreferences'
@@ -32,6 +38,8 @@ import { buildAuroraPalette } from './playerAurora'
 import { parseLxLyric, resolveLineWordTokens } from './playerWordLyrics'
 import { buildPlayerLayout } from './playerLayout'
 import { usePlayerControlDeck } from './usePlayerControlDeck'
+import { useTVFetchedMusicList } from './useTVFetchedMusicList'
+import { useTVQueueDialogActions } from './useTVQueueDialogActions'
 
 const getPlayModeIconName = (mode?: LX.AppSetting['player.togglePlayMethod']) => {
   switch (mode) {
@@ -64,10 +72,23 @@ function TVPlayer({ componentId }: { componentId: string }) {
   const isLightTheme = palette.isLight
   const showPlayerSource = useSettingValue('tv.showPlayerSource')
   const userApiList = useUserApiList()
+  const queueList = useTVFetchedMusicList()
+  const myLists = useMyList()
+  const queueSourceName = myLists.find(l => l.id === listState.tempListMeta.id)?.name ?? null
+  const [queueDrawerOpen, setQueueDrawerOpen] = useState(false)
+  const {
+    localDialog,
+    dismissLocalDialog,
+    handleDismissDialog,
+    openSonglistPicker,
+    openTrackActionMenu,
+    openClearQueueConfirm,
+  } = useTVQueueDialogActions(componentId)
   const prevFocus = useTVFocusRef()
   const playFocus = useTVFocusRef()
   const nextFocus = useTVFocusRef()
   const modeFocus = useTVFocusRef()
+  const queueFocus = useTVFocusRef()
   const lyricFocus = useTVFocusRef()
   const progressPercent = Math.max(0, Math.min(progress.progress * 100, 100))
   // 控制舱（v1.9.25 收口重构）：控制栏显隐/焦点计数/按键路由/直控门控/返回键拦截/
@@ -170,13 +191,44 @@ function TVPlayer({ componentId }: { componentId: string }) {
     updateSetting({ 'player.togglePlayMethod': MUSIC_TOGGLE_MODE_LIST[index] })
   }, [playMode, revealControls])
 
+  const handleOpenQueueDrawer = useCallback(() => {
+    revealControls()
+    setQueueDrawerOpen(true)
+  }, [revealControls])
+
+  const handleCloseQueueDrawer = useCallback(() => {
+    setQueueDrawerOpen(false)
+    requestAnimationFrame(() => {
+      if (queueFocus.ref.current) void focusTVTargetByRef(queueFocus.ref.current)
+    })
+  }, [queueFocus.ref])
+
+  const handlePlayQueueIndex = useCallback((index: number) => {
+    if (!queueList[index]) return
+    void playList(LIST_IDS.TEMP, index)
+  }, [queueList])
+
+  const handleManageQueueItem = useCallback((item: LX.Music.MusicInfo) => {
+    openTrackActionMenu(item, '播放页列表', () => { setQueueDrawerOpen(false) })
+  }, [openTrackActionMenu])
+
+  // 播放页被压栈（例如从抽屉长按跳转歌手页）时自动收起抽屉与二级弹窗，释放 setTVDialogActive 锁
+  useNavigationComponentDidDisappear(componentId, useCallback(() => {
+    setQueueDrawerOpen(false)
+    dismissLocalDialog()
+  }, [dismissLocalDialog]))
+
   const handleTouchBack = useCallback(() => {
+    if (queueDrawerOpen) {
+      handleCloseQueueDrawer()
+      return
+    }
     if (fullscreenLyrics) {
       setFullscreenLyrics(false)
       return
     }
     void pop(componentId)
-  }, [componentId, fullscreenLyrics, setFullscreenLyrics])
+  }, [componentId, fullscreenLyrics, handleCloseQueueDrawer, queueDrawerOpen, setFullscreenLyrics])
 
   return (
     <TVAppleScaffold image={null} immersive themeMode={isLightTheme ? 'light' : 'dark'} contentStyle={styles.scaffoldContent}>
@@ -327,11 +379,33 @@ function TVPlayer({ componentId }: { componentId: string }) {
               <TVRoundControl ref={modeFocus.ref as any} label={getPlayModeName(playMode)} iconName={getPlayModeIconName(playMode)} light={isLightTheme} size={appleLayout.controlSmall} onPress={togglePlayMode} onTVFocusChange={handleControlFocusChange} accessibilityLabel={getPlayModeName(playMode)} nextFocusLeft={modeFocus.getNodeHandle() ?? undefined} nextFocusRight={prevFocus.getNodeHandle() ?? modeFocus.getNodeHandle() ?? undefined} nextFocusDown={modeFocus.getNodeHandle() ?? undefined} />
               <TVRoundControl ref={prevFocus.ref as any} label={tvText.controlPrev} iconName="prevMusic" light={isLightTheme} size={appleLayout.controlSmall} onPress={() => { revealControls(); void playPrev() }} onTVFocusChange={handleControlFocusChange} accessibilityLabel={tvText.controlPrev} nextFocusLeft={modeFocus.getNodeHandle() ?? prevFocus.getNodeHandle() ?? undefined} nextFocusRight={playFocus.getNodeHandle() ?? prevFocus.getNodeHandle() ?? undefined} nextFocusDown={prevFocus.getNodeHandle() ?? undefined} />
               <TVRoundControl ref={playFocus.ref as any} label={showAsPlaying ? tvText.pause : tvText.playNow} iconName={showAsPlaying ? 'pause' : 'play'} primary light={isLightTheme} size={appleLayout.controlPrimary} onPress={handleTogglePlay} onTVFocusChange={handleControlFocusChange} hasTVPreferredFocus nextFocusLeft={prevFocus.getNodeHandle() ?? playFocus.getNodeHandle() ?? undefined} nextFocusRight={nextFocus.getNodeHandle() ?? playFocus.getNodeHandle() ?? undefined} nextFocusDown={playFocus.getNodeHandle() ?? undefined} />
-              <TVRoundControl ref={nextFocus.ref as any} label={tvText.controlNext} iconName="nextMusic" light={isLightTheme} size={appleLayout.controlSmall} onPress={() => { revealControls(); void playNext() }} onTVFocusChange={handleControlFocusChange} accessibilityLabel={tvText.controlNext} nextFocusLeft={playFocus.getNodeHandle() ?? nextFocus.getNodeHandle() ?? undefined} nextFocusRight={nextFocus.getNodeHandle() ?? undefined} nextFocusDown={nextFocus.getNodeHandle() ?? undefined} />
+              <TVRoundControl ref={nextFocus.ref as any} label={tvText.controlNext} iconName="nextMusic" light={isLightTheme} size={appleLayout.controlSmall} onPress={() => { revealControls(); void playNext() }} onTVFocusChange={handleControlFocusChange} accessibilityLabel={tvText.controlNext} nextFocusLeft={playFocus.getNodeHandle() ?? nextFocus.getNodeHandle() ?? undefined} nextFocusRight={queueFocus.getNodeHandle() ?? nextFocus.getNodeHandle() ?? undefined} nextFocusDown={nextFocus.getNodeHandle() ?? undefined} />
+              <TVRoundControl ref={queueFocus.ref as any} label="播放列表" iconName="menu" light={isLightTheme} size={appleLayout.controlSmall} onPress={handleOpenQueueDrawer} onTVFocusChange={handleControlFocusChange} accessibilityLabel="播放列表" nextFocusLeft={nextFocus.getNodeHandle() ?? queueFocus.getNodeHandle() ?? undefined} nextFocusRight={queueFocus.getNodeHandle() ?? undefined} nextFocusDown={queueFocus.getNodeHandle() ?? undefined} />
             </View>
             </TVNowPlayingDock>
           </View>
         ) : null}
+        <TVPlayerQueueDrawer
+          visible={queueDrawerOpen}
+          componentId={componentId}
+          queue={queueList}
+          currentMusicId={musicInfo.id}
+          playModeLabel={getPlayModeName(playMode)}
+          queueSourceName={queueSourceName}
+          onPlayIndex={handlePlayQueueIndex}
+          onManageItem={handleManageQueueItem}
+          onSaveAll={() => { void openSonglistPicker(queueList, `播放列表全部 ${queueList.length} 首`) }}
+          onClearAll={() => { openClearQueueConfirm(queueList.length) }}
+          onClose={handleCloseQueueDrawer}
+        />
+        <TVDialog
+          visible={!!localDialog}
+          resetKey={localDialog}
+          title={localDialog?.title ?? ''}
+          message={localDialog?.message}
+          buttons={localDialog?.buttons ?? []}
+          onDismiss={() => { handleDismissDialog(localDialog) }}
+        />
         <TVTouchBackButton componentId={componentId} light={isLightTheme} onPress={handleTouchBack} style={styles.touchBack} />
       </View>
     </TVAppleScaffold>

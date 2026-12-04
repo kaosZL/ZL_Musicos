@@ -24,7 +24,15 @@ import { exitApp } from '@/utils/tools'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { useNavigationComponentDidAppear } from '@/navigation/hooks'
-import { pushTVDetailScreen, pushTVPlayerScreen, pushTVSearchScreen, pushTVSettingsScreen } from '@/navigation/navigation'
+import {
+  pushTVDetailScreen,
+  pushTVHistoryScreen,
+  pushTVMyListScreen,
+  pushTVPlayerScreen,
+  pushTVPreferencesScreen,
+  pushTVSearchScreen,
+  pushTVSettingsScreen,
+} from '@/navigation/navigation'
 import { createTVTabs, getSourceName } from './utils'
 import { dot, tvText } from './labels'
 import { getData } from '@/plugins/storage'
@@ -33,7 +41,12 @@ import TVPactModal, { isTVPactModalVisible } from '@/components/TV/TVPactModal'
 import { getActiveTVFocusScope, isTVDialogActive, scheduleTVInitialFocus } from '@/components/TV/tvFocusManager'
 import { isTVSettingsScreenActive } from './Settings'
 import { checkTVUpdate, isTVUpdateDownloading, setPendingTVUpdateAction } from './update'
-import { shouldRunStartupAutoUpdate, shouldShowTVPactModal } from './tvPreferences'
+import {
+  resolveStartupTabAction,
+  resolveTVStartupTab,
+  shouldRunStartupAutoUpdate,
+  shouldShowTVPactModal,
+} from './tvPreferences'
 import pkg from '../../../package.json'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
@@ -45,6 +58,7 @@ const BUILD_VERSION = (pkg as { version?: string }).version ?? ''
 const BUILD_CODE = String((pkg as { versionCode?: number }).versionCode ?? '')
 const STARTUP_UPDATE_DELAY_MS = 10_000
 let startupUpdateCheckedThisSession = false
+let startupTabConsumedThisSession = false
 
 function TVHome({ componentId }: { componentId: string }) {
   const palette = useTVTheme()
@@ -52,6 +66,7 @@ function TVHome({ componentId }: { componentId: string }) {
   const isPlay = useIsPlay()
   const pactAccepted = useSettingValue('tv.pactAccepted')
   const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
+  const startupTab = resolveTVStartupTab(useSettingValue('tv.startupTab'))
   const [songlists, setSonglists] = useState<ListInfoItem[]>([])
   const playFocus = useTVFocusRef()
   const searchFocus = useTVFocusRef()
@@ -85,6 +100,44 @@ function TVHome({ componentId }: { componentId: string }) {
       scheduleTVInitialFocus()
     })
   }, [queueFocusRefresh])
+
+  // 冷启动默认页面路由（偏好 → 默认启动页）：
+  // 必须等版权协议确认完成后才执行，且每次冷启动仅消费一次，
+  // 这样后续在「偏好」页修改默认启动页不会立即劫持当前屏幕。
+  useEffect(() => {
+    const decision = resolveStartupTabAction({
+      pactAccepted,
+      startupTab,
+      alreadyConsumedThisSession: startupTabConsumedThisSession,
+    })
+    if (!decision.consumeSession) return
+    startupTabConsumedThisSession = true
+    const targetTab = decision.targetTab
+    if (!targetTab) return
+    const timer = setTimeout(() => {
+      if (!mountedRef.current || isTVPactModalVisible()) return
+      switch (targetTab) {
+        case 'new':
+          pushTVHistoryScreen(componentId)
+          break
+        case 'mylist':
+          pushTVMyListScreen(componentId)
+          break
+        case 'search':
+          pushTVSearchScreen(componentId)
+          break
+        case 'preferences':
+          pushTVPreferencesScreen(componentId)
+          break
+        case 'settings':
+          pushTVSettingsScreen(componentId)
+          break
+        default:
+          break
+      }
+    }, 120)
+    return () => { clearTimeout(timer) }
+  }, [componentId, pactAccepted, startupTab])
 
   // 冷启动 10 秒自动静默检查更新（v1.9.28）：
   // - 必须等版权许可协议确认完成、且「偏好 → 启动自动检查更新」开启才执行；
@@ -126,6 +179,7 @@ function TVHome({ componentId }: { componentId: string }) {
             title: `发现新版本 v${latestInfo.version}`,
             message: `${summary}\n\n点击「去更新」将直接前往设置页并开始下载安装包。`,
             buttons: [
+              { label: '稍后再说', tone: 'dark' },
               {
                 label: '去更新',
                 tone: 'primary',
@@ -139,7 +193,6 @@ function TVHome({ componentId }: { componentId: string }) {
                   pushTVSettingsScreen(getActiveTVFocusScope() ?? componentId)
                 },
               },
-              { label: '稍后再说', tone: 'dark' },
             ],
           })
         }

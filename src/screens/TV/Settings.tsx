@@ -570,11 +570,11 @@ function TVSettings({ componentId }: { componentId: string }) {
   const showSourceActionMenu = (src: SourceItem) => {
     if (src.id === '') return
     const userApi = userApiById.get(src.id)
-    const buttons: TVDialogButtonConfig[] = [{ label: '取消', tone: 'dark' }]
+    const buttons: TVDialogButtonConfig[] = []
     if (userApi) {
       buttons.push({
         label: userApi.allowShowUpdateAlert ? '关闭更新提醒' : '开启更新提醒',
-        tone: 'ghost',
+        tone: 'dark',
         onPress: () => {
           if (userApi.allowShowUpdateAlert) {
             void handleToggleUpdateAlert(src.id, false)
@@ -591,7 +591,11 @@ function TVSettings({ componentId }: { componentId: string }) {
         },
       })
     }
-    buttons.push({ label: '删除音源', tone: 'danger', onPress: () => { confirmRemoveSource(src) } })
+    buttons.push(
+      { label: '删除音源', tone: 'danger', onPress: () => { confirmRemoveSource(src) } },
+      // 一级音源操作菜单默认焦在「取消」防误删，同时保持「取消置底」的全局视觉统一
+      { label: '取消', tone: 'dark', autoFocus: true },
+    )
     showTVDialog({ title: src.name, message: '选择要执行的操作', buttons })
   }
 
@@ -603,11 +607,14 @@ function TVSettings({ componentId }: { componentId: string }) {
       message: maxQ
         ? `当前音源申报最高支持${dot}${qualityLabel(maxQ)}\n选高档位后逐首自动匹配，歌曲/音源不支持或取链失败时自动降档`
         : '选高档位后逐首自动匹配，歌曲/音源不支持或取链失败时自动降档',
-      buttons: QUALITY_OPTIONS.map(o => ({
-        label: (playQuality == o.q ? '● ' : '') + o.label,
-        tone: playQuality == o.q ? 'primary' : 'dark',
-        onPress: () => { updateSetting({ 'player.playQuality': o.q }) },
-      })),
+      buttons: [
+        ...QUALITY_OPTIONS.map(o => ({
+          label: (playQuality == o.q ? '● ' : '') + o.label,
+          tone: (playQuality == o.q ? 'primary' : 'dark') as 'primary' | 'dark',
+          onPress: () => { updateSetting({ 'player.playQuality': o.q }) },
+        })),
+        { label: '取消', tone: 'dark' },
+      ],
     })
   }
   const maxSupportedQuality = getMaxSupportedQuality()

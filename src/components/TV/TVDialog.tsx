@@ -1,15 +1,25 @@
-import { memo, useEffect, useRef, useState } from 'react'
-import { Pressable, Text, View, type TextStyle, type ViewStyle } from 'react-native'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Pressable, ScrollView, Text, View, type TextStyle, type ViewStyle } from 'react-native'
 import { onTVRemoteEvent, debugLog, setImePassthrough } from '@/utils/nativeModules/utils'
 import { setTVDialogActive } from './tvFocusManager'
 import { registerTVBack } from './tvBackManager'
 import { isTVPactModalVisible } from './TVPactModal'
-import { resolveDismissedDialogRequest, resolveInitialDialogButtonIndex } from './tvDialogState'
+import {
+  resolveDialogButtonLayout,
+  resolveDismissedDialogRequest,
+  resolveInitialDialogButtonIndex,
+  resolveNextDialogButtonIndex,
+} from './tvDialogState'
 import TVText from './TVText'
-import { tvSize } from '@/theme/tv'
+import { tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
-export { resolveDismissedDialogRequest, resolveInitialDialogButtonIndex }
+export {
+  resolveDialogButtonLayout,
+  resolveDismissedDialogRequest,
+  resolveInitialDialogButtonIndex,
+  resolveNextDialogButtonIndex,
+}
 
 export interface TVDialogButtonConfig {
   label: string
@@ -79,7 +89,7 @@ interface TVDialogProps {
   /**
    * 弹窗内容标识。一个弹窗的按钮里立刻弹下一个弹窗时（例如「管理歌单」→「删除确认」），
    * visible 一直是 true，若不重置焦点，焦点会停在上一个弹窗停留的按钮上
-   * —— 很容易在确认框里误按到「删除」。传 request 对象即可每次重置到第一个按钮。
+   * —— 很容易在确认框里误按到「删除」。传 request 对象即可每次重置到初始按钮。
    */
   resetKey?: unknown
 }
@@ -95,10 +105,13 @@ const getToneStyle = (tone: string | undefined, p: TVPalette): ViewStyle => {
 
 const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVDialogProps) => {
   const palette = useTVTheme()
+  const layout = useMemo(() => resolveDialogButtonLayout(buttons.length), [buttons.length])
   const [focusedIdx, setFocusedIdx] = useState(0)
   const focusedIdxRef = useRef(0)
   const buttonsRef = useRef(buttons)
   buttonsRef.current = buttons
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
   const onDismissRef = useRef(onDismiss)
   onDismissRef.current = onDismiss
   // 弹窗真正可见的时间戳，用于启动后的短暂「忽略 select」防抖窗口
@@ -110,8 +123,6 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
     setImePassthrough(false)
     visibleDialogCount += 1
     setTVDialogActive(true)
-    // 默认聚焦显式 autoFocus 或主按钮（tone=primary，无则第一个）：
-    // TV 用户肌肉记忆是「二次确认框 → OK = 确认主操作」
     const initialIdx = resolveInitialDialogButtonIndex(buttonsRef.current)
     setFocusedIdx(initialIdx)
     focusedIdxRef.current = initialIdx
@@ -125,27 +136,29 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
       }
       // 长按连发必须忽略：Android 的 repeat 事件 eventKeyAction 仍然是 0（KEY_ACTION_DOWN），
       // 只有 repeatCount>0。用户长按 OK 打开本弹窗后手指还没松开，后续 repeat 会继续送到这里；
-      // 若不忽略就会被当成一次全新的「确定」，立刻点到第一个按钮（取消）把弹窗关掉，
-      // 表现就是「闪一下、看不清内容」。
+      // 若不忽略就会被当成一次全新的「确定」，立刻点到按钮把弹窗关掉。
       if (repeatCount > 0) return
       if (eventKeyAction !== 0) return
-      // 双保险：不同机型/不同事件路径下 repeatCount 可能缺失，开启后的 ~350ms 内忽略 select，
-      // 保证长按手势的收尾事件不会误触弹窗按钮。左右切按钮/返回键不受影响。
+      // 双保险：开启后的 ~350ms 内忽略 select，保证长按手势的收尾事件不会误触弹窗按钮。
       if (eventType === 'select' && Date.now() - visibleAtRef.current < 350) return
-      if (eventType === 'left' || eventType === 'right') {
-        const delta = eventType === 'left' ? -1 : 1
-        const total = buttonsRef.current.length
-        const next = Math.max(0, Math.min(total - 1, focusedIdxRef.current + delta))
-        focusedIdxRef.current = next
-        setFocusedIdx(next)
+      if (eventType === 'left' || eventType === 'right' || eventType === 'up' || eventType === 'down') {
+        const next = resolveNextDialogButtonIndex(
+          focusedIdxRef.current,
+          eventType,
+          buttonsRef.current.length,
+          layoutRef.current,
+        )
+        if (next !== focusedIdxRef.current) {
+          focusedIdxRef.current = next
+          setFocusedIdx(next)
+        }
       } else if (eventType === 'select') {
         const btn = buttonsRef.current[focusedIdxRef.current]
         if (btn) {
           debugLog(`弹窗按钮: ${btn.label}`)
           // 必须先执行按钮动作再通知 onDismiss：confirmDialog 的 onDismiss 是
           // resolve(false)（返回键/背景关闭=取消的语义），若先跑 onDismiss，
-          // Promise 已以 false 落定，按钮的 resolve(true) 永远是空操作——
-          // 「按确认=必定取消」就是 245~247 关闭互联失效的真凶（247 日志实锤）
+          // Promise 已以 false 落定，按钮的 resolve(true) 永远是空操作。
           btn.onPress?.()
           onDismissRef.current?.()
         }
@@ -170,48 +183,104 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
   }, [visible, resetKey])
 
   if (!visible) return null
+
+  const cardStyle: ViewStyle[] = [
+    styles.card,
+    layout.mode === 'grid' ? styles.cardWide : (layout.mode === 'stack' ? styles.cardMenu : styles.cardCompact),
+    { backgroundColor: palette.modalCardBg, borderColor: palette.border },
+  ]
+
+  const renderButton = (button: TVDialogButtonConfig, index: number, extraStyle?: ViewStyle) => {
+    const focused = index === focusedIdx
+    const isDanger = button.tone === 'danger'
+    const idleColor = isDanger ? palette.dangerText : (button.tone === 'primary' ? palette.accentText : palette.text)
+    const textColor = focused ? (isDanger ? '#FFFFFF' : palette.focusText) : idleColor
+    return (
+      <Pressable
+        key={`${button.label}_${index}`}
+        onPress={() => {
+          button.onPress?.()
+          onDismissRef.current?.()
+        }}
+        style={[
+          styles.btnBase,
+          layout.mode === 'stack' ? styles.btnStack : null,
+          layout.mode === 'row' ? styles.btnRowEqual : null,
+          layout.mode === 'single' ? styles.btnSingle : null,
+          extraStyle,
+          getToneStyle(button.tone, palette),
+          focused && (isDanger
+            ? { backgroundColor: palette.focusDangerBg, borderColor: palette.focusBorder, transform: [{ scale: 1.03 }] }
+            : { backgroundColor: palette.focusBg, borderColor: palette.focusBorder, transform: [{ scale: 1.03 }] }),
+        ]}
+      >
+        <Text
+          style={[
+            styles.btnText,
+            { color: textColor },
+            focused && styles.btnTextFocused,
+          ]}
+          numberOfLines={1}
+        >
+          {button.label}
+        </Text>
+      </Pressable>
+    )
+  }
+
+  const renderButtons = () => {
+    if (layout.mode === 'single') {
+      return (
+        <View style={styles.singleWrap}>
+          {buttons.map((button, index) => renderButton(button, index))}
+        </View>
+      )
+    }
+    if (layout.mode === 'row') {
+      return (
+        <View style={styles.rowWrap}>
+          {buttons.map((button, index) => renderButton(button, index))}
+        </View>
+      )
+    }
+    if (layout.mode === 'stack') {
+      return (
+        <View style={styles.stackWrap}>
+          {buttons.map((button, index) => renderButton(button, index))}
+        </View>
+      )
+    }
+    // 2 列等宽对称网格：每两项成一排，奇数尾项（通常为「取消」）独占整行收底
+    const rows: Array<Array<{ button: TVDialogButtonConfig, index: number }>> = []
+    for (let i = 0; i < buttons.length; i += 2) {
+      const pair = [{ button: buttons[i], index: i }]
+      if (i + 1 < buttons.length) pair.push({ button: buttons[i + 1], index: i + 1 })
+      rows.push(pair)
+    }
+    return (
+      <ScrollView
+        style={styles.gridScroll}
+        contentContainerStyle={styles.gridWrap}
+        showsVerticalScrollIndicator={false}
+      >
+        {rows.map((pair, rowIdx) => (
+          <View key={`row_${rowIdx}`} style={styles.gridRow}>
+            {pair.map(entry => renderButton(entry.button, entry.index, pair.length === 1 ? styles.btnGridFull : styles.btnGridHalf))}
+          </View>
+        ))}
+      </ScrollView>
+    )
+  }
+
   return (
     <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
-      <View style={[styles.card, { backgroundColor: palette.modalCardBg, borderColor: palette.border }]}>
-        <TVText variant="cardTitle" style={styles.title}>{title}</TVText>
-        {message ? <TVText variant="caption" color={palette.subtext} style={styles.message}>{message}</TVText> : null}
-        <View style={styles.buttonRow}>
-          {buttons.map((button, index) => {
-            const focused = index === focusedIdx
-            const isDanger = button.tone === 'danger'
-            const idleColor = isDanger ? palette.dangerText : (button.tone === 'primary' ? palette.accentText : palette.text)
-            const textColor = focused ? (isDanger ? '#FFFFFF' : palette.focusText) : idleColor
-            return (
-              <Pressable
-                key={`${button.label}_${index}`}
-                onPress={() => {
-                  // 与遥控 select 路径保持一致：必须先执行按钮动作再通知 onDismiss，
-                  // 避免飞鼠/鼠标点击 confirmDialog「确认」时 onDismiss 先 resolve(false)
-                  button.onPress?.()
-                  onDismissRef.current?.()
-                }}
-                style={[
-                  styles.btnBase,
-                  getToneStyle(button.tone, palette),
-                  focused && (isDanger
-                    ? { backgroundColor: palette.focusDangerBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] }
-                    : { backgroundColor: palette.focusBg, borderColor: palette.focusBorder, transform: [{ scale: 1.05 }] }),
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.btnText,
-                    { color: textColor },
-                    focused && styles.btnTextFocused,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {button.label}
-                </Text>
-              </Pressable>
-            )
-          })}
+      <View style={cardStyle}>
+        <View style={styles.header}>
+          <TVText variant="cardTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
+          {message ? <TVText variant="caption" color={palette.subtext} style={styles.message}>{message}</TVText> : null}
         </View>
+        <View style={[styles.divider, { backgroundColor: palette.line }]} />
+        {renderButtons()}
       </View>
     </View>
   )
@@ -251,35 +320,93 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     elevation: 48,
   },
   card: {
-    width: tvSize(620),
     maxWidth: '86%',
-    borderRadius: tvSize(28),
+    maxHeight: '84%',
+    borderRadius: tvSize(26),
     borderWidth: 1,
-    paddingTop: tvSize(30),
+    paddingTop: tvSize(26),
     paddingBottom: tvSize(24),
-    paddingHorizontal: tvSize(30),
+    paddingHorizontal: tvSize(28),
   },
-  title: { marginBottom: tvSize(8) },
-  message: { marginBottom: tvSize(14), lineHeight: tvSize(24) },
-  buttonRow: {
+  cardCompact: {
+    width: tvSize(560),
+  },
+  cardMenu: {
+    width: tvSize(540),
+  },
+  cardWide: {
+    width: tvSize(720),
+  },
+  header: {
+    gap: tvSize(6),
+  },
+  title: {
+    fontSize: tvFont(24),
+    lineHeight: tvFont(31),
+  },
+  message: {
+    fontSize: tvFont(15),
+    lineHeight: tvFont(22),
+  },
+  divider: {
+    height: 1,
+    marginTop: tvSize(16),
+    marginBottom: tvSize(16),
+  },
+  singleWrap: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    flexWrap: 'wrap',
+  },
+  rowWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(14),
+  },
+  stackWrap: {
+    gap: tvSize(10),
+  },
+  gridScroll: {
+    maxHeight: tvSize(360),
+  },
+  gridWrap: {
+    gap: tvSize(10),
+    paddingVertical: tvSize(2),
+  },
+  gridRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: tvSize(12),
-    marginTop: tvSize(8),
   },
   btnBase: {
-    minHeight: tvSize(54),
-    paddingHorizontal: tvSize(26),
-    paddingVertical: tvSize(14),
-    borderRadius: tvSize(28),
+    minHeight: tvSize(52),
+    paddingHorizontal: tvSize(22),
+    paddingVertical: tvSize(12),
+    borderRadius: tvSize(16),
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
   },
+  btnSingle: {
+    minWidth: tvSize(176),
+    borderRadius: tvSize(26),
+  },
+  btnRowEqual: {
+    flex: 1,
+    borderRadius: tvSize(18),
+  },
+  btnStack: {
+    width: '100%',
+  },
+  btnGridHalf: {
+    flex: 1,
+    minWidth: 0,
+  },
+  btnGridFull: {
+    flex: 1,
+  },
   btnText: {
     fontWeight: '800',
-    fontSize: tvSize(18),
+    fontSize: tvFont(17),
   },
   btnTextFocused: {
     fontWeight: '900',

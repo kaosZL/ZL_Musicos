@@ -840,7 +840,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
         },
       })
     }
-    buttons.push({ label: '取消', tone: 'ghost' })
+    buttons.push({ label: '取消', tone: 'dark' })
     showTVDialog({
       title: item.name,
       message: getMusicSubtitle(item),
@@ -895,7 +895,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
       message: followed ? '已在「我的关注」中，同步展示于音乐馆 → 歌手' : '关注后将立即同步至音乐馆 → 歌手 → 我的关注',
       buttons: [
         {
-          label: '查看歌手详情',
+          label: '查看歌手主页',
           tone: 'primary',
           autoFocus: true,
           onPress: () => { openSingerDetail(singer) },
@@ -905,7 +905,7 @@ function TVSearch({ componentId, initialKeyword }: { componentId: string, initia
           tone: followed ? 'danger' : 'dark',
           onPress: () => { void toggleFollowSinger(singer) },
         },
-        { label: '取消', tone: 'ghost' },
+        { label: '取消', tone: 'dark' },
       ],
     })
   }

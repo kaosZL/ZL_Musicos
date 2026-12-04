@@ -1,6 +1,10 @@
 import { test, eq } from './harness'
 import { mergeSettingValues } from '../src/config/settingMerge'
-import { resolveInitialDialogButtonIndex } from '../src/components/TV/tvDialogState'
+import {
+  resolveDialogButtonLayout,
+  resolveInitialDialogButtonIndex,
+  resolveNextDialogButtonIndex,
+} from '../src/components/TV/tvDialogState'
 import {
   parseKgBoardCovers,
   parseKwBoardCovers,
@@ -84,6 +88,38 @@ test('弹窗初始焦点：autoFocus > tone=primary > 索引 0', () => {
   ]), 1)
 
   eq(resolveInitialDialogButtonIndex([]), 0)
+})
+
+test('二级弹窗统一分布与四向导航：1单钮 / 2等宽横排 / 3-5纵向操作表 / 6+两列对称网格', () => {
+  eq(resolveDialogButtonLayout(1), { mode: 'single', columns: 1 })
+  eq(resolveDialogButtonLayout(2), { mode: 'row', columns: 2 })
+  eq(resolveDialogButtonLayout(3), { mode: 'stack', columns: 1 })
+  eq(resolveDialogButtonLayout(5), { mode: 'stack', columns: 1 })
+  eq(resolveDialogButtonLayout(6), { mode: 'grid', columns: 2 })
+  eq(resolveDialogButtonLayout(7), { mode: 'grid', columns: 2 })
+
+  // 2 按钮横排：仅左右切换，上下原地保持
+  const rowLayout = resolveDialogButtonLayout(2)
+  eq(resolveNextDialogButtonIndex(0, 'right', 2, rowLayout), 1)
+  eq(resolveNextDialogButtonIndex(1, 'left', 2, rowLayout), 0)
+  eq(resolveNextDialogButtonIndex(0, 'down', 2, rowLayout), 0)
+
+  // 4 按钮纵向操作表：上下与左右均可平滑移动
+  const stackLayout = resolveDialogButtonLayout(4)
+  eq(resolveNextDialogButtonIndex(0, 'down', 4, stackLayout), 1)
+  eq(resolveNextDialogButtonIndex(1, 'right', 4, stackLayout), 2)
+  eq(resolveNextDialogButtonIndex(2, 'up', 4, stackLayout), 1)
+  eq(resolveNextDialogButtonIndex(1, 'left', 4, stackLayout), 0)
+
+  // 7 按钮两列网格（最后一项第 6 位独占收底整行）：任意方向可达且无死胡同
+  const gridLayout = resolveDialogButtonLayout(7)
+  eq(resolveNextDialogButtonIndex(0, 'right', 7, gridLayout), 1)
+  eq(resolveNextDialogButtonIndex(1, 'down', 7, gridLayout), 3)
+  eq(resolveNextDialogButtonIndex(4, 'down', 7, gridLayout), 6)
+  eq(resolveNextDialogButtonIndex(5, 'down', 7, gridLayout), 6)
+  eq(resolveNextDialogButtonIndex(6, 'up', 7, gridLayout), 4)
+  eq(resolveNextDialogButtonIndex(6, 'left', 7, gridLayout), 6)
+  eq(resolveNextDialogButtonIndex(6, 'right', 7, gridLayout), 6)
 })
 
 test('榜单封面解析：KW / KG / TX / WY / MG 五平台提取正确并容错异常数据', () => {

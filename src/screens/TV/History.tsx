@@ -516,7 +516,7 @@ function TVHistory({ componentId }: { componentId: string }) {
             })
           },
         },
-        { label: '取消', tone: 'ghost' },
+        { label: '取消', tone: 'dark' },
       ],
     })
   }

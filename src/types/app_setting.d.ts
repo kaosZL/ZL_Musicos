@@ -72,6 +72,11 @@ declare global {
       'tv.autoCheckUpdate': boolean
 
       /**
+       * TV 冷启动默认进入的主页面（与顶部 6-Tab 导航一一对应）
+       */
+      'tv.startupTab': 'home' | 'new' | 'mylist' | 'search' | 'preferences' | 'settings'
+
+      /**
        * TV 首次使用是否已确认许可协议与版权声明
        */
       'tv.pactAccepted': boolean

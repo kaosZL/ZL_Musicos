@@ -1,5 +1,5 @@
 import { popToRoot } from '@/navigation'
-import { pushTVHistoryScreen, pushTVMyListScreen, pushTVPreferencesScreen, pushTVQueueScreen, pushTVSearchScreen, pushTVSettingsScreen } from '@/navigation/navigation'
+import { pushTVHistoryScreen, pushTVMyListScreen, pushTVPreferencesScreen, pushTVSearchScreen, pushTVSettingsScreen } from '@/navigation/navigation'
 import type { TVTabItem } from '@/components/TV/TVTopTabs'
 import { dot, tvText } from './labels'
 
@@ -22,15 +22,15 @@ const sourceNames: Record<string, string> = {
 }
 
 /**
- * 顶部导航 tab。currentId 传当前屏自己的 tab id：该 tab 标记 noop（不跳转、不 blur），
- * 否则会把同屏再压一层、返回键要多按一次（Queue 页按「播放列表」实测复现）
+ * 顶部导航 6-Tab（方案 C：播放列表收拢至播放页右侧抽屉 + 我的歌单入口卡）。
+ * currentId 传当前屏自己的 tab id：该 tab 标记 noop（不跳转、不 blur），
+ * 否则会把同屏再压一层、返回键要多按一次。
  */
 export const createTVTabs = (componentId: string, currentId?: string): TVTabItem[] => [
   { id: 'home', label: tvText.recommend, noop: currentId === 'home', onPress: () => { void popToRoot(componentId) } },
   { id: 'new', label: tvText.musicHall, noop: currentId === 'new', onPress: () => { pushTVHistoryScreen(componentId) } },
   { id: 'mylist', label: tvText.mySonglistsNav, noop: currentId === 'mylist', onPress: () => { pushTVMyListScreen(componentId) } },
   { id: 'search', label: tvText.search, noop: currentId === 'search', onPress: () => { pushTVSearchScreen(componentId) } },
-  { id: 'queue', label: '播放列表', noop: currentId === 'queue', onPress: () => { pushTVQueueScreen(componentId) } },
   { id: 'preferences', label: tvText.preferences, noop: currentId === 'preferences', onPress: () => { pushTVPreferencesScreen(componentId) } },
   { id: 'settings', label: tvText.settings, noop: currentId === 'settings', onPress: () => { pushTVSettingsScreen(componentId) } },
 ]

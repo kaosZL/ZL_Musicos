@@ -15,13 +15,14 @@ import { getTVUserListCovers, resolvePlaylistCover, saveTVUserListCover, subscri
 import { debugLog } from '@/utils/nativeModules/utils'
 import { LIST_IDS } from '@/config/constant'
 import { usePlayerMusicInfo } from '@/store/player/hook'
-import { pushTVDetailScreen, pushTVPlayerScreen, pushTVRenameScreen } from '@/navigation/navigation'
+import { pushTVDetailScreen, pushTVPlayerScreen, pushTVQueueScreen, pushTVRenameScreen } from '@/navigation/navigation'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { tvText } from './labels'
-import { createTVTabs, getSourceName } from './utils'
+import { createTVTabs, getMusicImage, getSourceName } from './utils'
+import { useTVFetchedMusicList } from './useTVFetchedMusicList'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
@@ -37,6 +38,7 @@ const PANEL_PADDING = tvSize(28)
 function TVMyList({ componentId }: { componentId: string }) {
   const palette = useTVTheme()
   const musicInfo = usePlayerMusicInfo()
+  const queueList = useTVFetchedMusicList()
   const allLists = useMyList()
   // 「我的歌单」只展示用户自己建的（含手机导入的）列表，试听列表/我的收藏不在这里重复出现
   const userSonglists = useMemo(
@@ -130,9 +132,17 @@ function TVMyList({ componentId }: { componentId: string }) {
   }
 
   const allCardKeys = useMemo(
-    () => ['mylist_love', ...userSonglists.map(item => `mylist_${item.id}`)],
+    () => ['mylist_love', 'mylist_queue', ...userSonglists.map(item => `mylist_${item.id}`)],
     [userSonglists],
   )
+  const queueCardCover = useMemo(() => {
+    if (musicInfo.pic) return musicInfo.pic
+    for (const item of queueList) {
+      const pic = getMusicImage(item)
+      if (pic) return pic
+    }
+    return undefined
+  }, [musicInfo.pic, queueList])
   const getCardHandle = (key?: string | null) => (key && cardRefs.current[key] ? findNodeHandle(cardRefs.current[key]) : null)
 
   // 首排卡片获焦时回滚 y=0 完整露出页头；其余排仅在未完整入屏时滚最小距离
@@ -310,6 +320,22 @@ function TVMyList({ componentId }: { componentId: string }) {
                       onLayout={(e) => { recordCardBox('mylist_love', e.nativeEvent.layout.y, e.nativeEvent.layout.height) }}
                       {...cardNav(0, 'mylist_love')}
                     />
+                    <TVPosterCard
+                      key="mylist_queue"
+                      ref={getCardRefCallback('mylist_queue') as any}
+                      title="播放列表"
+                      subtitle={`当前队列 · ${queueList.length} 首`}
+                      meta="点击管理与清空队列"
+                      size="medium"
+                      cardWidth={gridCardWidth}
+                      tint={tvColors.primary}
+                      coverFallback="music"
+                      image={queueCardCover}
+                      onPress={() => { pushTVQueueScreen(componentId) }}
+                      onFocus={() => { revealCardRow('mylist_queue') }}
+                      onLayout={(e) => { recordCardBox('mylist_queue', e.nativeEvent.layout.y, e.nativeEvent.layout.height) }}
+                      {...cardNav(1, 'mylist_queue')}
+                    />
                     {userSonglists.map((item, index) => {
                       const key = `mylist_${item.id}`
                       return (
@@ -328,7 +354,7 @@ function TVMyList({ componentId }: { componentId: string }) {
                           onLongPress={() => { handleManageSonglistLogged(item) }}
                           onFocus={() => { revealCardRow(key) }}
                           onLayout={(e) => { recordCardBox(key, e.nativeEvent.layout.y, e.nativeEvent.layout.height) }}
-                          {...cardNav(index + 1, key)}
+                          {...cardNav(index + 2, key)}
                         />
                       )
                     })}
