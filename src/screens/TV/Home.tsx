@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
-import { ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
+import { ScrollView, View, findNodeHandle, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import Image from '@/components/common/Image'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVHeroShelf from '@/components/TV/TVHeroShelf'
@@ -10,7 +11,7 @@ import TVText from '@/components/TV/TVText'
 import { TVPosterShelfSkeleton } from '@/components/TV/TVSkeleton'
 import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
-import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
+import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { setComponentId, updateSetting } from '@/core/common'
 import { COMPONENT_IDS, LIST_IDS } from '@/config/constant'
@@ -144,7 +145,11 @@ function TVHome({ componentId }: { componentId: string }) {
   const [boardMetas, setBoardMetas] = useState<Record<string, BoardMeta>>({})
   const [recentPlays, setRecentPlays] = useState<LX.Music.MusicInfoOnline[]>([])
   const [followedSingers, setFollowedSingers] = useState<TVSingerSummary[]>([])
-  const [loveCount, setLoveCount] = useState(0)
+  const [loveSummary, setLoveSummary] = useState<{ count: number, firstSongName: string, cover: string | null }>({
+    count: 0,
+    firstSongName: '',
+    cover: null,
+  })
   const playFocus = useTVFocusRef()
   const queueFocus = useTVFocusRef()
   const searchFocus = useTVFocusRef()
@@ -558,15 +563,21 @@ function TVHome({ componentId }: { componentId: string }) {
   useEffect(() => subscribeFollowedSingers(setFollowedSingers), [])
   useEffect(() => {
     let alive = true
-    const syncLoveCount = async() => {
+    const syncLoveSummary = async() => {
       try {
         const list = await getListMusics(LIST_IDS.LOVE)
-        if (alive) setLoveCount(list.length)
+        if (!alive) return
+        const cover = list.find(m => m.meta?.picUrl)?.meta?.picUrl ?? null
+        setLoveSummary({
+          count: list.length,
+          firstSongName: list[0]?.name ?? '',
+          cover,
+        })
       } catch { /* ignore */ }
     }
-    void syncLoveCount()
+    void syncLoveSummary()
     const onMusicUpdate = (ids: string[]) => {
-      if (Array.isArray(ids) && ids.includes(LIST_IDS.LOVE)) void syncLoveCount()
+      if (Array.isArray(ids) && ids.includes(LIST_IDS.LOVE)) void syncLoveSummary()
     }
     global.app_event.on('myListMusicUpdate', onMusicUpdate)
     return () => {
@@ -825,86 +836,94 @@ function TVHome({ componentId }: { componentId: string }) {
     setPendingSearchKeyword(null)
   }, [])
 
-  const quickEntries = useMemo(() => ([
-    {
-      id: 'recent',
-      ref: quick0Focus.ref,
-      handle: quick0Handle,
-      icon: '↺',
-      title: '最近播放',
-      subtitle: recentPlays.length > 0 ? `${recentPlays.length} 首历史记录` : '听过的歌都在这里',
-      accentBg: palette.isLight ? 'rgba(79,70,229,0.12)' : 'rgba(99,102,241,0.22)',
-      accentColor: palette.isLight ? '#4338CA' : '#A5B4FC',
-      upHandle: playHandle,
-      onPress: () => {
-        pushTVDetailScreen(componentId, {
-          type: 'recent',
-          id: 'tv_recent_plays',
-          title: '最近播放',
-          subtitle: '最近听过的歌曲',
-        })
+  const risingBoardMeta = topRisingBoard ? boardMetas[String(topRisingBoard.bangid)] : undefined
+  const quickEntries = useMemo(() => {
+    const latestRecent = recentPlays[0]
+    const recentSub = recentPlays.length > 0
+      ? (latestRecent?.name ? `${latestRecent.name} · ${recentPlays.length} 首` : `${recentPlays.length} 首历史`)
+      : '记录最近听过的歌'
+    const loveSub = loveSummary.count > 0
+      ? (loveSummary.firstSongName ? `${loveSummary.firstSongName} · ${loveSummary.count} 首` : `${loveSummary.count} 首收藏`)
+      : '点亮红心珍藏旋律'
+    const singerSub = followedSingers.length > 0
+      ? `${followedSingers[0].name}${followedSingers.length > 1 ? ` 等 ${followedSingers.length} 位` : ''}`
+      : '发现喜欢的歌手'
+    const risingFirstTrack = risingBoardMeta?.tracks?.[0]?.name ?? ''
+    const risingSub = topRisingBoard
+      ? (risingFirstTrack ? `${topRisingBoard.name} · ${risingFirstTrack}` : topRisingBoard.name)
+      : '实时流行风向'
+    return [
+      {
+        id: 'recent' as const,
+        ref: quick0Focus.ref,
+        handle: quick0Handle,
+        title: '最近播放',
+        subtitle: recentSub,
+        cover: latestRecent?.meta?.picUrl ? latestRecent.meta.picUrl : null,
+        upHandle: playHandle,
+        onPress: () => {
+          pushTVDetailScreen(componentId, {
+            type: 'recent',
+            id: 'tv_recent_plays',
+            title: '最近播放',
+            subtitle: '最近听过的歌曲',
+          })
+        },
       },
-    },
-    {
-      id: 'love',
-      ref: quick1Focus.ref,
-      handle: quick1Handle,
-      icon: '♥',
-      title: '我的收藏',
-      subtitle: loveCount > 0 ? `${loveCount} 首红心歌曲` : '珍藏喜欢的旋律',
-      accentBg: palette.isLight ? 'rgba(225,29,72,0.12)' : 'rgba(255,77,109,0.22)',
-      accentColor: palette.isLight ? '#E11D48' : '#FF7A94',
-      upHandle: playHandle,
-      onPress: () => {
-        pushTVDetailScreen(componentId, {
-          type: 'userlist',
-          id: LIST_IDS.LOVE,
-          title: '我的收藏',
-          subtitle: '收藏',
-          userlist: { id: LIST_IDS.LOVE, name: '我的收藏', locationUpdateTime: null } as unknown as LX.List.UserListInfo,
-        })
+      {
+        id: 'love' as const,
+        ref: quick1Focus.ref,
+        handle: quick1Handle,
+        title: '我的收藏',
+        subtitle: loveSub,
+        cover: loveSummary.cover,
+        upHandle: playHandle,
+        onPress: () => {
+          pushTVDetailScreen(componentId, {
+            type: 'userlist',
+            id: LIST_IDS.LOVE,
+            title: '我的收藏',
+            subtitle: '收藏',
+            userlist: { id: LIST_IDS.LOVE, name: '我的收藏', locationUpdateTime: null } as unknown as LX.List.UserListInfo,
+          })
+        },
       },
-    },
-    {
-      id: 'followed_singers',
-      ref: quick2Focus.ref,
-      handle: quick2Handle,
-      icon: '★',
-      title: '关注歌手',
-      subtitle: followedSingers.length > 0 ? `${followedSingers.length} 位已关注` : '去发现喜欢的歌手',
-      accentBg: palette.isLight ? 'rgba(2,132,199,0.12)' : 'rgba(56,189,248,0.20)',
-      accentColor: palette.isLight ? '#0284C7' : '#7DD3FC',
-      upHandle: queueHandle ?? playHandle,
-      onPress: () => {
-        setPendingMusicHallTarget({ tab: 'singer', singerFilter: followedSingers.length > 0 ? 'followed' : 'hot' })
-        switchActiveTab('new', { focusContent: true })
+      {
+        id: 'followed_singers' as const,
+        ref: quick2Focus.ref,
+        handle: quick2Handle,
+        title: '关注歌手',
+        subtitle: singerSub,
+        cover: followedSingers[0]?.avatar ? followedSingers[0].avatar : null,
+        upHandle: queueHandle ?? playHandle,
+        onPress: () => {
+          setPendingMusicHallTarget({ tab: 'singer', singerFilter: followedSingers.length > 0 ? 'followed' : 'hot' })
+          switchActiveTab('new', { focusContent: true })
+        },
       },
-    },
-    {
-      id: 'rising_chart',
-      ref: quick3Focus.ref,
-      handle: quick3Handle,
-      icon: '▲',
-      title: '飙升热榜',
-      subtitle: topRisingBoard ? topRisingBoard.name : '实时流行风向',
-      accentBg: palette.isLight ? 'rgba(217,119,6,0.12)' : 'rgba(245,196,81,0.20)',
-      accentColor: palette.isLight ? '#B45309' : '#FCD34D',
-      upHandle: searchHandle ?? queueHandle ?? playHandle,
-      onPress: () => {
-        if (topRisingBoard) {
-          openBoard(topRisingBoard)
-          return
-        }
-        setPendingMusicHallTarget({ tab: 'rank' })
-        switchActiveTab('new', { focusContent: true })
+      {
+        id: 'rising_chart' as const,
+        ref: quick3Focus.ref,
+        handle: quick3Handle,
+        title: '飙升热榜',
+        subtitle: risingSub,
+        cover: risingBoardMeta?.cover ? risingBoardMeta.cover : null,
+        upHandle: searchHandle ?? queueHandle ?? playHandle,
+        onPress: () => {
+          if (topRisingBoard) {
+            openBoard(topRisingBoard)
+            return
+          }
+          setPendingMusicHallTarget({ tab: 'rank' })
+          switchActiveTab('new', { focusContent: true })
+        },
       },
-    },
-  ]), [
+    ]
+  }, [
     componentId,
-    followedSingers.length,
-    loveCount,
+    followedSingers,
+    loveSummary,
     openBoard,
-    palette.isLight,
     playHandle,
     queueHandle,
     quick0Focus.ref,
@@ -915,7 +934,8 @@ function TVHome({ componentId }: { componentId: string }) {
     quick2Handle,
     quick3Focus.ref,
     quick3Handle,
-    recentPlays.length,
+    recentPlays,
+    risingBoardMeta,
     searchHandle,
     switchActiveTab,
     topRisingBoard,
@@ -942,6 +962,8 @@ function TVHome({ componentId }: { componentId: string }) {
         {activeTab === 'home' ? (
           <ScrollView
             ref={contentScrollRef}
+            style={styles.homeScroll}
+            contentContainerStyle={styles.homeScrollContent}
             showsVerticalScrollIndicator={false}
             scrollEventThrottle={16}
             onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
@@ -988,8 +1010,8 @@ function TVHome({ componentId }: { componentId: string }) {
                     style={[
                       styles.quickCard,
                       {
-                        backgroundColor: palette.cardBg,
-                        borderColor: palette.border,
+                        backgroundColor: palette.isLight ? 'rgba(255,255,255,0.66)' : 'rgba(255,255,255,0.075)',
+                        borderColor: palette.isLight ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.13)',
                       },
                     ]}
                     focusStyle={[
@@ -1008,8 +1030,50 @@ function TVHome({ componentId }: { componentId: string }) {
                   >
                     {focused => (
                       <>
-                        <View style={[styles.quickIconCircle, { backgroundColor: entry.accentBg }]}>
-                          <TVText variant="cardTitle" color={entry.accentColor} style={styles.quickIconText}>{entry.icon}</TVText>
+                        <View
+                          style={[
+                            styles.quickArt,
+                            entry.id === 'love'
+                              ? styles.quickArtLove
+                              : entry.id === 'recent'
+                                ? styles.quickArtRecent
+                                : entry.id === 'followed_singers'
+                                  ? styles.quickArtSinger
+                                  : styles.quickArtChart,
+                          ]}
+                        >
+                          {entry.id === 'love' ? (
+                            <>
+                              {entry.cover ? (
+                                <Image url={entry.cover} style={[styles.quickArtImg as ImageStyle, styles.quickArtLoveImg as ImageStyle]} resizeMode="cover" />
+                              ) : null}
+                              <View pointerEvents="none" style={styles.quickArtLoveGlowTop} />
+                              <View pointerEvents="none" style={styles.quickArtLoveGlowBottom} />
+                              <TVText style={styles.quickArtLoveHeart}>♥</TVText>
+                            </>
+                          ) : entry.cover ? (
+                            <Image url={entry.cover} style={styles.quickArtImg as ImageStyle} resizeMode="cover" />
+                          ) : entry.id === 'recent' ? (
+                            <View pointerEvents="none" style={styles.quickVinylDisc}>
+                              <View style={styles.quickVinylRing} />
+                              <View style={styles.quickVinylCore} />
+                            </View>
+                          ) : entry.id === 'followed_singers' ? (
+                            <View pointerEvents="none" style={styles.quickSingerArt}>
+                              <View style={styles.quickSingerGlow} />
+                              <View style={styles.quickSingerHead} />
+                              <View style={styles.quickSingerShoulders} />
+                            </View>
+                          ) : (
+                            <View pointerEvents="none" style={styles.quickChartArt}>
+                              <View style={styles.quickChartGlow} />
+                              <View style={styles.quickChartBars}>
+                                <View style={[styles.quickChartBar, styles.quickChartBar1]} />
+                                <View style={[styles.quickChartBar, styles.quickChartBar2]} />
+                                <View style={[styles.quickChartBar, styles.quickChartBar3]} />
+                              </View>
+                            </View>
+                          )}
                         </View>
                         <View style={styles.quickCopy}>
                           <TVText
@@ -1029,6 +1093,14 @@ function TVHome({ componentId }: { componentId: string }) {
                             {entry.subtitle}
                           </TVText>
                         </View>
+                        <TVText
+                          variant="body"
+                          color={focused ? palette.focusSurfaceAccent : palette.dimText}
+                          style={[styles.quickChevron, focused ? styles.quickChevronFocused : null]}
+                          allowFontScaling={false}
+                        >
+                          ›
+                        </TVText>
                       </>
                     )}
                   </Focusable>
@@ -1246,52 +1318,208 @@ function TVHome({ componentId }: { componentId: string }) {
 
 const styles: Record<string, ViewStyle | TextStyle | any> = {
   screenRoot: { flex: 1 },
+  // 12dp 安全出血槽：与顶栏左/右边保持 0dp 对齐，同时彻底杜绝卡片获焦微放大时左右边缘被 ScrollView 裁切
+  homeScroll: {
+    marginHorizontal: -tvSize(12),
+  },
+  homeScrollContent: {
+    paddingHorizontal: tvSize(12),
+  },
   quickRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    gap: tvSize(16),
-    marginTop: tvSize(22),
+    gap: tvSize(14),
+    marginTop: tvSize(16),
+    paddingVertical: tvSize(6),
   },
   quickCard: {
     flex: 1,
-    minHeight: tvSize(84),
-    borderRadius: tvTokens.radiusLg,
-    paddingHorizontal: tvSize(18),
-    paddingVertical: tvSize(14),
+    minHeight: tvSize(74),
+    borderRadius: tvSize(16),
+    paddingLeft: tvSize(9),
+    paddingRight: tvSize(12),
+    paddingVertical: tvSize(9),
     borderWidth: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: tvSize(14),
+    gap: tvSize(12),
   },
   quickCardFocused: {
-    transform: [{ scale: 1.03 }],
+    transform: [{ scale: 1.024 }],
   },
-  quickIconCircle: {
-    width: tvSize(46),
-    height: tvSize(46),
-    borderRadius: tvSize(23),
+  quickArt: {
+    width: tvSize(54),
+    height: tvSize(54),
+    borderRadius: tvSize(11),
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+    position: 'relative',
   },
-  quickIconText: {
-    fontSize: tvFont(21),
+  quickArtImg: {
+    width: '100%',
+    height: '100%',
+  },
+  quickArtRecent: {
+    backgroundColor: '#1E2538',
+  },
+  quickArtLove: {
+    backgroundColor: '#C81E5A',
+  },
+  quickArtLoveImg: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    opacity: 0.24,
+  },
+  quickArtLoveGlowTop: {
+    position: 'absolute',
+    width: tvSize(48),
+    height: tvSize(48),
+    borderRadius: tvSize(24),
+    top: -tvSize(16),
+    left: -tvSize(14),
+    backgroundColor: 'rgba(255,156,192,0.40)',
+  },
+  quickArtLoveGlowBottom: {
+    position: 'absolute',
+    width: tvSize(48),
+    height: tvSize(48),
+    borderRadius: tvSize(24),
+    bottom: -tvSize(18),
+    right: -tvSize(14),
+    backgroundColor: 'rgba(84,10,46,0.44)',
+  },
+  quickArtLoveHeart: {
+    fontSize: tvFont(24),
+    lineHeight: tvFont(28),
+    color: '#FFFFFF',
     fontWeight: '900',
+  },
+  quickVinylDisc: {
+    width: tvSize(36),
+    height: tvSize(36),
+    borderRadius: tvSize(18),
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickVinylRing: {
+    width: tvSize(22),
+    height: tvSize(22),
+    borderRadius: tvSize(11),
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    position: 'absolute',
+  },
+  quickVinylCore: {
+    width: tvSize(9),
+    height: tvSize(9),
+    borderRadius: tvSize(4.5),
+    backgroundColor: '#93C5FD',
+  },
+  quickArtSinger: {
+    backgroundColor: '#1B3B5C',
+  },
+  quickSingerArt: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  quickSingerGlow: {
+    position: 'absolute',
+    width: tvSize(44),
+    height: tvSize(44),
+    borderRadius: tvSize(22),
+    top: -tvSize(14),
+    right: -tvSize(14),
+    backgroundColor: 'rgba(125,211,252,0.26)',
+  },
+  quickSingerHead: {
+    width: tvSize(16),
+    height: tvSize(16),
+    borderRadius: tvSize(8),
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    marginBottom: tvSize(4),
+  },
+  quickSingerShoulders: {
+    width: tvSize(34),
+    height: tvSize(18),
+    borderTopLeftRadius: tvSize(17),
+    borderTopRightRadius: tvSize(17),
+    backgroundColor: 'rgba(255,255,255,0.72)',
+    marginBottom: -tvSize(2),
+  },
+  quickArtChart: {
+    backgroundColor: '#B93815',
+  },
+  quickChartArt: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickChartGlow: {
+    position: 'absolute',
+    width: tvSize(46),
+    height: tvSize(46),
+    borderRadius: tvSize(23),
+    top: -tvSize(14),
+    left: -tvSize(14),
+    backgroundColor: 'rgba(253,186,116,0.34)',
+  },
+  quickChartBars: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: tvSize(4),
+    height: tvSize(24),
+  },
+  quickChartBar: {
+    width: tvSize(5),
+    borderRadius: tvSize(2.5),
+    backgroundColor: '#FFFFFF',
+  },
+  quickChartBar1: {
+    height: tvSize(11),
+    opacity: 0.72,
+  },
+  quickChartBar2: {
+    height: tvSize(17),
+    opacity: 0.88,
+  },
+  quickChartBar3: {
+    height: tvSize(24),
   },
   quickCopy: {
     flex: 1,
     minWidth: 0,
-    gap: tvSize(4),
+    gap: tvSize(3),
   },
   quickTitle: {
-    fontSize: tvFont(18),
+    fontSize: tvFont(16.5),
     fontWeight: '800',
   },
   quickTitleFocused: {
     fontWeight: '900',
   },
   quickSubtitle: {
-    fontSize: tvFont(13),
+    fontSize: tvFont(12.5),
+  },
+  quickChevron: {
+    fontSize: tvFont(19),
+    fontWeight: '700',
+    opacity: 0.45,
+    flexShrink: 0,
+  },
+  quickChevronFocused: {
+    opacity: 0.95,
   },
   shelfPill: {
     minHeight: tvSize(34),

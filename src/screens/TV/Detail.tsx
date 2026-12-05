@@ -23,8 +23,9 @@ import { getBoardCovers, getCachedBoardCover } from '@/core/boardCovers'
 import { getListDetail as getSonglistDetail, getListDetailAll as getSonglistDetailAll } from '@/core/songlist'
 import { extractPrimarySingerName, getTVAlbumDetail } from '@/core/tvSinger'
 import { getTVUserListCovers, saveTVUserListCover } from '@/core/tvListCovers'
-import { clearTVRecentPlays, loadTVRecentPlays, subscribeTVRecentPlays } from '@/core/tvPlaybackMeta'
+import { clearTVRecentPlays, loadTVRecentPlays, removeTVRecentPlayItem, subscribeTVRecentPlays } from '@/core/tvPlaybackMeta'
 import { addListMusics, createUserList, getListMusics, removeListMusics, setTempList } from '@/core/list'
+import { getUserLists } from '@/utils/listManage'
 import { useMyList } from '@/store/list/hook'
 import { useSettingValue } from '@/store/setting/hook'
 import listState from '@/store/list/state'
@@ -112,6 +113,7 @@ function TVDetail({ componentId, payload }: Props) {
   const pendingLoadMoreTargetRef = useRef<{ index: number, key: string, until: number } | null>(null)
   const loadMoreFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [localDialog, setLocalDialog] = useState<TVDialogRequest | null>(null)
+  const [addPosition, setAddPosition] = useState<'top' | 'bottom'>('top')
 
   const bindRetryRef = useCallback((node: FocusNode) => {
     retryFocus.ref.current = node as any
@@ -539,6 +541,7 @@ function TVDetail({ componentId, payload }: Props) {
   const doRemoveSong = async(item: LX.Music.MusicInfoOnline) => {
     try {
       await removeListMusics(payload.id, [item.id])
+      showTVToast('已从歌单移除')
     } catch (err: unknown) {
       setLocalDialog({
         title: '删除失败',
@@ -548,13 +551,96 @@ function TVDetail({ componentId, payload }: Props) {
     }
   }
 
+  const handleAddSongToList = async(
+    listId: string,
+    targetName: string,
+    item: LX.Music.MusicInfoOnline,
+    position: 'top' | 'bottom',
+  ) => {
+    try {
+      const before = await getListMusics(listId)
+      if (before.some(m => m.id === item.id)) {
+        showTVToast(`已在「${targetName}」中`)
+        return
+      }
+      await addListMusics(listId, [item], position)
+      showTVToast(`已加入「${targetName}」`, { tone: listId === LIST_IDS.LOVE ? 'love' : 'success' })
+    } catch (err: unknown) {
+      setLocalDialog({
+        title: '添加失败',
+        message: err instanceof Error ? err.message : '未知错误',
+        buttons: [{ label: '确定', tone: 'primary' }],
+      })
+    }
+  }
+
+  const openSonglistPicker = async(
+    item: LX.Music.MusicInfoOnline,
+    nextPosition?: 'top' | 'bottom',
+  ) => {
+    try {
+      const lists = (await getUserLists()).filter(l => !(payload.type === 'userlist' && l.id === payload.id))
+      const loveCount = (await getListMusics(LIST_IDS.LOVE)).length
+      const maxButtons = 5
+      const start = Math.max(0, lists.length - maxButtons)
+      const visible = lists.slice(start)
+      const counted = await Promise.all(visible.map(async(ul) => ({
+        id: ul.id,
+        name: ul.name,
+        count: (await getListMusics(ul.id)).length,
+      })))
+      if (!mountedRef.current) return
+      const position = nextPosition ?? addPosition
+      const positionLabel = position === 'top' ? '最前（新歌置顶）' : '末尾'
+      const buttons: TVDialogButtonConfig[] = []
+      if (!(payload.type === 'userlist' && payload.id === LIST_IDS.LOVE)) {
+        buttons.push({
+          label: `♥ 我的收藏（${loveCount} 首）`,
+          tone: 'primary',
+          onPress: () => { void handleAddSongToList(LIST_IDS.LOVE, '我的收藏', item, position) },
+        })
+      }
+      for (const target of counted) {
+        buttons.push({
+          label: `${target.name}（${target.count} 首）`,
+          tone: 'primary',
+          onPress: () => { void handleAddSongToList(target.id, target.name, item, position) },
+        })
+      }
+      buttons.push(
+        {
+          label: `位置：改为加到${position === 'top' ? '末尾' : '最前'}`,
+          tone: 'dark',
+          onPress: () => {
+            const toggled = position === 'top' ? 'bottom' : 'top'
+            setAddPosition(toggled)
+            void openSonglistPicker(item, toggled)
+          },
+        },
+        { label: '取消', tone: 'dark' },
+      )
+      setLocalDialog({
+        title: '选择要添加到的歌单',
+        message: `将「${item.name ?? tvText.unknownSong}」添加到【${positionLabel}】${lists.length > visible.length ? `，共 ${lists.length} 个自建歌单仅列出最近 ${visible.length} 个` : ''}`,
+        buttons,
+      })
+    } catch {
+      showTVToast('读取歌单列表失败', { tone: 'warn' })
+    }
+  }
+
   const openSongActionMenu = (item: LX.Music.MusicInfoOnline, index: number) => {
     const isLoved = lovedIds.has(item.id)
     const primarySinger = extractPrimarySingerName(item.singer)
     const buttons: TVDialogButtonConfig[] = [
       {
-        label: isLoved ? '取消收藏' : '❤ 收藏歌曲',
+        label: '加入我的歌单',
         tone: 'primary',
+        onPress: () => { void openSonglistPicker(item) },
+      },
+      {
+        label: isLoved ? '取消收藏' : '♥ 收藏歌曲',
+        tone: 'dark',
         onPress: () => { void handleToggleSongLove(item) },
       },
     ]
@@ -588,6 +674,16 @@ function TVDetail({ componentId, payload }: Props) {
               { label: '取消', tone: 'dark' },
               { label: '删除', tone: 'danger', autoFocus: true, onPress: () => { void doRemoveSong(item) } },
             ],
+          })
+        },
+      })
+    } else if (payload.type === 'recent') {
+      buttons.push({
+        label: '从最近播放移除',
+        tone: 'danger',
+        onPress: () => {
+          void removeTVRecentPlayItem(item.id, item.source).then(() => {
+            showTVToast('已从最近播放移除')
           })
         },
       })
@@ -634,9 +730,9 @@ function TVDetail({ componentId, payload }: Props) {
     payload.type === 'board'
       ? tvText.platformHot
       : payload.type === 'recent'
-        ? '自动记录你最近听过的在线歌曲 · 按 OK 立即回听，长按 OK 可收藏或查看歌手'
+        ? '自动记录你最近听过的在线歌曲 · 按 OK 立即回听，长按 OK 可加入我的歌单、收藏或移除'
         : payload.type === 'userlist'
-          ? '按 OK 播放单曲 · 长按 OK 可收藏、查看歌手、从此首起播全部或移除歌曲'
+          ? '按 OK 播放单曲 · 长按 OK 可加入其他歌单、收藏、查看歌手或移除歌曲'
           : tvText.selectedListDesc
   )
 
@@ -645,8 +741,8 @@ function TVDetail({ componentId, payload }: Props) {
     : error
       ? `${tvText.loadFailed}${dot}${error}`
       : (total > list.length
-          ? `已加载 ${list.length} / 共 ${total} 首 · OK 播放单曲 · 长按 OK 更多操作`
-          : 'OK 播放单曲 · 长按 OK 收藏、查看歌手或起播全部')
+          ? `已加载 ${list.length} / 共 ${total} 首 · OK 播放单曲 · 长按 OK 加入歌单或更多操作`
+          : 'OK 播放单曲 · 长按 OK 加入歌单、收藏或查看歌手')
 
   const showRenameBtn = payload.type === 'userlist' && payload.id !== LIST_IDS.LOVE
   const showClearRecentBtn = payload.type === 'recent' && list.length > 0

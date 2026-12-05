@@ -64,6 +64,21 @@ export const mergeTVRecentPlay = <T extends TVRecentPlayLike>(
   return [incoming, ...deduped].slice(0, Math.max(1, maxItems))
 }
 
+export const removeTVRecentPlay = <T extends TVRecentPlayLike>(
+  existing: readonly T[],
+  targetId: string,
+  targetSource?: string | null,
+): T[] => {
+  const id = targetId.trim()
+  if (!id) return [...existing]
+  const targetKey = targetSource != null ? `${targetSource}__${id}` : null
+  return existing.filter(item => {
+    if (!item?.id) return false
+    if (targetKey != null) return `${item.source ?? ''}__${item.id}` !== targetKey
+    return item.id !== id
+  })
+}
+
 export const normalizeTVRecentPlays = <T extends TVRecentPlayLike>(
   raw: unknown,
   maxItems = MAX_TV_RECENT_PLAYS,

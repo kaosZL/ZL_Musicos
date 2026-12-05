@@ -3,6 +3,7 @@ import {
   MAX_TV_RECENT_PLAYS,
   mergeTVRecentPlay,
   normalizeTVRecentPlays,
+  removeTVRecentPlay,
   resolveTVQualityBadge,
 } from '../src/screens/TV/tvPlaybackMetaLogic'
 
@@ -67,4 +68,15 @@ test('最近播放反序列化规范化：兼容损坏输入、跳过非法条�
   eq(normalized.length, 2)
   eq(normalized.map(i => `${i.source}__${i.id}`), ['kw__10', 'kg__10'])
   eq(MAX_TV_RECENT_PLAYS, 60)
+})
+
+test('最近播放单条移除：按 source__id 精准移除，不误删跨平台同 ID 记录', () => {
+  const list = [
+    { id: '1', source: 'kw', name: '晴天' },
+    { id: '1', source: 'tx', name: '晴天 TX' },
+    { id: '2', source: 'wy', name: '稻香' },
+  ]
+  const removed = removeTVRecentPlay(list, '1', 'kw')
+  eq(removed.map(i => `${i.source}__${i.id}`), ['tx__1', 'wy__2'])
+  eq(removeTVRecentPlay(list, '   ', 'kw').length, 3)
 })

@@ -25,7 +25,7 @@ const TVShelf = ({ title, subtitle, headerRight, horizontal = true, style, conte
         {headerRight ? <View style={styles.headerRight}>{headerRight}</View> : null}
       </View>
       {horizontal ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.row, contentStyle]}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll} contentContainerStyle={[styles.row, contentStyle]}>
           {children}
         </ScrollView>
       ) : (
@@ -59,11 +59,18 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     flexDirection: 'row',
     alignItems: 'center',
     gap: tvSize(10),
+    paddingRight: tvSize(4),
+    paddingVertical: tvSize(4),
     flexShrink: 0,
+  },
+  horizontalScroll: {
+    marginHorizontal: -tvSize(12),
   },
   row: {
     gap: tvSize(18),
+    paddingLeft: tvSize(12),
     paddingRight: tvSize(48),
+    paddingTop: tvSize(6),
     paddingBottom: tvSize(10),
   },
 }

@@ -4,6 +4,7 @@ import {
   MAX_TV_RECENT_PLAYS,
   mergeTVRecentPlay,
   normalizeTVRecentPlays,
+  removeTVRecentPlay,
 } from '@/screens/TV/tvPlaybackMetaLogic'
 
 const RECENT_PLAYS_STORAGE_KEY = 'tv_recent_plays'
@@ -102,6 +103,20 @@ export const clearTVRecentPlays = async(): Promise<void> => {
     emitRecentPlays()
     try {
       await saveData(RECENT_PLAYS_STORAGE_KEY, [])
+    } catch { /* ignore */ }
+  })
+  await recentWriteChain
+}
+
+export const removeTVRecentPlayItem = async(targetId: string, targetSource?: string | null): Promise<void> => {
+  recentWriteChain = recentWriteChain.then(async() => {
+    if (!recentLoaded) await loadTVRecentPlays()
+    const next = removeTVRecentPlay(recentPlaysCache, targetId, targetSource)
+    if (next.length === recentPlaysCache.length) return
+    recentPlaysCache = next
+    emitRecentPlays()
+    try {
+      await saveData(RECENT_PLAYS_STORAGE_KEY, next)
     } catch { /* ignore */ }
   })
   await recentWriteChain
