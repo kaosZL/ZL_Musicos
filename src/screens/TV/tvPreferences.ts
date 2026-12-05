@@ -6,6 +6,18 @@
  * 2) 在下方 TV_PREFERENCE_GROUPS 对应分组追加一条配置即可自动渲染、接入焦点链与持久化。
  */
 
+import {
+  resolveTVFullscreenLyricSize,
+  TV_FULLSCREEN_LYRIC_SIZE_OPTIONS,
+  type TVFullscreenLyricSize,
+} from './fullscreenLyricScale'
+
+export {
+  resolveTVFullscreenLyricSize,
+  TV_FULLSCREEN_LYRIC_SIZE_OPTIONS,
+  type TVFullscreenLyricSize,
+}
+
 export type TVStartupTab = 'home' | 'new' | 'mylist' | 'search' | 'preferences' | 'settings'
 
 export const TV_STARTUP_TAB_OPTIONS: ReadonlyArray<{ id: TVStartupTab, label: string }> = [
@@ -19,6 +31,7 @@ export const TV_STARTUP_TAB_OPTIONS: ReadonlyArray<{ id: TVStartupTab, label: st
 
 export type TVPreferenceKey =
   | 'tv.themeMode'
+  | 'tv.fullscreenLyricSize'
   | 'tv.showPlayerSource'
   | 'tv.backgroundPlay'
   | 'tv.showTouchBackButton'
@@ -29,7 +42,7 @@ export type TVPreferenceKey =
 
 export interface TVPreferenceItem {
   key: TVPreferenceKey
-  kind?: 'switch' | 'themeMode' | 'startupTab'
+  kind?: 'switch' | 'themeMode' | 'startupTab' | 'fullscreenLyricSize'
   title: string
   desc: string
   onLabel?: string
@@ -54,6 +67,12 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
         kind: 'themeMode',
         title: '全局界面主题',
         desc: '控制整个软件（首页、音乐馆、歌单、搜索、设置与播放页）的外观模式，支持深色、浅色或跟随系统自动切换',
+      },
+      {
+        key: 'tv.fullscreenLyricSize',
+        kind: 'fullscreenLyricSize',
+        title: '全屏歌词字号',
+        desc: '控制播放页全屏歌词的文字大小（全屏歌词中也可按 ↓ 或菜单键随时调节，实时生效）；特大与巨幕自动切为 3 行防裁切',
       },
       {
         key: 'tv.showPlayerSource',

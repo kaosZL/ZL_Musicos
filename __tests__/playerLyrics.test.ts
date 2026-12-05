@@ -45,3 +45,10 @@ test('窗口取不满时不硬凑（短歌词）', () => {
   eq(rows.map(r => r.text), ['唯一一句'])
   ok(rows[0].active)
 })
+
+test('全屏特大/巨幕档位支持 neighbors=1 的 3 行窗口（已唱 1 + 当前 + 未唱 1）', () => {
+  const lines = [line('一'), line('二'), line('三'), line('四'), line('五')]
+  const rows = buildLyricWindow(lines, 2, '', 1)
+  eq(rows.map(r => r.text), ['二', '三', '四'])
+  eq(rows.find(r => r.active)?.text, '三')
+})

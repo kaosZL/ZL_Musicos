@@ -33,7 +33,9 @@ src/
   screens/TV/               各 TV 屏幕
     Player.tsx               播放页（最复杂，见 §6；支持深色/浅色主题、音源标识显隐与触屏返回）
     Preferences.tsx          「偏好」功能开关页（数据驱动注册表，见 tvPreferences.ts）
-    tvPreferences.ts         偏好开关清单 + 播放页音源名解析 + 冷启动音源恢复 + 后台播放纯逻辑（有单测）
+    tvPreferences.ts         偏好开关清单 + 播放页音源名解析 + 冷启动音源恢复 + 后台播放 + 全屏歌词字号档位（有单测）
+    fullscreenLyricScale.ts  全屏歌词 5 档字号度量与步进纯逻辑（紧凑/标准/大号/特大/巨幕，特大/巨幕切 3 行，有单测）
+    tvSearchSonglistLogic.ts 搜索页歌单海报墙 3 列自适应布局/封面归一化/网格邻居纯逻辑（有单测）
     update.ts                应用内更新（检查/下载/安装，见 §9）
     updateUrlChain.ts        下载镜像候选链（纯逻辑，有单测）
     lyricFilter.ts           歌词行展示过滤（纯逻辑，有单测）
@@ -85,7 +87,7 @@ __tests__/                  零依赖单测（esbuild 打包 + node 跑，npm te
 | 300 | TVDialog | 关闭弹窗 |
 | 240 | TVSourceManagerModal | 关闭设置页音源选择/管理浮层 |
 | 200 | 设置页二维码弹层 | 收起弹层 |
-| 100 | 播放页 | 退出全屏歌词 / 收起控制栏 |
+| 100 | 播放页 | 收起全屏歌词字号条 / 退出全屏歌词 / 收起控制栏 |
 | 10 | `useTVNavigationBack(componentId)` | 导航返回 |
 
 无人消费则 `exitApp()`（首页是根屏，不注册导航返回）。**每个可返回的 TV 屏幕都必须调用 `useTVNavigationBack(componentId)`**，否则在该屏按返回会直接退出应用。TV 端**不要**再直接用 RN BackHandler 处理返回键（原生已截获，BackHandler 收不到）；`useBackHandler` 只对非 TV 构建生效，`Home.tsx` 里那条调用是历史遗留。
@@ -125,9 +127,9 @@ Pressable 的 TV 焦点属性（hasTVPreferredFocus/nextFocus*）在 RN 0.73 类
 **大厂级焦点视觉与防裁字规范（v1.9.29）**：
 - `Focusable` 支持 render-prop 子节点 `children?: ReactNode | ((focused: boolean) => ReactNode)`，统一按 Apple tvOS / Material 3 TV 规范在获焦时切换为高对比实心纯白表面（`tvColors.focusBg`）+ 深墨黑文字（`tvColors.focusText`）+ 主题蓝徽标（`tvColors.focusAccent`），按钮/顶栏/海报卡/圆钮配克制微弹（`1.03~1.08`），`FlatList` 全宽列表行严格锁高不缩放防错位。
 - 设置页（`Settings.tsx`）取消左右分栏，收口为单区域 4 行水平整卡（音源管理 / 音乐音质 / 手机互联 / 应用更新）+ 居中独立 `TVSourceManagerModal`（z=240），杜绝「文上按钮下」的竖向堆叠与获焦滚屏文字裁切；所有页面补齐首尾边界锁与分组/首排滚屏回顶保护。
-- **音乐馆 + 搜索歌手联动 + 全局三态明暗主题（v1.9.29·257）**：
+- **音乐馆 + 搜索三模（歌曲/歌手/歌单）+ 全局三态明暗主题（v1.9.29 / v1.9.32 持续升级）**：
   - 顶栏第 2 项更名为「音乐馆」（`History.tsx`），内置 `排行 | 歌手 | 分类歌单` 三子 Tab 与 5 平台切源；下划线常驻占高防切换跳动，歌手/分类歌单/专辑/我的歌单网格按容器实宽整行等分铺满；歌手列表支持首屏 60~80 位 + 底部「加载更多歌手」无限翻页与长按快捷关注。
-  - 搜索页（`Search.tsx`）新增「歌曲 / 歌手」双模式切换，搜索关键词时并行检索歌手并实时展示数量角标；每条歌手结果提供主卡查看详情 + 右侧直达「♥ 已关注 / + 关注」按钮，跨平台关注状态通过 `isTVSingerFollowed` 与 `tv_followed_singers` 和音乐馆「我的关注」/ 歌手详情页实时双向联动。
+  - 搜索页（`Search.tsx`）支持「歌曲 / 歌手 / 歌单」三模式切换，搜索关键词时并行检索并实时展示数量角标；歌手结果提供主卡详情与右侧一键关注联动；歌单结果（v1.9.32，Issue #26 方案 B1）以右侧面板自适应 **3 列海报墙** 展示（超宽 4 列 / 极窄 2 列），支持全网聚合与 5 平台分源翻页、按 OK 进歌单详情、长按 OK 弹出统一菜单（查看详情 / 立即播放全部 / 收藏到我的歌单并持久化封面）。
   - 二级沉浸页（歌单/榜单/专辑详情 `Detail.tsx`、歌手详情 `Singer.tsx`、改名页 `Rename.tsx`）统一使用 `TVSubPageHeader`，隐藏 7-Tab 主导航与右上角「正在播放」，左上角「← 返回」仅在偏好开启「触屏返回按钮（平板 / 车机模式）」时展示。
   - 详情页与歌手页单击单曲只追加并播放当前单曲（不把整张推荐歌单倒进播放列表），「播放全部」与长按「从此首起播全部」承载整单播放；收藏推荐歌单时同步通过 `tvListCovers.ts` 持久化封面，并在 `MyList.tsx` 支持多曲扫描与首曲封面异步回补。
   - 全局外观升级为三态切换（`tv.themeMode`：`深色 / 浅色 / 根据系统`，接入 `useColorScheme()` 并兼容旧键 `tv.playerLightTheme`）；参考 Apple tvOS / Apple Music / Material 3 重构双色板与分层焦点（浅色按钮/顶栏使用清澈苹果蓝 `#007AFF`+纯白字，列表行与大卡片采用悬浮纯白 `#FFFFFF`+亮蓝焦点环），并修复浅色模式 `TVAppleScaffold` 与 `TVHeroShelf` 封面沉浸氛围色。
@@ -164,7 +166,7 @@ if (controlFocusCountRef.current > 0) return      // 焦点在控制按钮上
 if (isSeekKey && showControls) return             // 呼出态左右键不直控
 if (Date.now() - controlFocusTimeRef.current < 500) return  // Issue #9 空窗守卫
 ```
-- 全屏歌词期间持有一次 `setTVDialogActive(true)` 让焦点控制器让路；退出需收到进入全屏后的新一次 OK 按下→松开（防止长按进入后松开手指秒退），且 `useTVRemoteActions` 仅放行专用媒体键（`allowMediaDuringOverlay`）
+- 全屏歌词期间持有一次 `setTVDialogActive(true)` 让焦点控制器让路；纯净态下按 `↓` / `菜单键` 呼出底部毛玻璃字号调节条（`A- 缩小 | 档位刻度 | A+ 放大 | 退出全屏`，4 秒无操作自动淡出，与偏好页 `tv.fullscreenLyricSize` 5 档双向持久同步；工具条打开时按 `←`/`→` 切换、OK 调节、`↑` 或第 1 次返回收起工具条）；纯净态退出需收到进入全屏后的新一次 OK 按下→松开（防长按进入松手秒退），且 `useTVRemoteActions` 仅放行专用媒体键（`allowMediaDuringOverlay`）
 
 ### 6.4 其他要点
 - 切歌锁存 pendingPlay：取新歌链接期间 isPlay 闪断，播放键图标维持播放态（8s 兜底）
@@ -250,7 +252,9 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 | `FlatList` 点击「加载更多」焦点跳回首行 | 追加新页后 `ListFooterComponent` 被顶出视口或卸载，原生回退把焦点推到第 1 首并触发回顶滚动 → `Detail.tsx` / `Search.tsx` 补齐 `getItemLayout` + `pendingLoadMoreTargetRef` 屏蔽窗口 + 异步轮询 `focusTVTargetByRef` 将焦点精准落在新页首条（如第 31 首） |
 | 电视输入法弹出时按键被 `MainActivity` 抢走 | `MainActivity.dispatchKeyEvent` 在 TV 构建下截获方向/OK/返回键 → 呼出系统 IME 期间通过 `UtilsModule.setImePassthrough(true)` 放行给系统，且在 `keyboardDidHide`、`onBlur`、`onSubmitEditing`、页面失焦/卸载及 `Activity.onStop()` 全部兜底复位 `false`，杜绝按键死锁 |
 | 自定义音源在播放页显示 `USER_API_xxx` | `getSourceName(apiSource)` 找不到自定义源 ID 时会直接 `toUpperCase()` → 必须经 `resolvePlayerSourceLabel` 查 `userApiList` 真实名称，兜底平台缩写（KW/KG/TX/WY/MG），绝不裸露内部 ID |
-| Android 弹层 `elevation` 倒挂把二级 `TVDialog` 压在底下 | RN Paper (`newArchEnabled=false`) 上硬件 `elevation` 优先级高于 `zIndex`，`TVAppleScaffold` 内容区必须标 `collapsable={false}`，且全端弹层 `elevation` 必须严格与 `zIndex` 单调一致：`TVSourceManagerModal(16)` < `qrOverlay(24/26)` < `TVDialog(48)` < `TVPactModal(60)` |
+| Android 弹层 `elevation` 倒挂把二级 `TVDialog` 压在底下 | RN Paper (`newArchEnabled=false`) 上硬件 `elevation` 优先级高于 `zIndex`，`TVAppleScaffold` 内容区必须标 `collapsable={false}`，且全端弹层 `elevation` 必须严格与 `zIndex` 单调一致：`TVSourceManagerModal(16)` < `qrOverlay(24/26)` < `coverWrap(28)` < `fsLyricsRoot(32)` < `touchBack(34)` < `TVPlayerQueueDrawer(36)` < `TVDialog(48)` < `TVPactModal(60)` |
+| 静态 PNG `<Image>` 只写 `left: 0, right: 0` 在大屏左侧裂出 32dp 竖缝（Issue #25） | RN Android 会把 `require('*.png')` 的固有 `{ width, height }` 合并在 `props.style` 前方，Yoga 下显式固有 `width` 压过 `left: 0 + right: 0`，导致 `TVFadeOverlay` 上下压暗渐变被锁死在左侧 32dp 条带 → 必须显式写 `width: '100%'`、确保渐变 PNG 逐行水平绝对均匀（无横向抖动噪点），并为 `TVAppleScaffold` 根节点加 `overflow: 'hidden'` |
+| KG 歌单搜索封面含 `{size}` 模板占位符 | `kg/songList.js` 的 `search` 返回 `item.imgurl` 含 `{size}` 导致 TV 端封面加载失败 → SDK 与 `tvSearchSonglistLogic.ts` 双重归一化替换为 `400` |
 | React Native 0.73 未实现 `URL.hostname` | `Libraries/Blob/URL.js` 里访问 `new URL(u).hostname` 直接抛 `URL.hostname is not implemented` → 运行时禁止使用 `URL.hostname`，统一走 `songlistImportLogic.ts` 纯正则解析 |
 | 网易云 `linux/forward` 502 + `weapi` 随机 15 字节密钥崩盘 | `/api/linux/forward` 已失效返回 502（Issue #22），歌单详情改走 `weapi/v3/playlist/detail`；且 `wy/utils/crypto.js` 中 `String(Math.random()).substring(2, 18)` 在尾数为 0 时仅 15 字节导致 AES-128 约 10% 随机抛错，必须 `.padEnd(16, '0')` |
 
@@ -266,4 +270,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-12-04（v1.9.31·264：落地大厂方案 C 单容器顶栏架构 + Issue #24 + 在线更新说明弹窗 + 二级弹窗视觉统一——6 个顶栏主页面收拢至单宿主 `Home.tsx`，实现顶栏 ←/→ 140ms 聚焦自动切页（焦点稳留顶栏、快按 →+↓ 防抖守卫防踩空）、冷启动/快捷跳转/顶栏 OK 直落内容首焦点、二级页返回原位无损恢复焦点与大厂三段式返回键（内容区回顶栏并滚顶 → 非主 Tab 回主 Tab → 主 Tab 退出确认）；首页大卡片升级为「查看详情/查看歌单 · 播放列表 · 搜索歌曲」三按钮；播放页升级为对称 5 键控制栏并新增右侧毛玻璃播放列表抽屉；偏好新增「默认启动页」6-Tab 选项；补齐设置页与冷启动统一更新说明弹窗并修复 CI 清单写入 Release 真实更新日志）*
+*最后更新：2026-12-05（v1.9.32·265：一次性落地三个新 Issue——① Issue #25 深色模式左侧 32dp 竖缝根治：`TVFadeOverlay` 显式 `width: '100%'` 覆盖 RN 静态资源固有宽度、重生成水平绝对均匀 4×512 渐变 PNG、`TVAppleScaffold` 加 `overflow: 'hidden'`；② Issue #26 歌单搜索（方案 B1）：搜索页升级「歌曲 / 歌手 / 歌单」三模并行检索，右侧面板以自适应 3 列海报墙呈现（含 KG `{size}` 封面修复、分源翻页回焦、OK 进详情、长按 OK 播放全部/收藏到我的歌单）；③ Issue #27 全屏歌词字号调节（方案 B）：新增 5 档 `tv.fullscreenLyricSize`（紧凑/标准/大号/特大/巨幕，基准上提、特大/巨幕自动切 3 行窗口防裁切），全屏歌词内按 `↓`/菜单键呼出底部毛玻璃快捷调节条（4 秒自动淡出、返回键先收条再退全屏）并与偏好页 5 档分段条双向同步）*

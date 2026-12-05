@@ -65,6 +65,7 @@ const TVAppleScaffold = ({ image, immersive, themeMode, style, contentStyle, chi
 const styles: Record<string, ViewStyle> = {
   root: {
     flex: 1,
+    overflow: 'hidden',
   },
   rootDark: {
     backgroundColor: '#070911',

@@ -8,6 +8,7 @@ const defaultSetting: LX.AppSetting = {
   'tv.playerLightTheme': false,
   'tv.themeMode': '',
   'tv.showPlayerSource': true,
+  'tv.fullscreenLyricSize': 'standard',
   'tv.backgroundPlay': false,
   'tv.showTouchBackButton': false,
   'tv.searchSystemIme': false,

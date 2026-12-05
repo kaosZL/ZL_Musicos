@@ -27,6 +27,7 @@ export const buildLyricWindow = (
   lyricLines: LyricSourceLine[],
   activeIndex: number,
   fallbackText: string,
+  neighbors = 2,
 ): DisplayLyricRow[] => {
   const fallback: DisplayLyricRow[] = [{ key: 'fallback', text: fallbackText, translation: '', active: true, distance: 0 }]
 
@@ -51,12 +52,19 @@ export const buildLyricWindow = (
     ? { item: currentItem, index: activeIndex }
     : seekLine(1, 1)
 
+  const safeNeighbors = Math.max(1, Math.min(3, Math.floor(neighbors)))
+  const prevLines: Array<{ item: LyricSourceLine, index: number } | null> = []
+  for (let step = safeNeighbors; step >= 1; step--) {
+    prevLines.push(seekLine(-1, step))
+  }
+  const nextLines: Array<{ item: LyricSourceLine, index: number } | null> = []
+  for (let step = 1; step <= safeNeighbors; step++) {
+    nextLines.push(seekLine(1, step))
+  }
   const lines = [
-    seekLine(-1, 2),
-    seekLine(-1, 1),
+    ...prevLines,
     activeDisplayLine,
-    seekLine(1, 1),
-    seekLine(1, 2),
+    ...nextLines,
   ].filter(Boolean) as Array<{ item: LyricSourceLine, index: number }>
 
   const rows = lines.map(({ item, index }) => {

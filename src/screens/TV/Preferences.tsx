@@ -25,9 +25,12 @@ import { createTVTabs } from './utils'
 import { tvText } from './labels'
 import type { TVTabPanelProps } from './tvTabShell'
 import {
+  resolveTVFullscreenLyricSize,
   resolveTVStartupTab,
+  TV_FULLSCREEN_LYRIC_SIZE_OPTIONS,
   TV_PREFERENCE_GROUPS,
   TV_STARTUP_TAB_OPTIONS,
+  type TVFullscreenLyricSize,
   type TVPreferenceItem,
   type TVPreferenceKey,
   type TVStartupTab,
@@ -35,7 +38,7 @@ import {
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
-type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.startupTab'>
+type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.startupTab' | 'tv.fullscreenLyricSize'>
 
 interface SwitchRowProps {
   groupId: string
@@ -140,6 +143,7 @@ function TVPreferences({
   const rememberLastSource = useSettingValue('tv.rememberLastSource')
   const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
   const startupTab = resolveTVStartupTab(useSettingValue('tv.startupTab'))
+  const fullscreenLyricSize = resolveTVFullscreenLyricSize(useSettingValue('tv.fullscreenLyricSize'))
 
   const switchValues: Record<BooleanPreferenceKey, boolean> = useMemo(() => ({
     'tv.showPlayerSource': showPlayerSource,
@@ -182,6 +186,20 @@ function TVPreferences({
     preferences: null,
     settings: null,
   })
+  const lyricSizePillRefs = useRef<Record<TVFullscreenLyricSize, FocusNode>>({
+    compact: null,
+    standard: null,
+    large: null,
+    xlarge: null,
+    huge: null,
+  })
+  const notifiedLyricSizePills = useRef<Record<TVFullscreenLyricSize, FocusNode>>({
+    compact: null,
+    standard: null,
+    large: null,
+    xlarge: null,
+    huge: null,
+  })
   const activeTabFocus = useRef<FocusNode>(null)
   const queueFocusRefresh = useTVFocusRefresh()
   const getActiveTabHandle = () => {
@@ -190,10 +208,14 @@ function TVPreferences({
   }
   const getThemePillHandle = (mode: TVThemeMode) => (themePillRefs.current[mode] ? findNodeHandle(themePillRefs.current[mode]) : null)
   const getStartupPillHandle = (tab: TVStartupTab) => (startupPillRefs.current[tab] ? findNodeHandle(startupPillRefs.current[tab]) : null)
+  const getLyricSizePillHandle = (size: TVFullscreenLyricSize) => (lyricSizePillRefs.current[size] ? findNodeHandle(lyricSizePillRefs.current[size]) : null)
   const getItemHandle = (key?: string) => {
     if (!key) return null
     if (key === 'tv.themeMode') {
       return getThemePillHandle(themeMode) ?? getThemePillHandle('dark')
+    }
+    if (key === 'tv.fullscreenLyricSize') {
+      return getLyricSizePillHandle(fullscreenLyricSize) ?? getLyricSizePillHandle('standard')
     }
     if (key === 'tv.startupTab') {
       return getStartupPillHandle(startupTab) ?? getStartupPillHandle('home')
@@ -224,7 +246,7 @@ function TVPreferences({
   }, [onRegisterScrollTop])
 
   const handleToggle = useCallback((item: TVPreferenceItem, next: boolean) => {
-    if (item.key === 'tv.themeMode' || item.key === 'tv.startupTab') return
+    if (item.key === 'tv.themeMode' || item.key === 'tv.startupTab' || item.key === 'tv.fullscreenLyricSize') return
     const patch: Partial<LX.AppSetting> = { [item.key]: next }
     updateSetting(patch)
     debugLog(`[偏好] ${item.title}: ${next ? '开启' : '关闭'}`)
@@ -236,6 +258,11 @@ function TVPreferences({
       'tv.playerLightTheme': nextMode === 'light',
     })
     debugLog(`[偏好] 全局界面主题: ${nextMode}`)
+  }, [])
+
+  const handleSelectFullscreenLyricSize = useCallback((nextSize: TVFullscreenLyricSize) => {
+    updateSetting({ 'tv.fullscreenLyricSize': nextSize })
+    debugLog(`[偏好] 全屏歌词字号: ${nextSize}`)
   }, [])
 
   const handleSelectStartupTab = useCallback((nextTab: TVStartupTab) => {
@@ -303,6 +330,15 @@ function TVPreferences({
     if (!node) return
     if (notifiedStartupPills.current[tab] !== node) {
       notifiedStartupPills.current[tab] = node
+      queueFocusRefresh()
+    }
+  }
+
+  const bindLyricSizePillRef = (size: TVFullscreenLyricSize) => (node: FocusNode) => {
+    lyricSizePillRefs.current[size] = node
+    if (!node) return
+    if (notifiedLyricSizePills.current[size] !== node) {
+      notifiedLyricSizePills.current[size] = node
       queueFocusRefresh()
     }
   }
@@ -396,6 +432,80 @@ function TVPreferences({
                                 onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
                                 onPress={() => { handleSelectThemeMode(opt.id) }}
                                 nextFocusUp={isFirst ? (getActiveTabHandle() ?? selfHandle) : (getItemHandle(prevKey) ?? undefined)}
+                                nextFocusDown={downHandle ?? selfHandle}
+                                nextFocusLeft={leftHandle}
+                                nextFocusRight={rightHandle}
+                              >
+                                {focused => (
+                                  <TVText
+                                    variant="caption"
+                                    color={focused ? palette.focusText : (selected ? palette.accentText : palette.subtext)}
+                                    style={[
+                                      styles.segmentText,
+                                      selected ? styles.segmentTextActive : null,
+                                      focused ? styles.segmentTextFocused : null,
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {selected ? `✓ ${opt.label}` : opt.label}
+                                  </TVText>
+                                )}
+                              </Focusable>
+                            )
+                          })}
+                        </View>
+                      </View>
+                    )
+                  }
+
+                  if (item.key === 'tv.fullscreenLyricSize') {
+                    const downHandle = getItemHandle(nextKey) ?? undefined
+                    const upHandle = isFirst ? (getActiveTabHandle() ?? undefined) : (getItemHandle(prevKey) ?? undefined)
+                    return (
+                      <View
+                        key={item.key}
+                        style={[
+                          styles.row,
+                          styles.startupRow,
+                          { backgroundColor: palette.cardBg, borderColor: palette.border },
+                        ]}
+                        onLayout={event => {
+                          itemBoxRef.current[item.key] = {
+                            y: event.nativeEvent.layout.y,
+                            height: event.nativeEvent.layout.height,
+                          }
+                        }}
+                      >
+                        <View style={styles.rowBody}>
+                          <TVText variant="cardTitle" color={palette.text} numberOfLines={1}>{item.title}</TVText>
+                          <TVText variant="caption" color={palette.subtext} style={styles.rowDesc} numberOfLines={2}>
+                            {item.desc}
+                          </TVText>
+                        </View>
+                        <View style={[styles.startupSegmentBar, { backgroundColor: palette.subtleBg, borderColor: palette.line }]}>
+                          {TV_FULLSCREEN_LYRIC_SIZE_OPTIONS.map((opt, idx) => {
+                            const selected = fullscreenLyricSize === opt.id
+                            const selfHandle = getLyricSizePillHandle(opt.id) ?? undefined
+                            const leftHandle = idx > 0 ? (getLyricSizePillHandle(TV_FULLSCREEN_LYRIC_SIZE_OPTIONS[idx - 1].id) ?? undefined) : selfHandle
+                            const rightHandle = idx < TV_FULLSCREEN_LYRIC_SIZE_OPTIONS.length - 1
+                              ? (getLyricSizePillHandle(TV_FULLSCREEN_LYRIC_SIZE_OPTIONS[idx + 1].id) ?? undefined)
+                              : selfHandle
+                            return (
+                              <Focusable
+                                key={opt.id}
+                                ref={bindLyricSizePillRef(opt.id) as any}
+                                style={[
+                                  styles.startupSegmentPill,
+                                  { borderColor: 'transparent' },
+                                  selected ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
+                                ]}
+                                focusStyle={[
+                                  styles.segmentPillFocused,
+                                  { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
+                                ]}
+                                onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
+                                onPress={() => { handleSelectFullscreenLyricSize(opt.id) }}
+                                nextFocusUp={upHandle ?? selfHandle}
                                 nextFocusDown={downHandle ?? selfHandle}
                                 nextFocusLeft={leftHandle}
                                 nextFocusRight={rightHandle}

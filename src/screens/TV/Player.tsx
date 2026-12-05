@@ -14,7 +14,7 @@ import TVPlayerQueueDrawer from '@/components/TV/TVPlayerQueueDrawer'
 import TVDialog from '@/components/TV/TVDialog'
 import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
 import { useNavigationComponentDidDisappear } from '@/navigation/hooks'
-import { getTVLayoutMetrics, tvColors, tvSize } from '@/theme/tv'
+import { getTVLayoutMetrics, tvColors, tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { pop } from '@/navigation'
 import { useIsPlay, usePlayMusicInfo, usePlayerMusicInfo, useProgress } from '@/store/player/hook'
@@ -32,6 +32,7 @@ import { LIST_IDS, MUSIC_TOGGLE_MODE, MUSIC_TOGGLE_MODE_LIST } from '@/config/co
 import { tvText } from './labels'
 import { getPlayModeName, normalizeMusicInfo } from './utils'
 import { resolvePlayerSourceLabel } from './tvPreferences'
+import { getFullscreenLyricMetrics, resolveTVFullscreenLyricSize, stepTVFullscreenLyricSize } from './fullscreenLyricScale'
 import { isDisplayLyric } from './lyricFilter'
 import { buildLyricWindow } from './playerLyrics'
 import { buildAuroraPalette } from './playerAurora'
@@ -71,6 +72,18 @@ function TVPlayer({ componentId }: { componentId: string }) {
   const palette = useTVTheme()
   const isLightTheme = palette.isLight
   const showPlayerSource = useSettingValue('tv.showPlayerSource')
+  const showTouchBackButton = !!useSettingValue('tv.showTouchBackButton')
+  const fullscreenLyricSize = resolveTVFullscreenLyricSize(useSettingValue('tv.fullscreenLyricSize'))
+  const fsLyricMetrics = useMemo(
+    () => getFullscreenLyricMetrics(fullscreenLyricSize, tvSize),
+    [fullscreenLyricSize],
+  )
+  const handleStepFullscreenLyricSize = useCallback((delta: -1 | 1) => {
+    const next = stepTVFullscreenLyricSize(fullscreenLyricSize, delta)
+    if (next.changed) {
+      updateSetting({ 'tv.fullscreenLyricSize': next.size })
+    }
+  }, [fullscreenLyricSize])
   const userApiList = useUserApiList()
   const queueList = useTVFetchedMusicList()
   const myLists = useMyList()
@@ -101,6 +114,11 @@ function TVPlayer({ componentId }: { componentId: string }) {
     handleControlFocusChange,
     fullscreenLyrics,
     setFullscreenLyrics,
+    fsToolbarVisible,
+    fsToolbarFocusIndex,
+    openFsToolbar,
+    hideFsToolbar,
+    resetFsToolbarTimer,
     contentShiftAnim,
     showAsPlaying,
   } = usePlayerControlDeck({
@@ -109,9 +127,11 @@ function TVPlayer({ componentId }: { componentId: string }) {
     isPlay,
     musicId: musicInfo.id,
     playFocus,
+    isFullscreenLyricAtMax: fsLyricMetrics.tierIndex >= fsLyricMetrics.tierCount - 1,
     onTogglePlay: () => { if (musicInfo.id) togglePlay() },
     onPrev: () => { void playPrev() },
     onNext: () => { void playNext() },
+    onStepFullscreenLyricSize: handleStepFullscreenLyricSize,
   })
   // 专辑主色动态流光背景（借鉴 Coda / Apple Music）：换歌时从封面取主色并派生 4 组流光光球
   const [dominant, setDominant] = useState<string | null>(null)
@@ -161,6 +181,12 @@ function TVPlayer({ componentId }: { componentId: string }) {
   const displayLyrics = useMemo(
     () => buildLyricWindow(lyricLines, activeLyricIndex, fallbackLyric),
     [activeLyricIndex, fallbackLyric, lyricLines],
+  )
+  const fsDisplayLyrics = useMemo(
+    () => (fsLyricMetrics.windowNeighbors === 2
+      ? displayLyrics
+      : buildLyricWindow(lyricLines, activeLyricIndex, fallbackLyric, fsLyricMetrics.windowNeighbors)),
+    [activeLyricIndex, displayLyrics, fallbackLyric, fsLyricMetrics.windowNeighbors, lyricLines],
   )
   const activeDisplayRow = useMemo(
     () => displayLyrics.find(row => row.active) ?? null,
@@ -224,11 +250,28 @@ function TVPlayer({ componentId }: { componentId: string }) {
       return
     }
     if (fullscreenLyrics) {
+      if (fsToolbarVisible) {
+        hideFsToolbar()
+        return
+      }
       setFullscreenLyrics(false)
       return
     }
     void pop(componentId)
-  }, [componentId, fullscreenLyrics, handleCloseQueueDrawer, queueDrawerOpen, setFullscreenLyrics])
+  }, [componentId, fsToolbarVisible, fullscreenLyrics, handleCloseQueueDrawer, hideFsToolbar, queueDrawerOpen, setFullscreenLyrics])
+
+  const handleFsBackdropPress = useCallback(() => {
+    if (fsToolbarVisible) {
+      hideFsToolbar()
+      return
+    }
+    setFullscreenLyrics(false)
+  }, [fsToolbarVisible, hideFsToolbar, setFullscreenLyrics])
+
+  const handleFsToolbarStepPress = useCallback((delta: -1 | 1) => {
+    openFsToolbar(delta < 0 ? 0 : 1)
+    handleStepFullscreenLyricSize(delta)
+  }, [handleStepFullscreenLyricSize, openFsToolbar])
 
   return (
     <TVAppleScaffold image={null} immersive themeMode={isLightTheme ? 'light' : 'dark'} contentStyle={styles.scaffoldContent}>
@@ -327,12 +370,23 @@ function TVPlayer({ componentId }: { componentId: string }) {
         {fullscreenLyrics ? (
           <Pressable
             focusable={false}
-            onPress={() => { setFullscreenLyrics(false) }}
-            style={[styles.fsLyricsRoot, { backgroundColor: auroraPalette.baseBg }]}
+            onPress={handleFsBackdropPress}
+            style={[
+              styles.fsLyricsRoot,
+              {
+                backgroundColor: auroraPalette.baseBg,
+                paddingHorizontal: fsLyricMetrics.horizontalPadding,
+              },
+            ]}
           >
             <TVAuroraBackdrop dominantColor={dominant} isLight={isLightTheme} isPlaying={isPlay} intensity="fullscreen" />
-            <ScrollView scrollEnabled={false} pointerEvents="none" showsVerticalScrollIndicator={false} contentContainerStyle={styles.fsLyricsContent}>
-              {displayLyrics.map(item => (
+            <ScrollView
+              scrollEnabled={false}
+              pointerEvents="none"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={[styles.fsLyricsContent, { gap: fsLyricMetrics.rowGap }]}
+            >
+              {fsDisplayLyrics.map(item => (
                 item.active && activeWordTokens.length > 0 && typeof item.timeMs === 'number' ? (
                   <View key={item.key} style={styles.fsKaraokeRow}>
                     <TVKaraokeLyricLine
@@ -344,32 +398,189 @@ function TVPlayer({ componentId }: { componentId: string }) {
                       isPlay={isPlay}
                       playbackRate={playbackRate}
                       isLight={isLightTheme}
-                      fontSize={tvSize(38)}
-                      lineHeight={tvSize(52)}
+                      fontSize={fsLyricMetrics.activeFontSize}
+                      lineHeight={fsLyricMetrics.activeLineHeight}
                       centered
                       glowColor={auroraPalette.lyricGlow}
                     />
                     {item.translation ? (
-                      <TVText variant="body" style={[styles.fsTranslation, isLightTheme ? styles.translationLight : null]} numberOfLines={1}>
+                      <TVText
+                        variant="body"
+                        style={[
+                          styles.fsTranslation,
+                          isLightTheme ? styles.translationLight : null,
+                          { fontSize: fsLyricMetrics.translationFontSize, lineHeight: fsLyricMetrics.translationLineHeight },
+                        ]}
+                        numberOfLines={1}
+                      >
                         {item.translation}
                       </TVText>
                     ) : null}
                   </View>
                 ) : (
-                  <TVText
-                    key={item.key}
-                    variant={item.active ? 'pageTitle' : 'body'}
-                    style={item.active
-                      ? (isLightTheme ? styles.fsLyricActiveLight : [styles.fsLyricActive, { textShadowColor: auroraPalette.lyricGlow }])
-                      : (isLightTheme ? styles.fsLyricDimLight : styles.fsLyricDim)}
-                    numberOfLines={2}
-                  >
-                    {item.text}
-                  </TVText>
+                  <View key={item.key} style={item.active ? styles.fsKaraokeRow : undefined}>
+                    <TVText
+                      variant={item.active ? 'pageTitle' : 'body'}
+                      style={[
+                        item.active
+                          ? (isLightTheme ? styles.fsLyricActiveLight : [styles.fsLyricActive, { textShadowColor: auroraPalette.lyricGlow }])
+                          : (isLightTheme ? styles.fsLyricDimLight : styles.fsLyricDim),
+                        item.active
+                          ? { fontSize: fsLyricMetrics.activeFontSize, lineHeight: fsLyricMetrics.activeLineHeight }
+                          : { fontSize: fsLyricMetrics.dimFontSize, lineHeight: fsLyricMetrics.dimLineHeight },
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {item.text}
+                    </TVText>
+                    {item.active && item.translation ? (
+                      <TVText
+                        variant="body"
+                        style={[
+                          styles.fsTranslation,
+                          isLightTheme ? styles.translationLight : null,
+                          { fontSize: fsLyricMetrics.translationFontSize, lineHeight: fsLyricMetrics.translationLineHeight },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {item.translation}
+                      </TVText>
+                    ) : null}
+                  </View>
                 )
               ))}
             </ScrollView>
-            <TVText variant="caption" color={isLightTheme ? 'rgba(17,24,39,0.45)' : 'rgba(247,248,251,0.35)'} style={styles.fsLyricHint}>按 OK / 返回键或轻点屏幕退出全屏歌词</TVText>
+            {fsToolbarVisible ? (
+              <View style={styles.fsToolbarHost}>
+                <Pressable
+                  focusable={false}
+                  onPress={resetFsToolbarTimer}
+                  style={[
+                    styles.fsToolbar,
+                    isLightTheme ? styles.fsToolbarLight : styles.fsToolbarDark,
+                  ]}
+                >
+                  <Pressable
+                    focusable={false}
+                    onPress={() => { handleFsToolbarStepPress(-1) }}
+                    style={[
+                      styles.fsToolbarBtn,
+                      isLightTheme ? styles.fsToolbarBtnLight : styles.fsToolbarBtnDark,
+                      fsLyricMetrics.tierIndex <= 0 ? styles.fsToolbarBtnDisabled : null,
+                      fsToolbarFocusIndex === 0
+                        ? (isLightTheme ? styles.fsToolbarBtnFocusedLight : styles.fsToolbarBtnFocusedDark)
+                        : null,
+                    ]}
+                  >
+                    <TVText
+                      variant="body"
+                      color={fsToolbarFocusIndex === 0 ? (isLightTheme ? '#FFFFFF' : '#0B0F19') : (isLightTheme ? '#111827' : '#F5F7FB')}
+                      style={styles.fsToolbarBtnText}
+                      numberOfLines={1}
+                    >
+                      A- 缩小
+                    </TVText>
+                  </Pressable>
+
+                  <View style={styles.fsToolbarStatus}>
+                    <TVText
+                      variant="body"
+                      color={isLightTheme ? '#111827' : '#F5F7FB'}
+                      style={styles.fsToolbarTierLabel}
+                      numberOfLines={1}
+                    >
+                      {`字号：${fsLyricMetrics.label} (${fsLyricMetrics.tierIndex + 1}/${fsLyricMetrics.tierCount})`}
+                    </TVText>
+                    <View style={styles.fsToolbarDots}>
+                      {Array.from({ length: fsLyricMetrics.tierCount }, (_, dotIdx) => (
+                        <View
+                          key={`fs_dot_${dotIdx}`}
+                          style={[
+                            styles.fsToolbarDot,
+                            dotIdx <= fsLyricMetrics.tierIndex
+                              ? { backgroundColor: palette.accent }
+                              : { backgroundColor: isLightTheme ? 'rgba(15,23,42,0.18)' : 'rgba(255,255,255,0.24)' },
+                            dotIdx === fsLyricMetrics.tierIndex ? styles.fsToolbarDotActive : null,
+                          ]}
+                        />
+                      ))}
+                    </View>
+                  </View>
+
+                  <Pressable
+                    focusable={false}
+                    onPress={() => { handleFsToolbarStepPress(1) }}
+                    style={[
+                      styles.fsToolbarBtn,
+                      isLightTheme ? styles.fsToolbarBtnLight : styles.fsToolbarBtnDark,
+                      fsLyricMetrics.tierIndex >= fsLyricMetrics.tierCount - 1 ? styles.fsToolbarBtnDisabled : null,
+                      fsToolbarFocusIndex === 1
+                        ? (isLightTheme ? styles.fsToolbarBtnFocusedLight : styles.fsToolbarBtnFocusedDark)
+                        : null,
+                    ]}
+                  >
+                    <TVText
+                      variant="body"
+                      color={fsToolbarFocusIndex === 1 ? (isLightTheme ? '#FFFFFF' : '#0B0F19') : (isLightTheme ? '#111827' : '#F5F7FB')}
+                      style={styles.fsToolbarBtnText}
+                      numberOfLines={1}
+                    >
+                      A+ 放大
+                    </TVText>
+                  </Pressable>
+
+                  <View style={[styles.fsToolbarDivider, { backgroundColor: isLightTheme ? 'rgba(15,23,42,0.14)' : 'rgba(255,255,255,0.18)' }]} />
+
+                  <Pressable
+                    focusable={false}
+                    onPress={() => { hideFsToolbar(); setFullscreenLyrics(false) }}
+                    style={[
+                      styles.fsToolbarBtn,
+                      isLightTheme ? styles.fsToolbarBtnLight : styles.fsToolbarBtnDark,
+                      fsToolbarFocusIndex === 2
+                        ? (isLightTheme ? styles.fsToolbarBtnFocusedLight : styles.fsToolbarBtnFocusedDark)
+                        : null,
+                    ]}
+                  >
+                    <TVText
+                      variant="body"
+                      color={fsToolbarFocusIndex === 2 ? (isLightTheme ? '#FFFFFF' : '#0B0F19') : (isLightTheme ? '#111827' : '#F5F7FB')}
+                      style={styles.fsToolbarBtnText}
+                      numberOfLines={1}
+                    >
+                      退出全屏
+                    </TVText>
+                  </Pressable>
+                </Pressable>
+                <TVText variant="caption" color={isLightTheme ? 'rgba(17,24,39,0.52)' : 'rgba(247,248,251,0.48)'} style={styles.fsToolbarHint}>
+                  ← / → 切换 · OK 调节字号 · ↑ / 返回键收起工具条（4 秒无操作自动隐藏）
+                </TVText>
+              </View>
+            ) : (
+              <>
+                <TVText variant="caption" color={isLightTheme ? 'rgba(17,24,39,0.45)' : 'rgba(247,248,251,0.35)'} style={styles.fsLyricHint}>
+                  {`按 ↓ / 菜单键调节字号（当前：${fsLyricMetrics.label}）· 按 OK / 返回键或轻点屏幕退出`}
+                </TVText>
+                {showTouchBackButton ? (
+                  <Pressable
+                    focusable={false}
+                    onPress={() => { openFsToolbar() }}
+                    style={[
+                      styles.fsTouchSizeBtn,
+                      isLightTheme ? styles.fsToolbarLight : styles.fsToolbarDark,
+                    ]}
+                  >
+                    <TVText
+                      variant="caption"
+                      color={isLightTheme ? '#111827' : '#F5F7FB'}
+                      style={styles.fsTouchSizeText}
+                    >
+                      {`A± 字号 · ${fsLyricMetrics.label}`}
+                    </TVText>
+                  </Pressable>
+                ) : null}
+              </>
+            )}
           </Pressable>
         ) : null}
         {showControls ? (
@@ -663,15 +874,111 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   lyricRowLight: { opacity: 1 },
   lyricRowActive: { opacity: 1, marginVertical: 11 },
   lyricText: { textAlign: 'left' },
-  fsLyricsRoot: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 40, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: tvSize(90) },
-  fsLyricsContent: { flexGrow: 1, justifyContent: 'center', gap: tvSize(18), paddingVertical: tvSize(40) },
-  fsKaraokeRow: { alignItems: 'center', paddingVertical: tvSize(6) },
+  fsLyricsRoot: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 40, elevation: 32, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: tvSize(56) },
+  fsLyricsContent: { flexGrow: 1, justifyContent: 'center', gap: tvSize(18), paddingVertical: tvSize(36) },
+  fsKaraokeRow: { alignItems: 'center', paddingVertical: tvSize(4) },
   fsTranslation: { marginTop: tvSize(10), color: tvColors.primaryHigh, textAlign: 'center' },
-  fsLyricActive: { fontSize: tvSize(34), lineHeight: tvSize(46), fontWeight: '900', color: '#F5F5F7', textAlign: 'center', textShadowRadius: 24, textShadowOffset: { width: 0, height: 0 } },
-  fsLyricActiveLight: { fontSize: tvSize(34), lineHeight: tvSize(46), fontWeight: '900', color: '#0B0F19', textAlign: 'center' },
-  fsLyricDim: { fontSize: tvSize(20), lineHeight: tvSize(30), color: 'rgba(247,248,251,0.34)', textAlign: 'center' },
-  fsLyricDimLight: { fontSize: tvSize(20), lineHeight: tvSize(30), color: 'rgba(17,24,39,0.42)', textAlign: 'center' },
-  fsLyricHint: { textAlign: 'center', paddingBottom: tvSize(26) },
+  fsLyricActive: { fontSize: tvSize(52), lineHeight: tvSize(66), fontWeight: '900', color: '#F5F5F7', textAlign: 'center', textShadowRadius: 24, textShadowOffset: { width: 0, height: 0 } },
+  fsLyricActiveLight: { fontSize: tvSize(52), lineHeight: tvSize(66), fontWeight: '900', color: '#0B0F19', textAlign: 'center' },
+  fsLyricDim: { fontSize: tvSize(30), lineHeight: tvSize(42), color: 'rgba(247,248,251,0.34)', textAlign: 'center' },
+  fsLyricDimLight: { fontSize: tvSize(30), lineHeight: tvSize(42), color: 'rgba(17,24,39,0.42)', textAlign: 'center' },
+  fsLyricHint: { position: 'absolute', left: tvSize(40), right: tvSize(40), bottom: tvSize(24), textAlign: 'center' },
+  fsToolbarHost: { position: 'absolute', left: 0, right: 0, bottom: tvSize(22), alignItems: 'center', gap: tvSize(8), zIndex: 45 },
+  fsToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(14),
+    paddingHorizontal: tvSize(18),
+    paddingVertical: tvSize(12),
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  fsToolbarDark: {
+    backgroundColor: 'rgba(14,18,28,0.88)',
+    borderColor: 'rgba(255,255,255,0.20)',
+  },
+  fsToolbarLight: {
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderColor: 'rgba(15,23,42,0.16)',
+  },
+  fsToolbarBtn: {
+    minHeight: tvSize(42),
+    paddingHorizontal: tvSize(18),
+    borderRadius: 999,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fsToolbarBtnDark: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  fsToolbarBtnLight: {
+    backgroundColor: 'rgba(15,23,42,0.06)',
+    borderColor: 'rgba(15,23,42,0.12)',
+  },
+  fsToolbarBtnDisabled: {
+    opacity: 0.45,
+  },
+  fsToolbarBtnFocusedDark: {
+    backgroundColor: '#F5F7FB',
+    borderColor: '#FFFFFF',
+    transform: [{ scale: 1.05 }],
+  },
+  fsToolbarBtnFocusedLight: {
+    backgroundColor: '#111827',
+    borderColor: '#111827',
+    transform: [{ scale: 1.05 }],
+  },
+  fsToolbarBtnText: {
+    fontSize: tvFont(16),
+    fontWeight: '800',
+  },
+  fsToolbarStatus: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: tvSize(6),
+    gap: tvSize(6),
+  },
+  fsToolbarTierLabel: {
+    fontSize: tvFont(15),
+    fontWeight: '800',
+  },
+  fsToolbarDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(6),
+  },
+  fsToolbarDot: {
+    width: tvSize(7),
+    height: tvSize(7),
+    borderRadius: 999,
+  },
+  fsToolbarDotActive: {
+    width: tvSize(16),
+  },
+  fsToolbarDivider: {
+    width: 1,
+    height: tvSize(26),
+  },
+  fsToolbarHint: {
+    textAlign: 'center',
+  },
+  fsTouchSizeBtn: {
+    position: 'absolute',
+    right: tvSize(32),
+    bottom: tvSize(20),
+    minHeight: tvSize(40),
+    paddingHorizontal: tvSize(16),
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fsTouchSizeText: {
+    fontSize: tvFont(15),
+    fontWeight: '800',
+  },
   lyricTextActive: { color: tvColors.lyricActive, letterSpacing: 0, textShadowColor: 'rgba(0,0,0,0.50)', textShadowRadius: 24 },
   lyricTextActiveLight: { color: '#0B0F19', textShadowColor: 'transparent', textShadowRadius: 0 },
   lyricTextNear: { color: 'rgba(247,248,251,0.31)' },
@@ -680,7 +987,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   lyricTextFarLight: { color: 'rgba(17,24,39,0.34)' },
   translation: { marginTop: 6, color: tvColors.primaryHigh },
   translationLight: { color: '#1D4ED8' },
-  touchBack: { position: 'absolute', left: tvSize(28), top: tvSize(24), zIndex: 55 },
+  touchBack: { position: 'absolute', left: tvSize(28), top: tvSize(24), zIndex: 55, elevation: 34 },
   // 进度条内缩（v1.9.25 实测反馈「进度条溢出」）：dock 横向留白，
   // 进度条/时间行不再贴边更不出屏
   dock: { paddingHorizontal: tvSize(30), paddingBottom: 0, marginTop: 0 },
