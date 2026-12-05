@@ -617,7 +617,7 @@ function TVDetail({ componentId, payload }: Props) {
             void openSonglistPicker(item, toggled)
           },
         },
-        { label: '取消', tone: 'dark' },
+        { label: '取消', tone: 'dark', fullWidth: true },
       )
       setLocalDialog({
         title: '选择要添加到的歌单',
@@ -688,7 +688,7 @@ function TVDetail({ componentId, payload }: Props) {
         },
       })
     }
-    buttons.push({ label: '取消', tone: 'dark' })
+    buttons.push({ label: '取消', tone: 'dark', fullWidth: true })
     setLocalDialog({
       title: item.name ?? tvText.unknownSong,
       message: `${item.singer ?? tvText.unknownSinger}${item.meta?.albumName ? `${dot}${item.meta.albumName}` : ''}`,

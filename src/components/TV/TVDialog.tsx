@@ -5,6 +5,7 @@ import { setTVDialogActive } from './tvFocusManager'
 import { registerTVBack } from './tvBackManager'
 import { isTVPactModalVisible } from './TVPactModal'
 import {
+  buildDialogGridRows,
   resolveDialogButtonLayout,
   resolveDismissedDialogRequest,
   resolveInitialDialogButtonIndex,
@@ -15,6 +16,7 @@ import { tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 export {
+  buildDialogGridRows,
   resolveDialogButtonLayout,
   resolveDismissedDialogRequest,
   resolveInitialDialogButtonIndex,
@@ -26,6 +28,8 @@ export interface TVDialogButtonConfig {
   tone?: 'primary' | 'dark' | 'ghost' | 'danger'
   /** 显式指定默认聚焦该按钮（如二次删除确认框中的 danger 确认按钮） */
   autoFocus?: boolean
+  /** 在多选项网格弹窗中独占底部整行拉长显示（如独立收底的「取消」按钮，不与选项混排） */
+  fullWidth?: boolean
   onPress?: () => void
 }
 
@@ -175,6 +179,7 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
           eventType,
           buttonsRef.current.length,
           layoutRef.current,
+          buttonsRef.current,
         )
         if (next !== focusedIdxRef.current) {
           focusedIdxRef.current = next
@@ -281,25 +286,40 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
         </View>
       )
     }
-    // 2 列等宽对称网格：每两项成一排，奇数尾项（通常为「取消」）独占整行收底
-    const rows: Array<Array<{ button: TVDialogButtonConfig, index: number }>> = []
-    for (let i = 0; i < buttons.length; i += 2) {
-      const pair = [{ button: buttons[i], index: i }]
-      if (i + 1 < buttons.length) pair.push({ button: buttons[i + 1], index: i + 1 })
-      rows.push(pair)
-    }
+    // 2 列等宽对称网格：普通选项每两项成排；末尾显式 fullWidth 按钮（如「取消」）固定在底部分隔线下方拉长收底
+    const allRows = buildDialogGridRows(buttons.length, buttons)
+    const lastRow = allRows[allRows.length - 1]
+    const hasPinnedFooter = Boolean(
+      lastRow?.fullWidth &&
+      lastRow.indices.length === 1 &&
+      buttons[lastRow.indices[0]]?.fullWidth,
+    )
+    const bodyRows = hasPinnedFooter ? allRows.slice(0, -1) : allRows
+    const footerIndex = hasPinnedFooter ? lastRow.indices[0] : -1
     return (
-      <ScrollView
-        style={styles.gridScroll}
-        contentContainerStyle={styles.gridWrap}
-        showsVerticalScrollIndicator={false}
-      >
-        {rows.map((pair, rowIdx) => (
-          <View key={`row_${rowIdx}`} style={styles.gridRow}>
-            {pair.map(entry => renderButton(entry.button, entry.index, pair.length === 1 ? styles.btnGridFull : styles.btnGridHalf))}
+      <>
+        <ScrollView
+          style={styles.gridScroll}
+          contentContainerStyle={styles.gridWrap}
+          showsVerticalScrollIndicator={false}
+        >
+          {bodyRows.map((row, rowIdx) => (
+            <View key={`row_${rowIdx}`} style={styles.gridRow}>
+              {row.indices.map(btnIdx => renderButton(
+                buttons[btnIdx],
+                btnIdx,
+                row.fullWidth ? styles.btnGridFull : styles.btnGridHalf,
+              ))}
+              {!row.fullWidth && row.indices.length === 1 ? <View style={styles.gridHalfSpacer} /> : null}
+            </View>
+          ))}
+        </ScrollView>
+        {hasPinnedFooter && footerIndex >= 0 ? (
+          <View style={[styles.gridFooterWrap, { borderTopColor: palette.line }]}>
+            {renderButton(buttons[footerIndex], footerIndex, styles.btnGridFooter)}
           </View>
-        ))}
-      </ScrollView>
+        ) : null}
+      </>
     )
   }
 
@@ -480,7 +500,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     gap: tvSize(10),
   },
   gridScroll: {
-    maxHeight: tvSize(360),
+    maxHeight: tvSize(320),
   },
   gridWrap: {
     gap: tvSize(10),
@@ -490,6 +510,20 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     flexDirection: 'row',
     alignItems: 'center',
     gap: tvSize(12),
+  },
+  gridHalfSpacer: {
+    flex: 1,
+    minWidth: 0,
+  },
+  gridFooterWrap: {
+    marginTop: tvSize(12),
+    paddingTop: tvSize(12),
+    borderTopWidth: 1,
+  },
+  btnGridFooter: {
+    width: '100%',
+    minHeight: tvSize(48),
+    borderRadius: tvSize(16),
   },
   btnBase: {
     minHeight: tvSize(52),

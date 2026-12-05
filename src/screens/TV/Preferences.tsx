@@ -308,7 +308,7 @@ function TVPreferences({
         },
       }
     })
-    buttons.push({ label: '取消', tone: 'dark' })
+    buttons.push({ label: '取消', tone: 'dark', fullWidth: true })
     showTVDialog({
       title: `自定义快捷入口 · 位置 ${slotIndex + 1}`,
       message: `当前：${currentOpt.label}（${currentOpt.desc}）· 若选择其他位置已绑定的页面，将自动互换`,

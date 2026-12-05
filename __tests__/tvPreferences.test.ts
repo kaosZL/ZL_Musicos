@@ -45,7 +45,7 @@ test('偏好注册表：包含全部 11 项配置且 key 唯一无重复', () =>
 })
 
 test('首页快捷入口 4 槽位配置：非法/缺项/重复自动补齐，重复选目标自动互换不冲突', () => {
-  eq(TV_HOME_QUICK_SLOT_OPTIONS.length, 9)
+  eq(TV_HOME_QUICK_SLOT_OPTIONS.length, 10)
   eq(resolveTVHomeQuickSlots(null), [...DEFAULT_TV_HOME_QUICK_SLOTS])
   eq(resolveTVHomeQuickSlots(['search', 'search', 'bad_id']), ['search', 'recent', 'love', 'followed_singers'])
 

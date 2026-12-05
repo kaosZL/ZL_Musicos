@@ -979,6 +979,17 @@ function TVHome({ componentId }: { componentId: string }) {
               switchActiveTab('new', { focusContent: true })
             },
           }
+        case 'music_singer':
+          return {
+            ...base,
+            title: '热门歌手',
+            subtitle: followedSingers.length > 0 ? `已关注 ${followedSingers.length} 位 · 发现更多` : '华语 / 欧美 / 日韩歌手',
+            cover: followedSingers[0]?.avatar ? followedSingers[0].avatar : null,
+            onPress: () => {
+              setPendingMusicHallTarget({ tab: 'singer', singerFilter: 'hot' })
+              switchActiveTab('new', { focusContent: true })
+            },
+          }
         case 'music_songlist':
           return {
             ...base,
@@ -1153,7 +1164,7 @@ function TVHome({ componentId }: { componentId: string }) {
                               ? styles.quickArtLove
                               : entry.id === 'recent'
                                 ? styles.quickArtRecent
-                                : entry.id === 'followed_singers'
+                                : entry.id === 'followed_singers' || entry.id === 'music_singer'
                                   ? styles.quickArtSinger
                                   : entry.id === 'rising_chart'
                                     ? styles.quickArtChart
@@ -1184,7 +1195,7 @@ function TVHome({ componentId }: { componentId: string }) {
                               <View style={styles.quickVinylRing} />
                               <View style={styles.quickVinylCore} />
                             </View>
-                          ) : entry.id === 'followed_singers' ? (
+                          ) : entry.id === 'followed_singers' || entry.id === 'music_singer' ? (
                             <View pointerEvents="none" style={styles.quickSingerArt}>
                               <View style={styles.quickSingerGlow} />
                               <View style={styles.quickSingerHead} />

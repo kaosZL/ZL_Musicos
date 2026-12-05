@@ -26,6 +26,7 @@ export type TVHomeQuickSlotId =
   | 'followed_singers'
   | 'rising_chart'
   | 'music_rank'
+  | 'music_singer'
   | 'music_songlist'
   | 'mylist'
   | 'search'
@@ -50,6 +51,7 @@ export const TV_HOME_QUICK_SLOT_OPTIONS: readonly TVHomeQuickSlotOption[] = [
   { id: 'followed_singers', label: '关注歌手', desc: '前往音乐馆查看已关注的歌手' },
   { id: 'rising_chart', label: '飙升热榜', desc: '直达当前音源官方飙升 / 热歌榜' },
   { id: 'music_rank', label: '音乐馆 · 排行', desc: '前往音乐馆浏览全部官方榜单' },
+  { id: 'music_singer', label: '音乐馆 · 歌手', desc: '前往音乐馆浏览热门与分类歌手' },
   { id: 'music_songlist', label: '音乐馆 · 歌单', desc: '前往音乐馆浏览分类精选歌单' },
   { id: 'mylist', label: '我的歌单', desc: '直达自建歌单与导入歌单总览' },
   { id: 'search', label: '搜索音乐', desc: '快速进入全网搜歌 / 歌手 / 歌单' },
