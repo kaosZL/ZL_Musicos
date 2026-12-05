@@ -40,9 +40,18 @@ export const validateDownloadedApk = (
 }
 
 export const UPDATE_SUMMARY_FALLBACK = '优化播放与交互体验，修复已知问题'
+export const GITHUB_PROJECT_URL = 'https://github.com/kaosZL/ZL_Musicos'
+export const GITHUB_RELEASES_URL = 'https://github.com/kaosZL/ZL_Musicos/releases'
 
-const STOP_SECTION_RE = /^(?:安装包|下载说明|选包|安装说明|校验|checksums?|sha256|assets?)/i
+const STOP_SECTION_RE = /^(?:安装包|下载说明|选包|安装说明|详细说明|校验|checksums?|sha256|assets?)/i
 const NOISE_HEADING_RE = /^(?:(?:zl[-\s]?music(?:os)?(?:\s*tv)?)\s*v?\d+(?:\.\d+){1,3}|主要更新|更新内容|更新日志|本次更新|版本说明|changelog|what'?s\s+new|release\s+notes)$/i
+
+/** 解析更新弹窗右侧二维码目标链接：优先直达对应版本 Release 页，异常时回退项目 Releases 列表 */
+export const resolveTVUpdateQrUrl = (releaseUrl?: string | null): string => {
+  const trimmed = (releaseUrl ?? '').trim()
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return trimmed
+  return GITHUB_RELEASES_URL
+}
 
 const stripInlineMarkdown = (raw: string): string => {
   return raw
@@ -59,14 +68,15 @@ const stripInlineMarkdown = (raw: string): string => {
 /**
  * 将 GitHub Release / tv-version.json 的 Markdown 更新说明提炼为适合电视大屏弹窗阅读的精简要点：
  * - 自动过滤安装包表格、分隔线与空泛版本标题，避免电视弹窗出现原始 Markdown 符号；
+ * - 总字数超限时按条均分字数预算，避免第 1 条过长把第 2~6 条整条挤掉；
  * - 无有效内容（如旧清单只含版本号标题）时优雅回退默认提示。
  */
 export const formatTVUpdateSummary = (
   body?: string | null,
   options?: { maxLines?: number, maxChars?: number },
 ): string => {
-  const maxLines = options?.maxLines ?? 5
-  const maxChars = options?.maxChars ?? 220
+  const maxLines = options?.maxLines ?? 6
+  const maxChars = options?.maxChars ?? 360
   const normalized = (body ?? '').replace(/\r\n/g, '\n').trim()
   if (!normalized) return UPDATE_SUMMARY_FALLBACK
 
@@ -101,10 +111,31 @@ export const formatTVUpdateSummary = (
 
   if (!lines.length) return UPDATE_SUMMARY_FALLBACK
   const joined = lines.join('\n')
-  if (joined.length > maxChars) {
-    return `${joined.slice(0, maxChars - 1).trimEnd()}…`
+  if (joined.length <= maxChars) return joined
+
+  // 按条公平分配预算：优先保留每一条更新要点（而非第 1 条占满预算导致后续条目全部消失）
+  const newlineBudget = Math.max(0, lines.length - 1)
+  const usableBudget = Math.max(lines.length * 16, maxChars - newlineBudget)
+  let remainingBudget = usableBudget
+  const fitted: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const slotsLeft = lines.length - i
+    const fairShare = Math.max(16, Math.floor(remainingBudget / slotsLeft))
+    if (line.length <= fairShare) {
+      fitted.push(line)
+      remainingBudget -= line.length
+    } else {
+      const clipped = `${line.slice(0, Math.max(1, fairShare - 1)).trimEnd()}…`
+      fitted.push(clipped)
+      remainingBudget -= clipped.length
+    }
   }
-  return joined
+  const balanced = fitted.join('\n')
+  if (balanced.length > maxChars) {
+    return `${balanced.slice(0, maxChars - 1).trimEnd()}…`
+  }
+  return balanced
 }
 
 const formatUpdateBytes = (size?: number): string => {
@@ -121,14 +152,18 @@ export const buildTVUpdateDialogMessage = (params: {
   sizeBytes?: number
   body?: string | null
   fromSettings?: boolean
+  withQrHint?: boolean
 }): string => {
   const sizeText = formatUpdateBytes(params.sizeBytes)
   const metaLine = `当前 v${params.currentVersion} → 最新 v${params.version}${sizeText ? ` · ${sizeText}` : ''}`
   const summary = formatTVUpdateSummary(params.body)
+  const qrTip = params.withQrHint === false
+    ? ''
+    : '\n\n手机扫码可直达 GitHub Releases 查看完整更新说明与项目主页。'
   const actionTip = params.fromSettings
     ? '点击「去更新」将立即开始下载安装包。'
     : '点击「去更新」将前往设置页并立即开始下载。'
-  return `${metaLine}\n\n更新内容：\n${summary}\n\n${actionTip}`
+  return `${metaLine}\n\n更新内容：\n${summary}${qrTip}\n${actionTip}`
 }
 
 /** 冷启动自动检查更新忽略判断：若用户已显式点击「忽略」该版本，则不再自动打扰（手动点检查更新不受限制） */

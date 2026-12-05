@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, View, type TextStyle, type ViewStyle } from 'react-native'
-import { onTVRemoteEvent, debugLog, setImePassthrough } from '@/utils/nativeModules/utils'
+import { Image, Pressable, ScrollView, Text, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import { onTVRemoteEvent, debugLog, generateQRCodeBase64, setImePassthrough } from '@/utils/nativeModules/utils'
 import { setTVDialogActive } from './tvFocusManager'
 import { registerTVBack } from './tvBackManager'
 import { isTVPactModalVisible } from './TVPactModal'
@@ -29,9 +29,19 @@ export interface TVDialogButtonConfig {
   onPress?: () => void
 }
 
+export interface TVDialogQRCodeConfig {
+  /** 要编码的链接（如 GitHub Releases / 项目主页） */
+  url: string
+  /** 二维码下方主标题 */
+  title?: string
+  /** 二维码下方副说明 */
+  caption?: string
+}
+
 export interface TVDialogRequest {
   title: string
   message?: string
+  qrCode?: TVDialogQRCodeConfig
   buttons: TVDialogButtonConfig[]
   onDismiss?: () => void
 }
@@ -84,6 +94,7 @@ interface TVDialogProps {
   visible: boolean
   title: string
   message?: string
+  qrCode?: TVDialogQRCodeConfig
   buttons: TVDialogButtonConfig[]
   onDismiss?: () => void
   /**
@@ -103,10 +114,11 @@ const getToneStyle = (tone: string | undefined, p: TVPalette): ViewStyle => {
   }
 }
 
-const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVDialogProps) => {
+const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKey }: TVDialogProps) => {
   const palette = useTVTheme()
   const layout = useMemo(() => resolveDialogButtonLayout(buttons.length), [buttons.length])
   const [focusedIdx, setFocusedIdx] = useState(0)
+  const [qrImage, setQrImage] = useState('')
   const focusedIdxRef = useRef(0)
   const buttonsRef = useRef(buttons)
   buttonsRef.current = buttons
@@ -116,6 +128,22 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
   onDismissRef.current = onDismiss
   // 弹窗真正可见的时间戳，用于启动后的短暂「忽略 select」防抖窗口
   const visibleAtRef = useRef(0)
+
+  const qrUrl = qrCode?.url?.trim() ?? ''
+  useEffect(() => {
+    if (!visible || !qrUrl) {
+      setQrImage('')
+      return
+    }
+    let alive = true
+    setQrImage('')
+    void generateQRCodeBase64(qrUrl, 360).then(base64 => {
+      if (alive) setQrImage(base64)
+    }).catch(() => {
+      if (alive) setQrImage('')
+    })
+    return () => { alive = false }
+  }, [qrUrl, visible])
 
   useEffect(() => {
     if (!visible) return
@@ -184,9 +212,12 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
 
   if (!visible) return null
 
+  const hasQrPanel = Boolean(qrUrl)
   const cardStyle: ViewStyle[] = [
     styles.card,
-    layout.mode === 'grid' ? styles.cardWide : (layout.mode === 'stack' ? styles.cardMenu : styles.cardCompact),
+    hasQrPanel
+      ? styles.cardWithQr
+      : (layout.mode === 'grid' ? styles.cardWide : (layout.mode === 'stack' ? styles.cardMenu : styles.cardCompact)),
     { backgroundColor: palette.modalCardBg, borderColor: palette.border },
   ]
 
@@ -275,9 +306,37 @@ const TVDialog = ({ visible, title, message, buttons, onDismiss, resetKey }: TVD
   return (
     <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
       <View style={cardStyle}>
-        <View style={styles.header}>
-          <TVText variant="cardTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
-          {message ? <TVText variant="caption" color={palette.subtext} style={styles.message}>{message}</TVText> : null}
+        <View style={hasQrPanel ? styles.headerWithQr : styles.header}>
+          <View style={hasQrPanel ? styles.headerCopyCol : undefined}>
+            <TVText variant="cardTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
+            {message ? (
+              <ScrollView
+                style={hasQrPanel ? styles.messageScrollQr : styles.messageScroll}
+                showsVerticalScrollIndicator={false}
+              >
+                <TVText variant="caption" color={palette.subtext} style={styles.message}>{message}</TVText>
+              </ScrollView>
+            ) : null}
+          </View>
+          {hasQrPanel ? (
+            <View style={[styles.qrPanel, { backgroundColor: palette.subtleBg, borderColor: palette.line }]}>
+              <View style={styles.qrFrame}>
+                {qrImage
+                  ? <Image source={{ uri: qrImage }} style={styles.qrImage as ImageStyle} resizeMode="contain" />
+                  : <TVText variant="caption" color="#4B5563">生成中…</TVText>}
+              </View>
+              {qrCode?.title ? (
+                <TVText variant="caption" color={palette.text} style={styles.qrTitle} numberOfLines={1}>
+                  {qrCode.title}
+                </TVText>
+              ) : null}
+              {qrCode?.caption ? (
+                <TVText variant="caption" color={palette.dimText} style={styles.qrCaption} numberOfLines={2}>
+                  {qrCode.caption}
+                </TVText>
+              ) : null}
+            </View>
+          ) : null}
         </View>
         <View style={[styles.divider, { backgroundColor: palette.line }]} />
         {renderButtons()}
@@ -295,6 +354,7 @@ export const TVDialogHost = memo(() => {
       resetKey={request}
       title={request?.title ?? ''}
       message={request?.message}
+      qrCode={request?.qrCode}
       buttons={request?.buttons ?? []}
       onDismiss={() => {
         // 先行 btn.onPress 若已同步打开二级弹窗（如设置页「删除使用中音源」/「开启更新提醒」），
@@ -337,16 +397,70 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   cardWide: {
     width: tvSize(720),
   },
+  cardWithQr: {
+    width: tvSize(860),
+    maxWidth: '90%',
+  },
   header: {
     gap: tvSize(6),
+  },
+  headerWithQr: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: tvSize(22),
+  },
+  headerCopyCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: tvSize(8),
   },
   title: {
     fontSize: tvFont(24),
     lineHeight: tvFont(31),
   },
+  messageScroll: {
+    maxHeight: tvSize(280),
+  },
+  messageScrollQr: {
+    maxHeight: tvSize(320),
+  },
   message: {
     fontSize: tvFont(15),
     lineHeight: tvFont(22),
+  },
+  qrPanel: {
+    width: tvSize(218),
+    borderRadius: tvSize(18),
+    borderWidth: 1,
+    paddingVertical: tvSize(14),
+    paddingHorizontal: tvSize(14),
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: tvSize(8),
+    flexShrink: 0,
+  },
+  qrFrame: {
+    width: tvSize(172),
+    height: tvSize(172),
+    borderRadius: tvSize(14),
+    padding: tvSize(8),
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrImage: {
+    width: '100%',
+    height: '100%',
+  },
+  qrTitle: {
+    fontSize: tvFont(14),
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  qrCaption: {
+    fontSize: tvFont(12),
+    lineHeight: tvFont(16),
+    textAlign: 'center',
   },
   divider: {
     height: 1,

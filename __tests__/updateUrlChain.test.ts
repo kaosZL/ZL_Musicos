@@ -1,9 +1,11 @@
 import { test, eq } from './harness'
 import {
+  GITHUB_RELEASES_URL,
   UPDATE_SUMMARY_FALLBACK,
   buildDownloadCandidates,
   buildTVUpdateDialogMessage,
   formatTVUpdateSummary,
+  resolveTVUpdateQrUrl,
   shouldShowAutoUpdatePrompt,
   validateDownloadedApk,
 } from '../src/screens/TV/updateUrlChain'
@@ -68,9 +70,33 @@ test('更新说明格式化：清洗 Markdown、截断安装包表格并兜底�
   eq(formatTVUpdateSummary('ZL-Music TV v1.9.30'), UPDATE_SUMMARY_FALLBACK)
   eq(formatTVUpdateSummary(''), UPDATE_SUMMARY_FALLBACK)
   eq(formatTVUpdateSummary(null), UPDATE_SUMMARY_FALLBACK)
+
+  // 长更新说明按条公平分配预算：第 1 条过长不得挤掉第 2 / 第 3 条
+  const longNotes = [
+    '## 主要更新',
+    `- **功能一**：${'非常详细的第一条功能更新描述文字'.repeat(8)}`,
+    `- **功能二**：${'非常详细的第二条功能更新描述文字'.repeat(8)}`,
+    '- **功能三**：修复大屏显示问题',
+    '## 详细说明',
+    '- 这里是网页端展开细节，不应混入电视精简摘要',
+  ].join('\n')
+  const compressed = formatTVUpdateSummary(longNotes, { maxLines: 6, maxChars: 150 })
+  const compressedLines = compressed.split('\n')
+  eq(compressedLines.length, 3)
+  eq(compressedLines[0].includes('功能一'), true)
+  eq(compressedLines[1].includes('功能二'), true)
+  eq(compressedLines[2].includes('功能三'), true)
+  eq(compressed.includes('网页端展开细节'), false)
 })
 
-test('更新弹窗正文与自动提醒忽略门控：自动检查跳过已忽略版本，新版本恢复提醒', () => {
+test('更新弹窗正文、GitHub 二维码链接解析与自动提醒忽略门控', () => {
+  eq(
+    resolveTVUpdateQrUrl('https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.32'),
+    'https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.32',
+  )
+  eq(resolveTVUpdateQrUrl(''), GITHUB_RELEASES_URL)
+  eq(resolveTVUpdateQrUrl(null), GITHUB_RELEASES_URL)
+
   const msgAuto = buildTVUpdateDialogMessage({
     currentVersion: '1.9.30',
     version: '1.9.31',
@@ -80,6 +106,7 @@ test('更新弹窗正文与自动提醒忽略门控：自动检查跳过已忽�
   })
   eq(msgAuto.includes('当前 v1.9.30 → 最新 v1.9.31 · 13.8 MB'), true)
   eq(msgAuto.includes('• 新增播放列表抽屉'), true)
+  eq(msgAuto.includes('扫码可直达 GitHub Releases'), true)
   eq(msgAuto.includes('前往设置页并立即开始下载'), true)
 
   const msgManual = buildTVUpdateDialogMessage({

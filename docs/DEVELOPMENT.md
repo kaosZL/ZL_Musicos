@@ -201,7 +201,7 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 - 检查链：镜像前缀 ×2 → raw 直连 → jsDelivr → GitHub API releases/latest（`checkTVUpdate`）
 - 下载链：`buildDownloadCandidates`（清单 URL → GitHub 原链 → 各镜像前缀，纯逻辑有单测）依次尝试；落盘后经 `validateDownloadedApk` 严格校验 `statusCode === 200` 与包体大小（≥1MB 且不低于清单体积的 90%），失败清理坏包继续换镜像
 - Android < 7.0（SDK < 24，如 Android 5.1）：`UtilsModule.installApk` 将 APK 复制到应用外部缓存目录（API 19+ 免存储权限）再拉起 `file://` 安装，绕开私有 `CacheDir`（`0700`）外部安装器无权读取的问题
-- 新版本（v1.9.28+ / v1.9.31 升级）：由偏好开关 `tv.autoCheckUpdate`（默认开启）控制，每次冷启动在确认 `tv.pactAccepted` 后延迟 10 秒自动静默检查更新；冷启动自动检查与设置页手动点击「检查更新」检出新版本后统一弹出更新说明弹窗（经 `formatTVUpdateSummary` 清洗 Markdown 与安装包表，CI 同步将 Release 真实 `body` 写入 `publish/tv-version.json`），提供「忽略」（写入 `tv.ignoredUpdateVersion` 跳过同版本自动提醒，手动检查不受限制）与「去更新」（自动跳转设置页并立即开始下载）双按钮
+- 新版本（v1.9.28+ / v1.9.31 / v1.9.32 升级）：由偏好开关 `tv.autoCheckUpdate`（默认开启）控制，每次冷启动在确认 `tv.pactAccepted` 后延迟 10 秒自动静默检查更新；冷启动自动检查与设置页手动点击「检查更新」检出新版本后统一弹出宽版更新说明弹窗（`TVDialog` 支持右侧离线二维码卡片，手机一扫直达 GitHub Releases / 项目主页；`formatTVUpdateSummary` 支持按条均分 360 字 / 6 行预算，避免长条目挤掉后续更新点），提供「忽略」（写入 `tv.ignoredUpdateVersion` 跳过同版本自动提醒，手动检查不受限制）与「去更新」（自动跳转设置页并立即开始下载）双按钮；设置页「应用更新」卡支持长按 OK 随时弹出 GitHub 项目主页二维码
 - 旧版本（v1.9.13+）：设置页手动检查读同一清单——**清单内容即对旧版本的控制面**
 
 ## 10. 构建与发版
@@ -270,4 +270,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-12-05（v1.9.32·265：一次性落地三个新 Issue——① Issue #25 深色模式左侧 32dp 竖缝根治：`TVFadeOverlay` 显式 `width: '100%'` 覆盖 RN 静态资源固有宽度、重生成水平绝对均匀 4×512 渐变 PNG、`TVAppleScaffold` 加 `overflow: 'hidden'`；② Issue #26 歌单搜索（方案 B1）：搜索页升级「歌曲 / 歌手 / 歌单」三模并行检索，右侧面板以自适应 3 列海报墙呈现（含 KG `{size}` 封面修复、分源翻页回焦、OK 进详情、长按 OK 播放全部/收藏到我的歌单）；③ Issue #27 全屏歌词字号调节（方案 B）：新增 5 档 `tv.fullscreenLyricSize`（紧凑/标准/大号/特大/巨幕，基准上提、特大/巨幕自动切 3 行窗口防裁切），全屏歌词内按 `↓`/菜单键呼出底部毛玻璃快捷调节条（4 秒自动淡出、返回键先收条再退全屏）并与偏好页 5 档分段条双向同步）*
+*最后更新：2026-12-05（v1.9.32·266：一次性落地三个新 Issue 并升级更新弹窗体验——① Issue #25 深色模式左侧 32dp 竖缝根治：`TVFadeOverlay` 显式 `width: '100%'` 覆盖 RN 静态资源固有宽度、重生成水平绝对均匀 4×512 渐变 PNG、`TVAppleScaffold` 加 `overflow: 'hidden'`；② Issue #26 歌单搜索（方案 B1）：搜索页升级「歌曲 / 歌手 / 歌单」三模并行检索，右侧面板以自适应 3 列海报墙呈现（含 KG `{size}` 封面修复、分源翻页回焦、OK 进详情、长按 OK 播放全部/收藏到我的歌单）；③ Issue #27 全屏歌词字号调节（方案 B）：新增 5 档 `tv.fullscreenLyricSize`（紧凑/标准/大号/特大/巨幕，基准上提、特大/巨幕自动切 3 行窗口防裁切），全屏歌词内按 `↓`/菜单键呼出底部毛玻璃快捷调节条（4 秒自动淡出、返回键先收条再退全屏）并与偏好页 5 档分段条双向同步；④ 更新弹窗升级为宽版双栏布局：按条均分 360 字/6 行预算防长句挤掉后续条目，右侧内嵌原生离线二维码直达 GitHub Releases/项目主页，设置页更新卡长按 OK 亦可随时扫码访问项目）*

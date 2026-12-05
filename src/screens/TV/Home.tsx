@@ -50,7 +50,7 @@ import TVSearch from './Search'
 import TVPreferences from './Preferences'
 import TVSettings, { isTVSettingsScreenActive } from './Settings'
 import { checkTVUpdate, isTVUpdateDownloading, setPendingTVUpdateAction } from './update'
-import { buildTVUpdateDialogMessage, shouldShowAutoUpdatePrompt } from './updateUrlChain'
+import { buildTVUpdateDialogMessage, resolveTVUpdateQrUrl, shouldShowAutoUpdatePrompt } from './updateUrlChain'
 import {
   resolveStartupTabAction,
   resolveTVStartupTab,
@@ -464,6 +464,11 @@ function TVHome({ componentId }: { componentId: string }) {
               body: latestInfo.body,
               fromSettings: false,
             }),
+            qrCode: {
+              url: resolveTVUpdateQrUrl(latestInfo.releaseUrl),
+              title: '扫码查看详细更新',
+              caption: 'GitHub Releases · 项目主页',
+            },
             buttons: [
               {
                 label: '忽略',
