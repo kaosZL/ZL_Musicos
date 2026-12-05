@@ -1,30 +1,42 @@
 import { test, eq } from './harness'
 import {
   MAX_TV_RECENT_PLAYS,
+  inferLocalFileQuality,
   mergeTVRecentPlay,
   normalizeTVRecentPlays,
   removeTVRecentPlay,
   resolveTVQualityBadge,
 } from '../src/screens/TV/tvPlaybackMetaLogic'
 
-test('动态音质徽标：按实际拉取音质精确映射到 HR / SQ / HQ，低码率或未知返回 null', () => {
-  eq(resolveTVQualityBadge('flac24bit'), { code: 'HR', label: 'HR', tone: 'gold' })
-  eq(resolveTVQualityBadge('HiRes'), { code: 'HR', label: 'HR', tone: 'gold' })
-  eq(resolveTVQualityBadge('master'), { code: 'HR', label: 'HR', tone: 'gold' })
-  eq(resolveTVQualityBadge('atmos_plus'), { code: 'HR', label: 'HR', tone: 'gold' })
+test('动态音质徽标：全档位精准映射到 Hi-Res / SQ / HQ / 128K / 本地，未知或空值返回 null', () => {
+  eq(resolveTVQualityBadge('flac24bit'), { code: 'HR', label: 'Hi-Res', tone: 'gold' })
+  eq(resolveTVQualityBadge('HiRes'), { code: 'HR', label: 'Hi-Res', tone: 'gold' })
+  eq(resolveTVQualityBadge('master'), { code: 'HR', label: 'Hi-Res', tone: 'gold' })
+  eq(resolveTVQualityBadge('atmos_plus'), { code: 'HR', label: 'Hi-Res', tone: 'gold' })
   eq(resolveTVQualityBadge('flac'), { code: 'SQ', label: 'SQ', tone: 'blue' })
   eq(resolveTVQualityBadge('APE'), { code: 'SQ', label: 'SQ', tone: 'blue' })
   eq(resolveTVQualityBadge('320k'), { code: 'HQ', label: 'HQ', tone: 'cyan' })
-  eq(resolveTVQualityBadge('128k'), null)
+  eq(resolveTVQualityBadge('128k'), { code: 'SD', label: '128K', tone: 'neutral' })
+  eq(resolveTVQualityBadge('local'), { code: 'LOCAL', label: '本地', tone: 'neutral' })
   eq(resolveTVQualityBadge(''), null)
   eq(resolveTVQualityBadge(null, null), null)
 })
 
-test('动态音质徽标：无实际音质时可安全回退到 fallbackQuality，实际音质优先', () => {
+test('动态音质徽标：无实际音质时可安全回退到 fallbackQuality，实际降档音质优先', () => {
   eq(resolveTVQualityBadge(null, 'flac'), { code: 'SQ', label: 'SQ', tone: 'blue' })
   eq(resolveTVQualityBadge('  ', '320k'), { code: 'HQ', label: 'HQ', tone: 'cyan' })
-  // 实际降档为 128k 时应优先尊重实际拉取音质，不再误用高位 fallback
-  eq(resolveTVQualityBadge('128k', 'flac24bit'), null)
+  eq(resolveTVQualityBadge(null, '128k'), { code: 'SD', label: '128K', tone: 'neutral' })
+  // 实际降档为 128k 时应如实显示 128K，不再误标高位 fallback
+  eq(resolveTVQualityBadge('128k', 'flac24bit'), { code: 'SD', label: '128K', tone: 'neutral' })
+})
+
+test('本地音频扩展名推断：无损与高解析格式自动识别，普通格式回落本地标识', () => {
+  eq(inferLocalFileQuality('/sdcard/Music/song.flac'), 'flac')
+  eq(inferLocalFileQuality('/sdcard/Music/song.APE?v=1'), 'flac')
+  eq(inferLocalFileQuality('/sdcard/Music/master.wav'), 'flac24bit')
+  eq(inferLocalFileQuality('/sdcard/Music/track.dsf'), 'flac24bit')
+  eq(inferLocalFileQuality('/sdcard/Music/pop.mp3'), 'local')
+  eq(inferLocalFileQuality(null), 'local')
 })
 
 test('最近播放合并：按 source__id 去重置顶、区分跨平台同 ID、过滤无效记录并严格截断上限', () => {

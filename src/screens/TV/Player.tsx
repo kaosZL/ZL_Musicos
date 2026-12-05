@@ -21,7 +21,7 @@ import { pop } from '@/navigation'
 import { useIsPlay, usePlayMusicInfo, usePlayerMusicInfo, useProgress } from '@/store/player/hook'
 import { useMyList } from '@/store/list/hook'
 import listState from '@/store/list/state'
-import { useUserApiList } from '@/store/userApi/hook'
+import { useStatus, useUserApiList } from '@/store/userApi/hook'
 import { playList, playNext, playPrev, togglePlay } from '@/core/player/player'
 import { addListMusics, getListMusics, removeListMusics } from '@/core/list'
 import { getPlayQuality } from '@/core/music/utils'
@@ -37,7 +37,7 @@ import { tvText } from './labels'
 import { getPlayModeName, normalizeMusicInfo } from './utils'
 import { resolvePlayerSourceLabel } from './tvPreferences'
 import { getFullscreenLyricMetrics, resolveTVFullscreenLyricSize, stepTVFullscreenLyricSize } from './fullscreenLyricScale'
-import { resolveTVQualityBadge } from './tvPlaybackMetaLogic'
+import { inferLocalFileQuality, resolveTVQualityBadge } from './tvPlaybackMetaLogic'
 import { isDisplayLyric } from './lyricFilter'
 import { buildLyricWindow } from './playerLyrics'
 import { buildAuroraPalette } from './playerAurora'
@@ -92,6 +92,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
     }
   }, [fullscreenLyricSize])
   const userApiList = useUserApiList()
+  const apiStatus = useStatus()
   const queueList = useTVFetchedMusicList()
   const myLists = useMyList()
   const queueSourceName = myLists.find(l => l.id === listState.tempListMeta.id)?.name ?? null
@@ -142,18 +143,56 @@ function TVPlayer({ componentId }: { componentId: string }) {
   }, [playMusicInfo.musicInfo])
   const isCurrentLoved = Boolean(musicInfo.id && lovedIds.has(musicInfo.id))
 
-  // 实际播放音质徽标（HR / SQ / HQ）：优先反映真实拉取成功的音质，未落盘前按歌曲声明能力推断
+  // 实际播放音质徽标（Hi-Res / SQ / HQ / 128K / 本地）：优先反映真实拉取成功的音质，
+  // 未落盘前按歌曲声明与音源能力推断（依赖 apiStatus.status 确保音源就绪后立即刷新）
   const playedQuality = useTVPlayedQuality(musicInfo.id)
   const qualityBadge = useMemo(() => {
     if (!musicInfo.id) return null
     let fallbackQuality: string | null = null
-    if (currentTrackObj && currentTrackObj.source !== 'local') {
-      try {
-        fallbackQuality = getPlayQuality(playQualitySetting, currentTrackObj)
-      } catch { fallbackQuality = null }
+    if (currentTrackObj) {
+      if (currentTrackObj.source === 'local') {
+        fallbackQuality = inferLocalFileQuality(currentTrackObj.meta?.filePath)
+      } else {
+        try {
+          // 依赖 apiSource 与 apiStatus.status：音源切换或初始化完成后 global.lx.qualityList 才会就绪
+          fallbackQuality = (apiSource || apiStatus.status)
+            ? getPlayQuality(playQualitySetting, currentTrackObj)
+            : playQualitySetting
+        } catch {
+          fallbackQuality = playQualitySetting
+        }
+      }
+    } else {
+      fallbackQuality = playQualitySetting
     }
     return resolveTVQualityBadge(playedQuality, fallbackQuality)
-  }, [currentTrackObj, musicInfo.id, playQualitySetting, playedQuality])
+  }, [apiSource, apiStatus.status, currentTrackObj, musicInfo.id, playQualitySetting, playedQuality])
+  const qualityBadgeVisual = useMemo(() => {
+    if (!qualityBadge) return null
+    switch (qualityBadge.tone) {
+      case 'gold':
+        return {
+          box: isLightTheme ? styles.qualityGoldLight : styles.qualityGoldDark,
+          text: isLightTheme ? '#B45309' : '#FFD97D',
+        }
+      case 'blue':
+        return {
+          box: isLightTheme ? styles.qualityBlueLight : styles.qualityBlueDark,
+          text: isLightTheme ? '#0062D6' : '#93C9FF',
+        }
+      case 'cyan':
+        return {
+          box: isLightTheme ? styles.qualityCyanLight : styles.qualityCyanDark,
+          text: isLightTheme ? '#047857' : '#6EE7B7',
+        }
+      case 'neutral':
+      default:
+        return {
+          box: isLightTheme ? styles.qualityNeutralLight : styles.qualityNeutralDark,
+          text: isLightTheme ? '#334155' : 'rgba(247,248,251,0.88)',
+        }
+    }
+  }, [isLightTheme, qualityBadge])
   // 控制舱（v1.9.25 收口重构）：控制栏显隐/焦点计数/按键路由/直控门控/返回键拦截/
   // 切歌锁存/全屏歌词/内容再平衡全部收拢在 usePlayerControlDeck，本组件只做视图组合。
   // 按键语义总表见 usePlayerControlDeck.ts 头部注释
@@ -398,24 +437,11 @@ function TVPlayer({ componentId }: { componentId: string }) {
               <TVText variant="pageTitle" style={[styles.songTitle, isLightTheme ? styles.songTitleLight : null, appleLayout.songTitle]} numberOfLines={2}>{musicInfo.name || tvText.welcome}</TVText>
               <View style={[styles.metaRow, appleLayout.metaRow]}>
                 <TVText variant="body" style={[styles.songMeta, isLightTheme ? styles.songMetaLight : null, appleLayout.songMeta]} numberOfLines={1}>{musicInfo.id ? (musicInfo.singer || tvText.unknownSinger) : tvText.chooseMusicHint}</TVText>
-                {qualityBadge ? (
-                  <View
-                    style={[
-                      styles.qualityBadge,
-                      qualityBadge.tone === 'gold'
-                        ? (isLightTheme ? styles.qualityGoldLight : styles.qualityGoldDark)
-                        : qualityBadge.tone === 'blue'
-                          ? (isLightTheme ? styles.qualityBlueLight : styles.qualityBlueDark)
-                          : (isLightTheme ? styles.qualityCyanLight : styles.qualityCyanDark),
-                    ]}
-                  >
+                {qualityBadge && qualityBadgeVisual ? (
+                  <View style={[styles.qualityBadge, qualityBadgeVisual.box]}>
                     <TVText
                       variant="caption"
-                      color={qualityBadge.tone === 'gold'
-                        ? (isLightTheme ? '#B45309' : '#FFD97D')
-                        : qualityBadge.tone === 'blue'
-                          ? (isLightTheme ? '#0062D6' : '#8CC5FF')
-                          : (isLightTheme ? '#047857' : '#6EE7B7')}
+                      color={qualityBadgeVisual.text}
                       style={styles.qualityBadgeText}
                       allowFontScaling={false}
                     >
@@ -518,25 +544,11 @@ function TVPlayer({ componentId }: { componentId: string }) {
                 >
                   {musicInfo.singer ? `${musicInfo.name} · ${musicInfo.singer}` : musicInfo.name}
                 </TVText>
-                {qualityBadge ? (
-                  <View
-                    style={[
-                      styles.qualityBadge,
-                      styles.fsQualityBadge,
-                      qualityBadge.tone === 'gold'
-                        ? (isLightTheme ? styles.qualityGoldLight : styles.qualityGoldDark)
-                        : qualityBadge.tone === 'blue'
-                          ? (isLightTheme ? styles.qualityBlueLight : styles.qualityBlueDark)
-                          : (isLightTheme ? styles.qualityCyanLight : styles.qualityCyanDark),
-                    ]}
-                  >
+                {qualityBadge && qualityBadgeVisual ? (
+                  <View style={[styles.qualityBadge, styles.fsQualityBadge, qualityBadgeVisual.box]}>
                     <TVText
                       variant="caption"
-                      color={qualityBadge.tone === 'gold'
-                        ? (isLightTheme ? '#B45309' : '#FFD97D')
-                        : qualityBadge.tone === 'blue'
-                          ? (isLightTheme ? '#0062D6' : '#8CC5FF')
-                          : (isLightTheme ? '#047857' : '#6EE7B7')}
+                      color={qualityBadgeVisual.text}
                       style={styles.qualityBadgeText}
                       allowFontScaling={false}
                     >
@@ -1015,26 +1027,31 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   sourceMeta: { color: tvColors.primaryHigh, maxWidth: tvSize(180), flexShrink: 1 },
   sourceMetaLight: { color: '#1D4ED8' },
   qualityBadge: {
-    height: tvSize(20),
-    paddingHorizontal: tvSize(6),
-    borderRadius: tvSize(5),
+    minHeight: tvSize(22),
+    paddingHorizontal: tvSize(7),
+    paddingVertical: tvSize(2),
+    borderRadius: tvSize(6),
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   qualityBadgeText: {
-    fontSize: tvFont(11),
-    lineHeight: tvFont(14),
+    fontSize: tvFont(12),
+    lineHeight: tvFont(15),
     fontWeight: '900',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
-  qualityGoldDark: { backgroundColor: 'rgba(245,196,81,0.16)', borderColor: 'rgba(245,196,81,0.52)' },
-  qualityGoldLight: { backgroundColor: 'rgba(217,119,6,0.12)', borderColor: 'rgba(217,119,6,0.38)' },
-  qualityBlueDark: { backgroundColor: 'rgba(77,163,255,0.18)', borderColor: 'rgba(77,163,255,0.50)' },
-  qualityBlueLight: { backgroundColor: 'rgba(0,122,255,0.12)', borderColor: 'rgba(0,122,255,0.36)' },
-  qualityCyanDark: { backgroundColor: 'rgba(52,211,153,0.16)', borderColor: 'rgba(52,211,153,0.44)' },
-  qualityCyanLight: { backgroundColor: 'rgba(4,120,87,0.11)', borderColor: 'rgba(4,120,87,0.32)' },
+  qualityGoldDark: { backgroundColor: 'rgba(245,196,81,0.18)', borderColor: 'rgba(245,196,81,0.58)' },
+  qualityGoldLight: { backgroundColor: 'rgba(217,119,6,0.12)', borderColor: 'rgba(217,119,6,0.42)' },
+  qualityBlueDark: { backgroundColor: 'rgba(77,163,255,0.20)', borderColor: 'rgba(77,163,255,0.54)' },
+  qualityBlueLight: { backgroundColor: 'rgba(0,122,255,0.12)', borderColor: 'rgba(0,122,255,0.38)' },
+  qualityCyanDark: { backgroundColor: 'rgba(52,211,153,0.18)', borderColor: 'rgba(52,211,153,0.48)' },
+  qualityCyanLight: { backgroundColor: 'rgba(4,120,87,0.11)', borderColor: 'rgba(4,120,87,0.34)' },
+  qualityNeutralDark: { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.28)' },
+  qualityNeutralLight: { backgroundColor: 'rgba(15,23,42,0.08)', borderColor: 'rgba(15,23,42,0.22)' },
   ambientProgressTrack: {
     position: 'absolute',
     left: 0,

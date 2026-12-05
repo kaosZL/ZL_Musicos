@@ -28,7 +28,7 @@ import { checkIgnoringBatteryOptimization, checkNotificationPermission, debounce
 import { LIST_IDS } from '@/config/constant'
 import { addListMusics, removeListMusics } from '@/core/list'
 import { addDislikeInfo } from '@/core/dislikeList'
-import { recordTVRecentPlay } from '@/core/tvPlaybackMeta'
+import { getTVPlayedQuality, recordTVPlayedQuality, recordTVRecentPlay } from '@/core/tvPlaybackMeta'
 
 // import { checkMusicFileAvailable } from '@renderer/utils/music'
 
@@ -106,6 +106,10 @@ const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListIt
     musicInfo: toggleMusicInfo,
     isRefresh,
     allowToggleSource: false,
+  }).then(url => {
+    const toggleQuality = getTVPlayedQuality(toggleMusicInfo.id)
+    if (toggleQuality) recordTVPlayedQuality(musicInfo.id, toggleQuality)
+    return url
   }) : Promise.reject(new Error('not found'))).catch(async() => {
     return getMusicUrl({
       musicInfo,

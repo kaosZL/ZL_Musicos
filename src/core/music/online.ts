@@ -62,7 +62,10 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
 
   return handleGetOnlineMusicUrl({ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource }).then(({ url, quality: targetQuality, musicInfo: targetMusicInfo, isFromCache }) => {
     recordTVPlayedQuality(musicInfo.id, targetQuality)
-    if (targetMusicInfo.id != musicInfo.id && !isFromCache) void saveMusicUrl(targetMusicInfo, targetQuality, url)
+    if (targetMusicInfo.id != musicInfo.id) {
+      recordTVPlayedQuality(targetMusicInfo.id, targetQuality)
+      if (!isFromCache) void saveMusicUrl(targetMusicInfo, targetQuality, url)
+    }
     void saveMusicUrl(musicInfo, targetQuality, url)
     return url
   })

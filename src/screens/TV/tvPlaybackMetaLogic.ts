@@ -2,20 +2,32 @@
  * TV 播放页动态音质徽标与最近播放纯逻辑（零 React Native 依赖，供 UI 与单测共用）。
  */
 
-export type TVQualityBadgeTone = 'gold' | 'blue' | 'cyan'
+export type TVQualityBadgeTone = 'gold' | 'blue' | 'cyan' | 'neutral'
 
 export interface TVQualityBadge {
-  code: 'HR' | 'SQ' | 'HQ'
+  code: 'HR' | 'SQ' | 'HQ' | 'SD' | 'LOCAL'
   label: string
   tone: TVQualityBadgeTone
 }
 
 /**
- * 将实际拉取的音质档位映射为克制的大屏音质徽标：
- * - Hi-Res / flac24bit / master / atmos → HR（香槟金）
+ * 按本地音频文件扩展名推断音质档位（供播放页兜底与本地曲目直播使用）。
+ */
+export const inferLocalFileQuality = (filePath?: string | null): 'flac24bit' | 'flac' | 'local' => {
+  const cleaned = (filePath ?? '').trim().split(/[?#]/)[0].toLowerCase()
+  if (/\.(wav|dsf|dff|aiff|aif)$/.test(cleaned)) return 'flac24bit'
+  if (/\.(flac|ape|alac)$/.test(cleaned)) return 'flac'
+  return 'local'
+}
+
+/**
+ * 将实际拉取的音质档位映射为大屏音质徽标：
+ * - Hi-Res / flac24bit / master / atmos → Hi-Res（香槟金）
  * - flac / ape（无损） → SQ（苹果蓝）
- * - 320k（高品质） → HQ（青碧）
- * - 128k / 未知 → null（保持界面克制，不贴低音质标签）
+ * - 320k（高清） → HQ（青碧）
+ * - 128k（标准流畅） → 128K（磨砂银灰，默认 128k 与降档场景也清晰可见）
+ * - local（本地音频） → 本地（磨砂银灰）
+ * - 未知 / 空值 → null
  */
 export const resolveTVQualityBadge = (
   actualQuality?: string | null,
@@ -24,13 +36,19 @@ export const resolveTVQualityBadge = (
   const raw = ((actualQuality ?? '').trim() || (fallbackQuality ?? '').trim()).toLowerCase()
   if (!raw) return null
   if (raw === 'flac24bit' || raw === 'hires' || raw === 'master' || raw === 'atmos' || raw === 'atmos_plus') {
-    return { code: 'HR', label: 'HR', tone: 'gold' }
+    return { code: 'HR', label: 'Hi-Res', tone: 'gold' }
   }
   if (raw === 'flac' || raw === 'ape') {
     return { code: 'SQ', label: 'SQ', tone: 'blue' }
   }
   if (raw === '320k') {
     return { code: 'HQ', label: 'HQ', tone: 'cyan' }
+  }
+  if (raw === '128k') {
+    return { code: 'SD', label: '128K', tone: 'neutral' }
+  }
+  if (raw === 'local') {
+    return { code: 'LOCAL', label: '本地', tone: 'neutral' }
   }
   return null
 }
