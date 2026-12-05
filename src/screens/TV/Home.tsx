@@ -32,7 +32,7 @@ import { useBackHandler } from '@/utils/hooks/useBackHandler'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { exitApp } from '@/utils/tools'
 import { getCachedIsTV } from '@/utils/tvMode'
-import { onTVRemoteEvent } from '@/utils/nativeModules/utils'
+import { markTVHomeReady, onTVRemoteEvent, syncBootSplashPrefs } from '@/utils/nativeModules/utils'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { useNavigationComponentDidAppear, useNavigationComponentDidDisappear } from '@/navigation/hooks'
@@ -108,6 +108,9 @@ function TVHome({ componentId }: { componentId: string }) {
   pactAcceptedRef.current = pactAccepted
   const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
   const startupTab = resolveTVStartupTab(useSettingValue('tv.startupTab'))
+  const bootAnimationEnabled = useSettingValue('tv.bootAnimation')
+  const rawThemeMode = useSettingValue('tv.themeMode')
+  const legacyLightTheme = useSettingValue('tv.playerLightTheme')
   const showHomeQuickCards = useSettingValue('tv.showHomeQuickCards')
   const rawHomeQuickSlots = useSettingValue('tv.homeQuickSlots')
   const quickSlotIds = useMemo(() => resolveTVHomeQuickSlots(rawHomeQuickSlots), [rawHomeQuickSlots])
@@ -386,6 +389,14 @@ function TVHome({ componentId }: { componentId: string }) {
       useNativeDriver: true,
     }).start()
   }, [activeTab, tabFadeOpacity])
+
+  useEffect(() => {
+    markTVHomeReady()
+  }, [])
+
+  useEffect(() => {
+    syncBootSplashPrefs(bootAnimationEnabled, rawThemeMode, legacyLightTheme)
+  }, [bootAnimationEnabled, legacyLightTheme, rawThemeMode])
 
   useEffect(() => {
     if (activeTab === 'home') queueFocusRefresh()

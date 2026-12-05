@@ -2,6 +2,7 @@ package cn.toside.music.mobile.utils;
 
 import cn.toside.music.mobile.BuildConfig;
 import cn.toside.music.mobile.MainActivity;
+import cn.toside.music.mobile.TVSplashPrefs;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -599,6 +600,21 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   public void pushLanSearchHistory(String historyJson, Promise promise) {
     LanImportServer.setSearchHistory(historyJson);
     promise.resolve(null);
+  }
+
+  @ReactMethod
+  public void syncBootSplashPrefs(boolean enabled, String themeMode, boolean legacyLight) {
+    TVSplashPrefs.save(reactContext, enabled, themeMode, legacyLight);
+  }
+
+  @ReactMethod
+  public void markTVHomeReady() {
+    MainActivity.markHomeReadyFromJS();
+  }
+
+  @ReactMethod
+  public void previewBootAnimation(boolean isLight) {
+    MainActivity.previewBootAnimationFromJS(isLight);
   }
 
   @ReactMethod

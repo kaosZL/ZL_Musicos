@@ -57,6 +57,11 @@ declare global {
       'tv.backgroundPlay': boolean
 
       /**
+       * TV 冷启动是否播放《声波折叠 · 光影归位》原生 60fps 深/浅双主题开机动画（纯视觉静音）
+       */
+      'tv.bootAnimation': boolean
+
+      /**
        * TV 触屏返回按钮（平板/车机模式）
        */
       'tv.showTouchBackButton': boolean

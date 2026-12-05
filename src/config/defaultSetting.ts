@@ -7,6 +7,7 @@ const defaultSetting: LX.AppSetting = {
   'common.tvUpdateAlertsOffMigrated': false,
   'tv.playerLightTheme': false,
   'tv.themeMode': '',
+  'tv.bootAnimation': true,
   'tv.showPlayerSource': true,
   'tv.fullscreenLyricSize': 'standard',
   'tv.backgroundPlay': false,

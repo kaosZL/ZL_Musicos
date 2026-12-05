@@ -63,8 +63,10 @@ src/
   navigation/                RNN 屏幕注册（registerScreens）与跳转（navigation.ts）
   store/                     各状态域（setting/player/list/userApi）
 android/
-  .../MainActivity.java       ★ 遥控按键全量截获（见 §3）
-  .../utils/UtilsModule.java  原生桥（debugLog/取主色/安装 APK 等）
+  .../MainActivity.java       ★ 遥控按键全量截获（见 §3）+ 原生 60fps 开机动画挂载
+  .../TVSplashOverlayView.java  原生 60fps 矢量开机动画《声波折叠 · 光影归位》（暗/亮双主题纯视觉静音，4K 锐利）
+  .../TVSplashPrefs.java        开机动画开关与深浅主题 SharedPreferences 0ms 同步桥
+  .../utils/UtilsModule.java  原生桥（debugLog/取主色/安装 APK/开机动画同步与预览等）
   .../utils/LanImportServer.java  局域网手机导入服务（NanoHTTPD，见 §8）
   app/src/main/assets/
     lan_input.html             手机扫码打开的导入页
@@ -278,4 +280,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-12-05（v1.9.33·270：全站视觉质感、交互体验与工程瘦身八项旗舰升级 + 三轮实机精修——① 播放页「一键收藏红心」+ 动态音质徽标（`HR/SQ/HQ`）+ 听歌模式底缘 2dp 微光进度线 + 全屏歌词顶部极淡「歌名 · 歌手」小标题与 8 秒底部提示淡出；② 全局轻量 `TVToast`（`elevation=54` 不抢焦点）；③ 顶栏常驻「迷你正在播放胶囊」+ 方案 A 0ms 零延迟即时切页（85ms 原生微淡入 + 音乐馆重联网请求延后 160ms 并配合模块级缓存秒出）；④ 跨分辨率响应网格布局 `tvGridLayoutLogic.ts` + 实测宽度/曲目数缓存，彻底消灭「我的歌单 / 音乐馆 / 搜索歌单墙」首帧“先大后小闪一下”；⑤ 「推荐」首页大厅重塑（Hero 进度线与音波 + 4 张真实封面快捷卡 + 12dp 安全出血槽去裁切 + 「换源 / 换一批」全链路焦点直达 + 热门榜单精选），并在「偏好」新增「首页显示快捷入口卡片」开关与 4 槽位 10 目标自定义跳转配置；⑥ 根治 `TVRemoteFocusController` 弹窗关闭瞬间 `KEY_ACTION_UP` 松键穿透底屏 `onLongPress` 按钮重开弹窗问题（`selectDownOwnedRef` 归属守卫），并为 `TVDialog` 网格模式新增底部独立拉长收底按钮（`fullWidth: true`）避免「取消」与页面选项混排；⑦ 「最近播放」与全详情页单曲长按 OK 统一支持「加入我的歌单」与单条移除，全站骨架屏、红心渐变封面与 9 个遗留组件清理）*
+*最后更新：2026-12-05（v1.9.33·271：全站视觉质感、交互体验与工程瘦身八项旗舰升级 + 开机动画与实机精修——① 新增 Android 原生 60fps 矢量开机动画《声波折叠 · 光影归位》（`TVSplashOverlayView.java` + `TVSplashPrefs.java` + `MainActivity.java`）：深/浅双主题 0ms 冷启动自适应（纯视觉静音、4K 矢量锐利仅增 ~15KB），2.8s 四段式声波唤醒→折翼音符成型与高光扫掠→`zl-musicos` 字距收紧定格→呼吸无缝淡入首页，并在偏好页提供开关与「预览暗黑版 / 预览亮色版」一键预览；② 播放页「一键收藏红心」+ 动态音质徽标（`HR/SQ/HQ`）+ 听歌模式底缘 2dp 微光进度线 + 全屏歌词顶部极淡「歌名 · 歌手」小标题与 8 秒底部提示淡出；③ 全局轻量 `TVToast`（`elevation=54` 不抢焦点）；④ 顶栏常驻「迷你正在播放胶囊」+ 方案 A 0ms 零延迟即时切页（85ms 原生微淡入 + 音乐馆重联网请求延后 160ms 配合缓存秒出）；⑤ 跨分辨率响应网格布局 `tvGridLayoutLogic.ts` 根治歌单/音乐馆/搜索歌单墙首帧闪烁；⑥ 「推荐」首页大厅重塑（Hero 进度线与音波 + 4 张真实封面快捷卡 + 12dp 出血槽去裁切 + 「换源 / 换一批」全链路焦点直达 + 热门榜单精选 + 偏好页开关与 4 槽位 10 目标自定义）；⑦ 根治弹窗按 OK 松键穿透重开 Bug（`selectDownOwnedRef` 归属守卫）并升级网格弹窗底部独立拉长「取消」按钮；⑧ 最近播放与全详情页长按 OK 支持「加入我的歌单」与单条移除，全站骨架屏、红心渐变封面与 9 个遗留组件清理）*
