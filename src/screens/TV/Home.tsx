@@ -107,7 +107,6 @@ function TVHome({ componentId }: { componentId: string }) {
   pactAcceptedRef.current = pactAccepted
   const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
   const startupTab = resolveTVStartupTab(useSettingValue('tv.startupTab'))
-  const bootAnimationEnabled = useSettingValue('tv.bootAnimation')
   const rawThemeMode = useSettingValue('tv.themeMode')
   const legacyLightTheme = useSettingValue('tv.playerLightTheme')
   const showHomeQuickCards = useSettingValue('tv.showHomeQuickCards')
@@ -394,8 +393,8 @@ function TVHome({ componentId }: { componentId: string }) {
   }, [])
 
   useEffect(() => {
-    syncBootSplashPrefs(bootAnimationEnabled, rawThemeMode, legacyLightTheme)
-  }, [bootAnimationEnabled, legacyLightTheme, rawThemeMode])
+    syncBootSplashPrefs(true, rawThemeMode, legacyLightTheme)
+  }, [legacyLightTheme, rawThemeMode])
 
   useEffect(() => {
     if (activeTab === 'home') queueFocusRefresh()

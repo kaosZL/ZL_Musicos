@@ -25,13 +25,12 @@ import {
   resolveEffectiveTVTheme,
 } from '../src/theme/tvPalette'
 
-test('偏好注册表：包含全部 12 项配置且 key 唯一无重复', () => {
+test('偏好注册表：包含全部 11 项配置且 key 唯一无重复', () => {
   const keys = TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key))
-  eq(keys.length, 12)
-  eq(new Set(keys).size, 12)
+  eq(keys.length, 11)
+  eq(new Set(keys).size, 11)
   eq(keys, [
     'tv.themeMode',
-    'tv.bootAnimation',
     'tv.fullscreenLyricSize',
     'tv.showPlayerSource',
     'tv.backgroundPlay',

@@ -22,7 +22,7 @@ import { pushTVPlayerScreen } from '@/navigation/navigation'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
-import { debugLog, previewBootAnimation, syncBootSplashPrefs } from '@/utils/nativeModules/utils'
+import { debugLog, syncBootSplashPrefs } from '@/utils/nativeModules/utils'
 import { createTVTabs } from './utils'
 import { tvText } from './labels'
 import type { TVTabPanelProps } from './tvTabShell'
@@ -46,7 +46,7 @@ import {
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
-type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.bootAnimation' | 'tv.startupTab' | 'tv.fullscreenLyricSize' | 'tv.homeQuickSlots'>
+type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.startupTab' | 'tv.fullscreenLyricSize' | 'tv.homeQuickSlots'>
 
 interface SwitchRowProps {
   groupId: string
@@ -144,7 +144,6 @@ function TVPreferences({
   const themeMode = useTVThemeMode()
   const initialThemeModeRef = useRef<TVThemeMode>(themeMode)
   const musicInfo = usePlayerMusicInfo()
-  const bootAnimationEnabled = useSettingValue('tv.bootAnimation')
   const showPlayerSource = useSettingValue('tv.showPlayerSource')
   const backgroundPlay = useSettingValue('tv.backgroundPlay')
   const showHomeQuickCards = useSettingValue('tv.showHomeQuickCards')
@@ -223,8 +222,6 @@ function TVPreferences({
   })
   const quickSlotPillRefs = useRef<FocusNode[]>([null, null, null, null])
   const notifiedQuickSlotPills = useRef<FocusNode[]>([null, null, null, null])
-  const bootAnimPillRefs = useRef<FocusNode[]>([null, null])
-  const notifiedBootAnimPills = useRef<FocusNode[]>([null, null])
   const activeTabFocus = useRef<FocusNode>(null)
   const queueFocusRefresh = useTVFocusRefresh()
   useEffect(() => {
@@ -238,14 +235,10 @@ function TVPreferences({
   const getStartupPillHandle = (tab: TVStartupTab) => (startupPillRefs.current[tab] ? findNodeHandle(startupPillRefs.current[tab]) : null)
   const getLyricSizePillHandle = (size: TVFullscreenLyricSize) => (lyricSizePillRefs.current[size] ? findNodeHandle(lyricSizePillRefs.current[size]) : null)
   const getQuickSlotPillHandle = (index: number) => (quickSlotPillRefs.current[index] ? findNodeHandle(quickSlotPillRefs.current[index]) : null)
-  const getBootAnimPillHandle = (index: number) => (bootAnimPillRefs.current[index] ? findNodeHandle(bootAnimPillRefs.current[index]) : null)
   const getItemHandle = (key?: string) => {
     if (!key) return null
     if (key === 'tv.themeMode') {
       return getThemePillHandle(themeMode) ?? getThemePillHandle('dark')
-    }
-    if (key === 'tv.bootAnimation') {
-      return getBootAnimPillHandle(0) ?? getBootAnimPillHandle(1)
     }
     if (key === 'tv.fullscreenLyricSize') {
       return getLyricSizePillHandle(fullscreenLyricSize) ?? getLyricSizePillHandle('standard')
@@ -282,7 +275,7 @@ function TVPreferences({
   }, [onRegisterScrollTop])
 
   const handleToggle = useCallback((item: TVPreferenceItem, next: boolean) => {
-    if (item.key === 'tv.themeMode' || item.key === 'tv.bootAnimation' || item.key === 'tv.startupTab' || item.key === 'tv.fullscreenLyricSize' || item.key === 'tv.homeQuickSlots') return
+    if (item.key === 'tv.themeMode' || item.key === 'tv.startupTab' || item.key === 'tv.fullscreenLyricSize' || item.key === 'tv.homeQuickSlots') return
     const patch: Partial<LX.AppSetting> = { [item.key]: next }
     updateSetting(patch)
     debugLog(`[偏好] ${item.title}: ${next ? '开启' : '关闭'}`)
@@ -290,19 +283,6 @@ function TVPreferences({
       showTVToast(next ? '已开启首页快捷入口卡片' : '已隐藏首页快捷入口卡片')
     }
   }, [])
-
-  const handleToggleBootAnimation = useCallback(() => {
-    const next = !bootAnimationEnabled
-    updateSetting({ 'tv.bootAnimation': next })
-    syncBootSplashPrefs(next, themeMode, themeMode === 'light')
-    showTVToast(next ? '已开启开机启动动画' : '已关闭开机启动动画')
-    debugLog(`[偏好] 开机启动动画: ${next ? '开启' : '关闭'}`)
-  }, [bootAnimationEnabled, themeMode])
-
-  const handlePreviewBootAnimation = useCallback(() => {
-    previewBootAnimation(palette.isLight)
-    debugLog(`[偏好] 预览开机动画（跟随当前主题: ${palette.isLight ? '浅色' : '深色'}）`)
-  }, [palette.isLight])
 
   const handleOpenQuickSlotPicker = useCallback((slotIndex: number) => {
     const currentId = homeQuickSlots[slotIndex]
@@ -347,9 +327,9 @@ function TVPreferences({
       'tv.themeMode': nextMode,
       'tv.playerLightTheme': nextMode === 'light',
     })
-    syncBootSplashPrefs(bootAnimationEnabled, nextMode, nextMode === 'light')
+    syncBootSplashPrefs(true, nextMode, nextMode === 'light')
     debugLog(`[偏好] 全局界面主题: ${nextMode}`)
-  }, [bootAnimationEnabled])
+  }, [])
 
   const handleSelectFullscreenLyricSize = useCallback((nextSize: TVFullscreenLyricSize) => {
     updateSetting({ 'tv.fullscreenLyricSize': nextSize })
@@ -439,15 +419,6 @@ function TVPreferences({
     if (!node) return
     if (notifiedQuickSlotPills.current[slotIndex] !== node) {
       notifiedQuickSlotPills.current[slotIndex] = node
-      queueFocusRefresh()
-    }
-  }
-
-  const bindBootAnimPillRef = (idx: number) => (node: FocusNode) => {
-    bootAnimPillRefs.current[idx] = node
-    if (!node) return
-    if (notifiedBootAnimPills.current[idx] !== node) {
-      notifiedBootAnimPills.current[idx] = node
       queueFocusRefresh()
     }
   }
@@ -557,93 +528,6 @@ function TVPreferences({
                                     numberOfLines={1}
                                   >
                                     {selected ? `✓ ${opt.label}` : opt.label}
-                                  </TVText>
-                                )}
-                              </Focusable>
-                            )
-                          })}
-                        </View>
-                      </View>
-                    )
-                  }
-
-                  if (item.key === 'tv.bootAnimation') {
-                    const downHandle = getItemHandle(nextKey) ?? undefined
-                    const upHandle = isFirst ? (getActiveTabHandle() ?? undefined) : (getItemHandle(prevKey) ?? undefined)
-                    const bootPills = [
-                      {
-                        id: 'toggle',
-                        label: bootAnimationEnabled ? '✓ 开机动画：已开启' : '开机动画：已关闭',
-                        active: bootAnimationEnabled,
-                        onPress: handleToggleBootAnimation,
-                      },
-                      {
-                        id: 'preview_current',
-                        label: `▶ 预览开机动画（当前${palette.isLight ? '浅色' : '深色'}）`,
-                        active: false,
-                        onPress: handlePreviewBootAnimation,
-                      },
-                    ]
-                    return (
-                      <View
-                        key={item.key}
-                        style={[
-                          styles.row,
-                          styles.startupRow,
-                          { backgroundColor: palette.cardBg, borderColor: palette.border },
-                        ]}
-                        onLayout={event => {
-                          itemBoxRef.current[item.key] = {
-                            y: event.nativeEvent.layout.y,
-                            height: event.nativeEvent.layout.height,
-                          }
-                        }}
-                      >
-                        <View style={styles.rowBody}>
-                          <TVText variant="cardTitle" color={palette.text} numberOfLines={1}>{item.title}</TVText>
-                          <TVText variant="caption" color={palette.subtext} style={styles.rowDesc} numberOfLines={2}>
-                            {item.desc}
-                          </TVText>
-                        </View>
-                        <View style={[styles.startupSegmentBar, { backgroundColor: palette.subtleBg, borderColor: palette.line }]}>
-                          {bootPills.map((pill, idx) => {
-                            const selfHandle = getBootAnimPillHandle(idx) ?? undefined
-                            const leftHandle = idx > 0 ? (getBootAnimPillHandle(idx - 1) ?? undefined) : selfHandle
-                            const rightHandle = idx < bootPills.length - 1
-                              ? (getBootAnimPillHandle(idx + 1) ?? undefined)
-                              : selfHandle
-                            return (
-                              <Focusable
-                                key={pill.id}
-                                ref={bindBootAnimPillRef(idx) as any}
-                                style={[
-                                  styles.startupSegmentPill,
-                                  { borderColor: 'transparent' },
-                                  pill.active ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
-                                ]}
-                                focusStyle={[
-                                  styles.segmentPillFocused,
-                                  { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
-                                ]}
-                                onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
-                                onPress={pill.onPress}
-                                nextFocusUp={upHandle ?? selfHandle}
-                                nextFocusDown={downHandle ?? selfHandle}
-                                nextFocusLeft={leftHandle}
-                                nextFocusRight={rightHandle}
-                              >
-                                {focused => (
-                                  <TVText
-                                    variant="caption"
-                                    color={focused ? palette.focusText : (pill.active ? palette.accentText : palette.subtext)}
-                                    style={[
-                                      styles.segmentText,
-                                      pill.active ? styles.segmentTextActive : null,
-                                      focused ? styles.segmentTextFocused : null,
-                                    ]}
-                                    numberOfLines={1}
-                                  >
-                                    {pill.label}
                                   </TVText>
                                 )}
                               </Focusable>

@@ -69,7 +69,6 @@ export const TV_STARTUP_TAB_OPTIONS: ReadonlyArray<{ id: TVStartupTab, label: st
 
 export type TVPreferenceKey =
   | 'tv.themeMode'
-  | 'tv.bootAnimation'
   | 'tv.fullscreenLyricSize'
   | 'tv.showPlayerSource'
   | 'tv.backgroundPlay'
@@ -83,7 +82,7 @@ export type TVPreferenceKey =
 
 export interface TVPreferenceItem {
   key: TVPreferenceKey
-  kind?: 'switch' | 'themeMode' | 'bootAnimation' | 'startupTab' | 'fullscreenLyricSize' | 'homeQuickSlots'
+  kind?: 'switch' | 'themeMode' | 'startupTab' | 'fullscreenLyricSize' | 'homeQuickSlots'
   title: string
   desc: string
   onLabel?: string
@@ -107,13 +106,7 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
         key: 'tv.themeMode',
         kind: 'themeMode',
         title: '全局界面主题',
-        desc: '控制整个软件（首页、音乐馆、歌单、搜索、设置与播放页）的外观模式，支持深色、浅色或跟随系统自动切换',
-      },
-      {
-        key: 'tv.bootAnimation',
-        kind: 'bootAnimation',
-        title: '开机启动动画（声波折叠 · 光影归位）',
-        desc: '冷启动播放 2.8 秒原生 60fps 矢量动画（纯视觉静音，自动跟随上方全局深/浅主题，无需单独选色）',
+        desc: '控制整个软件（含开机动画、首页、音乐馆、歌单、搜索、设置与播放页）的外观模式，支持深色、浅色或跟随系统自动切换',
       },
       {
         key: 'tv.fullscreenLyricSize',

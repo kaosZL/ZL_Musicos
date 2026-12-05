@@ -50,7 +50,7 @@ export default async() => {
   bootLog('Setting inited.')
   if (getCachedIsTV()) {
     syncBootSplashPrefs(
-      setting['tv.bootAnimation'],
+      true,
       setting['tv.themeMode'] || '',
       Boolean(setting['tv.playerLightTheme']),
     )
