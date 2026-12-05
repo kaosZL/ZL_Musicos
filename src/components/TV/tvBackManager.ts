@@ -1,5 +1,5 @@
 import { onTVRemoteEvent } from '@/utils/nativeModules/utils'
-import { exitApp } from '@/utils/tools'
+import { exitApp } from '@/core/common'
 import { isActiveTVFocusScope } from './tvFocusManager'
 
 // TV 返回键统一路由（v1.9.24 返回键收栏三连修的根治方案）。
@@ -39,6 +39,6 @@ export const startTVBackRouter = () => {
     }
     // 无消费者：走 RN 默认返回语义（= 旧的 BackHandler 全链兜底）——
     // RNN 有栈则原生弹栈，根屏则结束应用，与改造前行为完全一致
-    exitApp()
+    exitApp('TV 返回键兜底退出')
   })
 }

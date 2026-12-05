@@ -13,7 +13,7 @@ import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
-import { setComponentId, updateSetting } from '@/core/common'
+import { exitApp, setComponentId, updateSetting } from '@/core/common'
 import { COMPONENT_IDS, LIST_IDS } from '@/config/constant'
 import { togglePlay } from '@/core/player/player'
 import { getListMusics } from '@/core/list'
@@ -30,7 +30,6 @@ import type { BoardItem } from '@/store/leaderboard/state'
 import songlistState, { type ListInfoItem } from '@/store/songlist/state'
 import { useBackHandler } from '@/utils/hooks/useBackHandler'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
-import { exitApp } from '@/utils/tools'
 import { getCachedIsTV } from '@/utils/tvMode'
 import { markTVHomeReady, onTVRemoteEvent, syncBootSplashPrefs } from '@/utils/nativeModules/utils'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
@@ -499,7 +498,7 @@ function TVHome({ componentId }: { componentId: string }) {
           label: '退出应用',
           tone: 'primary',
           autoFocus: true,
-          onPress: () => { exitApp() },
+          onPress: () => { exitApp('TV 用户确认退出应用') },
         },
       ],
     })

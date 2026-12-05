@@ -223,8 +223,8 @@ function TVPreferences({
   })
   const quickSlotPillRefs = useRef<FocusNode[]>([null, null, null, null])
   const notifiedQuickSlotPills = useRef<FocusNode[]>([null, null, null, null])
-  const bootAnimPillRefs = useRef<FocusNode[]>([null, null, null])
-  const notifiedBootAnimPills = useRef<FocusNode[]>([null, null, null])
+  const bootAnimPillRefs = useRef<FocusNode[]>([null, null])
+  const notifiedBootAnimPills = useRef<FocusNode[]>([null, null])
   const activeTabFocus = useRef<FocusNode>(null)
   const queueFocusRefresh = useTVFocusRefresh()
   useEffect(() => {
@@ -299,10 +299,10 @@ function TVPreferences({
     debugLog(`[偏好] 开机启动动画: ${next ? '开启' : '关闭'}`)
   }, [bootAnimationEnabled, themeMode])
 
-  const handlePreviewBootAnimation = useCallback((isLightPreview: boolean) => {
-    previewBootAnimation(isLightPreview)
-    debugLog(`[偏好] 预览开机动画: ${isLightPreview ? '亮色' : '暗黑'}`)
-  }, [])
+  const handlePreviewBootAnimation = useCallback(() => {
+    previewBootAnimation(palette.isLight)
+    debugLog(`[偏好] 预览开机动画（跟随当前主题: ${palette.isLight ? '浅色' : '深色'}）`)
+  }, [palette.isLight])
 
   const handleOpenQuickSlotPicker = useCallback((slotIndex: number) => {
     const currentId = homeQuickSlots[slotIndex]
@@ -578,16 +578,10 @@ function TVPreferences({
                         onPress: handleToggleBootAnimation,
                       },
                       {
-                        id: 'preview_dark',
-                        label: '▶ 预览暗黑版',
+                        id: 'preview_current',
+                        label: `▶ 预览开机动画（当前${palette.isLight ? '浅色' : '深色'}）`,
                         active: false,
-                        onPress: () => { handlePreviewBootAnimation(false) },
-                      },
-                      {
-                        id: 'preview_light',
-                        label: '▶ 预览亮色版',
-                        active: false,
-                        onPress: () => { handlePreviewBootAnimation(true) },
+                        onPress: handlePreviewBootAnimation,
                       },
                     ]
                     return (

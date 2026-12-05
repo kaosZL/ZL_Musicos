@@ -221,19 +221,31 @@ public class UtilsModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void exitApp() {
-    // https://github.com/wumke/react-native-exit-app/blob/master/android/src/main/java/com/github/wumke/RNExitApp/RNExitAppModule.java
-    // android.os.Process.killProcess(android.os.Process.myPid());
-
-    // https://stackoverflow.com/questions/6330200/how-to-quit-android-application-programmatically
+    Log.d("Utils", "Exit app (full process termination)...");
+    try {
+      LanImportServer.stopServer();
+    } catch (Exception ignored) {}
     Activity currentActivity = reactContext.getCurrentActivity();
-    Log.d("Utils", "Exit app...");
     if (currentActivity == null) {
-      Log.d("Utils", "killProcess");
       android.os.Process.killProcess(android.os.Process.myPid());
-    } else {
-      currentActivity.finishAndRemoveTask();
       System.exit(0);
+      return;
     }
+    // 先在 UI 线程移除任务栈卡片，等待 120ms 让 ActivityManagerService 完成状态提交后再彻底结束进程，
+    // 既杜绝后台残留进程/音频服务，又防止系统误判崩溃自动重启 Activity。
+    currentActivity.runOnUiThread(() -> {
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+          currentActivity.finishAndRemoveTask();
+        } else {
+          currentActivity.finish();
+        }
+      } catch (Exception ignored) {}
+      new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+        android.os.Process.killProcess(android.os.Process.myPid());
+        System.exit(0);
+      }, 120);
+    });
   }
 
   @ReactMethod

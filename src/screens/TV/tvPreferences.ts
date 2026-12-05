@@ -113,7 +113,7 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
         key: 'tv.bootAnimation',
         kind: 'bootAnimation',
         title: '开机启动动画（声波折叠 · 光影归位）',
-        desc: '冷启动播放 2.8 秒原生 60fps 深/浅双主题矢量动画（纯视觉静音，自动跟随当前主题）；可在下方开关或一键预览',
+        desc: '冷启动播放 2.8 秒原生 60fps 矢量动画（纯视觉静音，自动跟随上方全局深/浅主题，无需单独选色）',
       },
       {
         key: 'tv.fullscreenLyricSize',
