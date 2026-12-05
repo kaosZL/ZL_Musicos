@@ -6,6 +6,8 @@ import TVText from '@/components/TV/TVText'
 import TVButton from '@/components/TV/TVButton'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import TVDialog, { resolveDismissedDialogRequest, type TVDialogButtonConfig, type TVDialogRequest } from '@/components/TV/TVDialog'
+import { TVRowListSkeleton } from '@/components/TV/TVSkeleton'
+import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
 import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
 import Image from '@/components/common/Image'
@@ -21,6 +23,7 @@ import { getBoardCovers, getCachedBoardCover } from '@/core/boardCovers'
 import { getListDetail as getSonglistDetail, getListDetailAll as getSonglistDetailAll } from '@/core/songlist'
 import { extractPrimarySingerName, getTVAlbumDetail } from '@/core/tvSinger'
 import { getTVUserListCovers, saveTVUserListCover } from '@/core/tvListCovers'
+import { clearTVRecentPlays, loadTVRecentPlays, subscribeTVRecentPlays } from '@/core/tvPlaybackMeta'
 import { addListMusics, createUserList, getListMusics, removeListMusics, setTempList } from '@/core/list'
 import { useMyList } from '@/store/list/hook'
 import { useSettingValue } from '@/store/setting/hook'
@@ -206,6 +209,10 @@ function TVDetail({ componentId, payload }: Props) {
         const localList = await getListMusics(payload.id)
         return { list: [...localList] as unknown as LX.Music.MusicInfoOnline[], total: localList.length, limit: 0 }
       }
+      if (payload.type === 'recent') {
+        const recent = await loadTVRecentPlays()
+        return { list: [...recent], total: recent.length, limit: 0 }
+      }
       if (payload.type === 'album') {
         const result = await getTVAlbumDetail(payload.source, payload.id, payload.album)
         return {
@@ -276,6 +283,16 @@ function TVDetail({ componentId, payload }: Props) {
     }
     global.app_event.on('myListMusicUpdate', handleMusicUpdate)
     return () => { global.app_event.off('myListMusicUpdate', handleMusicUpdate) }
+  }, [payload])
+
+  // 最近播放实时刷新
+  useEffect(() => {
+    if (payload.type !== 'recent') return
+    return subscribeTVRecentPlays(next => {
+      if (!mountedRef.current) return
+      setList([...next])
+      setTotal(next.length)
+    })
   }, [payload])
 
   const getRowKey = useCallback((item: LX.Music.MusicInfoOnline, index: number) => `${item.source}_${item.id}_${index}`, [])
@@ -419,11 +436,7 @@ function TVDetail({ componentId, payload }: Props) {
         return
       }
       await setTempList(`append_detail__${Date.now()}`, [...current, ...fresh] as LX.Music.MusicInfoOnline[])
-      setLocalDialog({
-        title: '已加入播放列表',
-        message: `已追加 ${fresh.length} 首歌曲到播放列表（共 ${current.length + fresh.length} 首）。`,
-        buttons: [{ label: '确定', tone: 'primary' }],
-      })
+      showTVToast(`已追加 ${fresh.length} 首到播放列表`, { tone: 'success' })
     } catch (err: unknown) {
       setLocalDialog({
         title: '加入失败',
@@ -441,7 +454,7 @@ function TVDetail({ componentId, payload }: Props) {
 
   // 在线榜单/歌单/专辑：收藏为本地「我的歌单」（遵循 LX Music 规范 sourceListId，避免跨平台碰撞）
   const alreadySavedList = useMemo(() => {
-    if (payload.type === 'userlist') return null
+    if (payload.type === 'userlist' || payload.type === 'recent') return null
     const expectedSourceListId = payload.type === 'board'
       ? `board__${payload.id}`
       : payload.type === 'album'
@@ -457,7 +470,7 @@ function TVDetail({ componentId, payload }: Props) {
   }, [payload, userLists])
 
   const handleCollectAsUserList = async() => {
-    if (payload.type === 'userlist' || !list.length || savingList) return
+    if (payload.type === 'userlist' || payload.type === 'recent' || !list.length || savingList) return
     if (alreadySavedList) {
       setLocalDialog({
         title: '已收藏到「我的歌单」',
@@ -509,8 +522,10 @@ function TVDetail({ componentId, payload }: Props) {
     try {
       if (isLoved) {
         await removeListMusics(LIST_IDS.LOVE, [item.id])
+        showTVToast('已取消收藏')
       } else {
         await addListMusics(LIST_IDS.LOVE, [item], 'top')
+        showTVToast('已收藏到「我的收藏」', { tone: 'love' })
       }
     } catch (err: unknown) {
       setLocalDialog({
@@ -594,7 +609,9 @@ function TVDetail({ componentId, payload }: Props) {
       ? `${tvText.musicHall}${dot}分类歌单${dot}${getSourceName(payload.source)}`
       : payload.type === 'album'
         ? `${tvText.musicHall}${dot}专辑${dot}${getSourceName(payload.source)}`
-        : `${tvText.mySonglists}${payload.source ? `${dot}${getSourceName(payload.source)}` : ''}`
+        : payload.type === 'recent'
+          ? `${tvText.recommend}${dot}最近播放`
+          : `${tvText.mySonglists}${payload.source ? `${dot}${getSourceName(payload.source)}` : ''}`
 
   const metaChips = useMemo(() => {
     const chips: string[] = []
@@ -604,6 +621,8 @@ function TVDetail({ componentId, payload }: Props) {
     else if (payload.type === 'album') {
       chips.push(`${getSourceName(payload.source)} 专辑`)
       if (payload.album.publishTime) chips.push(payload.album.publishTime)
+    } else if (payload.type === 'recent') {
+      chips.push('本地历史 · 最多 60 首')
     } else {
       chips.push(payload.id === LIST_IDS.LOVE ? '本地收藏' : '我的歌单')
     }
@@ -614,9 +633,11 @@ function TVDetail({ componentId, payload }: Props) {
   const descText = detailMeta.desc || (
     payload.type === 'board'
       ? tvText.platformHot
-      : payload.type === 'userlist'
-        ? '按 OK 播放单曲 · 长按 OK 可收藏、查看歌手、从此首起播全部或移除歌曲'
-        : tvText.selectedListDesc
+      : payload.type === 'recent'
+        ? '自动记录你最近听过的在线歌曲 · 按 OK 立即回听，长按 OK 可收藏或查看歌手'
+        : payload.type === 'userlist'
+          ? '按 OK 播放单曲 · 长按 OK 可收藏、查看歌手、从此首起播全部或移除歌曲'
+          : tvText.selectedListDesc
   )
 
   const statsText = loading
@@ -628,8 +649,9 @@ function TVDetail({ componentId, payload }: Props) {
           : 'OK 播放单曲 · 长按 OK 收藏、查看歌手或起播全部')
 
   const showRenameBtn = payload.type === 'userlist' && payload.id !== LIST_IDS.LOVE
-  const showCollectBtn = payload.type !== 'userlist'
-  const hasMiddleBtn = showCollectBtn || showRenameBtn
+  const showClearRecentBtn = payload.type === 'recent' && list.length > 0
+  const showCollectBtn = payload.type !== 'userlist' && payload.type !== 'recent'
+  const hasMiddleBtn = showCollectBtn || showRenameBtn || showClearRecentBtn
 
   const headerBackHandle = showTouchBack && headerBackRef.current ? (findNodeHandle(headerBackRef.current) ?? undefined) : undefined
   const playAllHandle = playAllFocus.getNodeHandle() ?? undefined
@@ -710,6 +732,34 @@ function TVDetail({ componentId, payload }: Props) {
                 nextFocusRight={appendAllHandle ?? middleHandle}
                 nextFocusDown={hasLowerTarget ? lowerTargetHandle : middleHandle}
               />
+            ) : showClearRecentBtn ? (
+              <TVButton
+                ref={collectFocus.ref as any}
+                label="清空记录"
+                tone="dark"
+                style={styles.actionBtn}
+                onPress={() => {
+                  setLocalDialog({
+                    title: '清空最近播放',
+                    message: '确定清空全部最近播放记录吗？（不影响已收藏歌曲和歌单）',
+                    buttons: [
+                      { label: '取消', tone: 'dark' },
+                      {
+                        label: '清空',
+                        tone: 'danger',
+                        autoFocus: true,
+                        onPress: () => {
+                          void clearTVRecentPlays().then(() => { showTVToast('已清空最近播放记录') })
+                        },
+                      },
+                    ],
+                  })
+                }}
+                nextFocusUp={headerBackHandle ?? middleHandle}
+                nextFocusLeft={playAllHandle ?? middleHandle}
+                nextFocusRight={appendAllHandle ?? middleHandle}
+                nextFocusDown={hasLowerTarget ? lowerTargetHandle : middleHandle}
+              />
             ) : null}
             <TVButton
               ref={appendAllFocus.ref as any}
@@ -756,7 +806,9 @@ function TVDetail({ componentId, payload }: Props) {
           showsVerticalScrollIndicator={false}
           removeClippedSubviews={false}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={!loading ? (
+          ListEmptyComponent={loading ? (
+            <TVRowListSkeleton count={6} rowHeight={tvSize(58)} showAvatar={false} />
+          ) : (
             <View style={styles.emptyBox}>
               {error ? (
                 <>
@@ -774,10 +826,12 @@ function TVDetail({ componentId, payload }: Props) {
                   />
                 </>
               ) : (
-                <TVText variant="meta" style={styles.empty}>{tvText.emptySonglistHint}</TVText>
+                <TVText variant="meta" style={styles.empty}>
+                  {payload.type === 'recent' ? '还没有最近播放记录，去首页听几首吧' : tvText.emptySonglistHint}
+                </TVText>
               )}
             </View>
-          ) : null}
+          )}
           ListFooterComponent={hasMore ? (
             <TVButton
               ref={bindLoadMoreRef as any}

@@ -1,4 +1,4 @@
-import { memo, type PropsWithChildren } from 'react'
+import { memo, type PropsWithChildren, type ReactNode } from 'react'
 import { ScrollView, View, type TextStyle, type ViewStyle } from 'react-native'
 import TVText from './TVText'
 import { tvSize } from '@/theme/tv'
@@ -7,18 +7,22 @@ import { useTVTheme } from '@/theme/tvTheme'
 interface Props {
   title: string
   subtitle?: string
+  headerRight?: ReactNode
   horizontal?: boolean
   style?: ViewStyle | ViewStyle[]
   contentStyle?: ViewStyle | ViewStyle[]
 }
 
-const TVShelf = ({ title, subtitle, horizontal = true, style, contentStyle, children }: PropsWithChildren<Props>) => {
+const TVShelf = ({ title, subtitle, headerRight, horizontal = true, style, contentStyle, children }: PropsWithChildren<Props>) => {
   const palette = useTVTheme()
   return (
     <View style={[styles.root, style]}>
       <View style={styles.header}>
-        <TVText variant="sectionTitle">{title}</TVText>
-        {subtitle ? <TVText variant="caption" color={palette.dimText}>{subtitle}</TVText> : null}
+        <View style={styles.headerLeft}>
+          <TVText variant="sectionTitle">{title}</TVText>
+          {subtitle ? <TVText variant="caption" color={palette.dimText} style={styles.subtitle}>{subtitle}</TVText> : null}
+        </View>
+        {headerRight ? <View style={styles.headerRight}>{headerRight}</View> : null}
       </View>
       {horizontal ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.row, contentStyle]}>
@@ -37,9 +41,25 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: tvSize(12),
     marginBottom: tvSize(14),
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: tvSize(12),
+    flexShrink: 1,
+  },
+  subtitle: {
+    flexShrink: 1,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(10),
+    flexShrink: 0,
   },
   row: {
     gap: tvSize(18),

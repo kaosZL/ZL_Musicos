@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
-import { ScrollView, View, findNodeHandle, type ViewStyle } from 'react-native'
+import { ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVHeroShelf from '@/components/TV/TVHeroShelf'
@@ -7,16 +7,24 @@ import TVShelf from '@/components/TV/TVShelf'
 import TVPosterCard from '@/components/TV/TVPosterCard'
 import TVButton from '@/components/TV/TVButton'
 import TVText from '@/components/TV/TVText'
-import type Focusable from '@/components/TV/Focusable'
-import { tvColors, tvSize } from '@/theme/tv'
+import { TVPosterShelfSkeleton } from '@/components/TV/TVSkeleton'
+import { showTVToast } from '@/components/TV/TVToast'
+import Focusable from '@/components/TV/Focusable'
+import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { setComponentId, updateSetting } from '@/core/common'
-import { COMPONENT_IDS } from '@/config/constant'
+import { COMPONENT_IDS, LIST_IDS } from '@/config/constant'
 import { togglePlay } from '@/core/player/player'
-import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
+import { getListMusics } from '@/core/list'
+import { useIsPlay, usePlayerMusicInfo, useProgress } from '@/store/player/hook'
 import { useSettingValue } from '@/store/setting/hook'
 import settingState from '@/store/setting/state'
 import { getList as getSonglist } from '@/core/songlist'
+import { getBoardsList } from '@/core/leaderboard'
+import { getBoardMetas, getCachedBoardMetas, type BoardMeta } from '@/core/boardCovers'
+import { subscribeFollowedSingers, type TVSingerSummary } from '@/core/tvSinger'
+import { subscribeTVRecentPlays } from '@/core/tvPlaybackMeta'
+import type { BoardItem } from '@/store/leaderboard/state'
 import songlistState, { type ListInfoItem } from '@/store/songlist/state'
 import { useBackHandler } from '@/utils/hooks/useBackHandler'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
@@ -33,7 +41,7 @@ import {
 } from '@/navigation/navigation'
 import { createTVTabs, getSourceName } from './utils'
 import { dot, tvText } from './labels'
-import { getData } from '@/plugins/storage'
+import { getData, saveData } from '@/plugins/storage'
 import { isTVDialogVisible, showTVDialog } from '@/components/TV/TVDialog'
 import TVPactModal, { isTVPactModalVisible } from '@/components/TV/TVPactModal'
 import {
@@ -44,7 +52,7 @@ import {
   isTVTargetRefFocused,
 } from '@/components/TV/tvFocusManager'
 import { registerTVBack } from '@/components/TV/tvBackManager'
-import TVHistory from './History'
+import TVHistory, { setPendingMusicHallTarget } from './History'
 import TVMyList from './MyList'
 import TVSearch from './Search'
 import TVPreferences from './Preferences'
@@ -87,6 +95,8 @@ function TVHome({ componentId }: { componentId: string }) {
   const palette = useTVTheme()
   const musicInfo = usePlayerMusicInfo()
   const isPlay = useIsPlay()
+  const progress = useProgress()
+  const heroProgressPercent = Math.max(0, Math.min(progress.progress * 100, 100))
   const isPlayRef = useRef(isPlay)
   isPlayRef.current = isPlay
   const pactAccepted = useSettingValue('tv.pactAccepted')
@@ -127,13 +137,37 @@ function TVHome({ componentId }: { componentId: string }) {
 
   // ── 「推荐」Tab 自身状态（保留在宿主，切走再回来零闪烁秒出） ──────────────
   const [songlists, setSonglists] = useState<ListInfoItem[]>([])
+  const [songlistsLoading, setSonglistsLoading] = useState(true)
+  const [songlistPage, setSonglistPage] = useState(1)
+  const [hotBoards, setHotBoards] = useState<BoardItem[]>([])
+  const [hotBoardsLoading, setHotBoardsLoading] = useState(true)
+  const [boardMetas, setBoardMetas] = useState<Record<string, BoardMeta>>({})
+  const [recentPlays, setRecentPlays] = useState<LX.Music.MusicInfoOnline[]>([])
+  const [followedSingers, setFollowedSingers] = useState<TVSingerSummary[]>([])
+  const [loveCount, setLoveCount] = useState(0)
   const playFocus = useTVFocusRef()
   const queueFocus = useTVFocusRef()
   const searchFocus = useTVFocusRef()
+  const quick0Focus = useTVFocusRef()
+  const quick1Focus = useTVFocusRef()
+  const quick2Focus = useTVFocusRef()
+  const quick3Focus = useTVFocusRef()
+  const switchSourceFocus = useTVFocusRef()
+  const refreshBatchFocus = useTVFocusRef()
   const firstCardFocus = useTVFocusRef()
+  const firstBoardFocus = useTVFocusRef()
   const contentScrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
   const cardRefs = useRef<FocusRefMap>({})
-  const sectionOffsetRef = useRef({ hero: 0, songlists: 0, songlistsHeight: 0 })
+  const boardCardRefs = useRef<FocusRefMap>({})
+  const sectionOffsetRef = useRef({
+    hero: 0,
+    quick: 0,
+    quickHeight: 0,
+    songlists: 0,
+    songlistsHeight: 0,
+    boards: 0,
+    boardsHeight: 0,
+  })
   const scrollYRef = useRef(0)
   const viewportHRef = useRef(0)
   const mountedRef = useRef(true)
@@ -519,12 +553,39 @@ function TVHome({ componentId }: { componentId: string }) {
     },
   }, componentId)
 
+  // 首页快捷入口实时数量订阅（最近播放 / 我的收藏 / 关注歌手）
+  useEffect(() => subscribeTVRecentPlays(setRecentPlays), [])
+  useEffect(() => subscribeFollowedSingers(setFollowedSingers), [])
+  useEffect(() => {
+    let alive = true
+    const syncLoveCount = async() => {
+      try {
+        const list = await getListMusics(LIST_IDS.LOVE)
+        if (alive) setLoveCount(list.length)
+      } catch { /* ignore */ }
+    }
+    void syncLoveCount()
+    const onMusicUpdate = (ids: string[]) => {
+      if (Array.isArray(ids) && ids.includes(LIST_IDS.LOVE)) void syncLoveCount()
+    }
+    global.app_event.on('myListMusicUpdate', onMusicUpdate)
+    return () => {
+      alive = false
+      global.app_event.off('myListMusicUpdate', onMusicUpdate)
+    }
+  }, [])
+
   // 排行榜推荐源跟随排行榜页选择（09-22 老板需求）：
   // 持久化键 tv_board_source（History 页写入），未选过时回退 sources[0]（酷我）
   const [boardSource, setBoardSource] = useState<LX.OnlineSource | null>(null)
   const readBoardSource = useCallback(() => {
     void getData<LX.OnlineSource>('tv_board_source').then(saved => {
-      if (saved && songlistState.sources.includes(saved)) setBoardSource(saved)
+      if (saved && songlistState.sources.includes(saved)) {
+        setBoardSource(prev => {
+          if (prev && prev !== saved) setSonglistPage(1)
+          return saved
+        })
+      }
     }).catch(() => { })
   }, [])
   useEffect(() => { readBoardSource() }, [readBoardSource])
@@ -536,34 +597,72 @@ function TVHome({ componentId }: { componentId: string }) {
 
   useEffect(() => {
     let mounted = true
+    setSonglistsLoading(true)
     const load = async() => {
       try {
-        const emptySonglistResult: Awaited<ReturnType<typeof getSonglist>> = {
-          list: [],
-          total: 0,
-          page: 1,
-          limit: 30,
-          maxPage: 1,
-          key: null,
-          source: songlistSource ?? 'kw',
-          tagId: '',
-          sortId: sortId ?? '',
+        if (!songlistSource || !sortId) {
+          if (mounted) setSonglists([])
+          return
         }
-        const songlistResult = songlistSource && sortId ? await getSonglist(songlistSource, '', sortId, 1) : emptySonglistResult
+        const songlistResult = await getSonglist(songlistSource, '', sortId, songlistPage)
         if (!mounted) return
+        if (!songlistResult.list.length && songlistPage > 1) {
+          setSonglistPage(1)
+          return
+        }
         setSonglists(songlistResult.list.slice(0, 12))
       } catch {
         if (!mounted) return
         setSonglists([])
+      } finally {
+        if (mounted) setSonglistsLoading(false)
       }
     }
     void load()
     return () => { mounted = false }
-  }, [songlistSource, sortId])
+  }, [songlistPage, songlistSource, sortId])
+
+  // 首页底部「热门榜单精选」：跟随当前推荐音源拉取官方榜 + 官方封面/热歌预览
+  useEffect(() => {
+    let mounted = true
+    if (!songlistSource) return
+    setHotBoardsLoading(true)
+    setBoardMetas(getCachedBoardMetas(songlistSource))
+    void getBoardsList(songlistSource).then(list => {
+      if (!mounted) return
+      setHotBoards(list.slice(0, 8))
+    }).catch(() => {
+      if (mounted) setHotBoards([])
+    }).finally(() => {
+      if (mounted) setHotBoardsLoading(false)
+    })
+    void getBoardMetas(songlistSource).then(metas => {
+      if (mounted && metas) setBoardMetas(metas)
+    }).catch(() => { })
+    return () => { mounted = false }
+  }, [songlistSource])
+
+  const handleCycleHomeSource = useCallback(() => {
+    const sources = songlistState.sources
+    if (!sources.length) return
+    const curIdx = sources.indexOf(songlistSource)
+    const nextSource = sources[(curIdx + 1) % sources.length]
+    setBoardSource(nextSource)
+    setSonglistPage(1)
+    void saveData('tv_board_source', nextSource).catch(() => { })
+    showTVToast(`推荐源已切换为 ${getSourceName(nextSource)}`)
+  }, [songlistSource])
+
+  const handleRefreshHomeSonglists = useCallback(() => {
+    setSonglistPage(prev => (prev >= 4 ? 1 : prev + 1))
+    showTVToast('已为你换一批推荐歌单')
+  }, [])
 
   // 性能关键：ref 回调必须保持稳定引用，并且只在「节点真的换了」时才触发刷新。
   const cardRefCallbacks = useRef<Record<string, (node: FocusNode) => void>>({})
   const notifiedCardNodes = useRef<Record<string, FocusNode>>({})
+  const boardCardRefCallbacks = useRef<Record<string, (node: FocusNode) => void>>({})
+  const notifiedBoardCardNodes = useRef<Record<string, FocusNode>>({})
 
   const getCardRefCallback = (key: string, syncFirst = false) => {
     const cacheKey = `${key}_${syncFirst ? 1 : 0}`
@@ -582,15 +681,44 @@ function TVHome({ componentId }: { componentId: string }) {
     }
     return callback
   }
+
+  const getBoardCardRefCallback = (key: string, syncFirst = false) => {
+    const cacheKey = `${key}_${syncFirst ? 1 : 0}`
+    let callback = boardCardRefCallbacks.current[cacheKey]
+    if (!callback) {
+      callback = (node: FocusNode) => {
+        boardCardRefs.current[key] = node
+        if (!node) return
+        const needSyncFirst = syncFirst && firstBoardFocus.ref.current !== node
+        if (needSyncFirst) firstBoardFocus.ref.current = node as any
+        const freshNode = notifiedBoardCardNodes.current[key] !== node
+        if (freshNode) notifiedBoardCardNodes.current[key] = node
+        if (freshNode || needSyncFirst) queueFocusRefresh()
+      }
+      boardCardRefCallbacks.current[cacheKey] = callback
+    }
+    return callback
+  }
+
   const getActiveTabHandle = () => (activeTabFocus.current ? findNodeHandle(activeTabFocus.current) : null)
   const getCardHandle = (key?: string | null) => (key && cardRefs.current[key] ? findNodeHandle(cardRefs.current[key]) : null)
-  const scrollToSonglists = useCallback((animated = true) => {
+  const getBoardCardHandle = (key?: string | null) => (key && boardCardRefs.current[key] ? findNodeHandle(boardCardRefs.current[key]) : null)
+
+  const scrollToSection = useCallback((section: 'quick' | 'songlists' | 'boards', animated = true) => {
     const scroller = contentScrollRef.current
     if (!scroller) return
-    const top = sectionOffsetRef.current.songlists
-    const height = sectionOffsetRef.current.songlistsHeight
+    const top = section === 'quick'
+      ? sectionOffsetRef.current.quick
+      : section === 'songlists'
+        ? sectionOffsetRef.current.songlists
+        : sectionOffsetRef.current.boards
+    const height = section === 'quick'
+      ? sectionOffsetRef.current.quickHeight
+      : section === 'songlists'
+        ? sectionOffsetRef.current.songlistsHeight
+        : sectionOffsetRef.current.boardsHeight
     const viewport = viewportHRef.current
-    const margin = tvSize(14)
+    const margin = tvSize(18)
     if (viewport > 0 && height > 0) {
       const bottom = top + height
       const y = scrollYRef.current
@@ -607,9 +735,15 @@ function TVHome({ componentId }: { componentId: string }) {
   const handleHeroFocusChange = useCallback((focused: boolean) => {
     if (focused) scrollToHero()
   }, [scrollToHero])
+  const handleQuickFocusChange = useCallback((focused: boolean) => {
+    if (focused) scrollToSection('quick')
+  }, [scrollToSection])
   const handleSonglistFocusChange = useCallback((focused: boolean) => {
-    if (focused) scrollToSonglists()
-  }, [scrollToSonglists])
+    if (focused) scrollToSection('songlists')
+  }, [scrollToSection])
+  const handleBoardFocusChange = useCallback((focused: boolean) => {
+    if (focused) scrollToSection('boards')
+  }, [scrollToSection])
 
   // 进入二级页（播放页 / 详情页 / 歌手页 / 播放列表 / 改名页）前记住原焦点，退回主壳时原位无损恢复
   useNavigationComponentDidDisappear(componentId, useCallback(() => {
@@ -646,6 +780,20 @@ function TVHome({ componentId }: { componentId: string }) {
     pushTVDetailScreen(componentId, { type: 'songlist', id: songlist.id, source: songlist.source, title: songlist.name, subtitle: songlist.desc ?? songlist.author, songlist })
   }
 
+  const openBoard = useCallback((board: BoardItem) => {
+    const meta = boardMetas[String(board.bangid)]
+    pushTVDetailScreen(componentId, {
+      type: 'board',
+      id: board.id,
+      source: songlistSource,
+      title: board.name,
+      subtitle: meta?.updateTip ? meta.updateTip : `${getSourceName(songlistSource)} 官方榜`,
+      cover: meta?.cover ?? null,
+      playCount: meta?.playCount,
+      board,
+    })
+  }, [boardMetas, componentId, songlistSource])
+
   const tabs = useMemo(
     () => createTVTabs(componentId, activeTab, handleTopTabPress),
     [activeTab, componentId, handleTopTabPress],
@@ -655,15 +803,123 @@ function TVHome({ componentId }: { componentId: string }) {
   const heroSubtitle = musicInfo.id
     ? `${musicInfo.singer || tvText.unknownSinger}${dot}${isPlay ? tvText.playing : tvText.paused}`
     : tvText.allMusicDesc
+  const topRisingBoard = useMemo(
+    () => hotBoards.find(b => /飙升|热歌|流行|新歌/.test(b.name)) ?? hotBoards[0] ?? null,
+    [hotBoards],
+  )
   const hasSonglists = songlists.length > 0
-  const heroNextDownHandle = hasSonglists ? (firstCardFocus.getNodeHandle() ?? undefined) : undefined
+  const hasHotBoards = hotBoards.length > 0
   const playHandle = playFocus.getNodeHandle() ?? undefined
   const queueHandle = queueFocus.getNodeHandle() ?? undefined
   const searchHandle = searchFocus.getNodeHandle() ?? undefined
+  const quick0Handle = quick0Focus.getNodeHandle() ?? undefined
+  const quick1Handle = quick1Focus.getNodeHandle() ?? undefined
+  const quick2Handle = quick2Focus.getNodeHandle() ?? undefined
+  const quick3Handle = quick3Focus.getNodeHandle() ?? undefined
+  const switchSourceHandle = switchSourceFocus.getNodeHandle() ?? undefined
+  const refreshBatchHandle = refreshBatchFocus.getNodeHandle() ?? undefined
+  const firstSonglistHandle = hasSonglists ? (firstCardFocus.getNodeHandle() ?? undefined) : undefined
+  const firstBoardHandle = hasHotBoards ? (firstBoardFocus.getNodeHandle() ?? undefined) : undefined
 
   const handlePendingSearchConsumed = useCallback(() => {
     setPendingSearchKeyword(null)
   }, [])
+
+  const quickEntries = useMemo(() => ([
+    {
+      id: 'recent',
+      ref: quick0Focus.ref,
+      handle: quick0Handle,
+      icon: '↺',
+      title: '最近播放',
+      subtitle: recentPlays.length > 0 ? `${recentPlays.length} 首历史记录` : '听过的歌都在这里',
+      accentBg: palette.isLight ? 'rgba(79,70,229,0.12)' : 'rgba(99,102,241,0.22)',
+      accentColor: palette.isLight ? '#4338CA' : '#A5B4FC',
+      upHandle: playHandle,
+      onPress: () => {
+        pushTVDetailScreen(componentId, {
+          type: 'recent',
+          id: 'tv_recent_plays',
+          title: '最近播放',
+          subtitle: '最近听过的歌曲',
+        })
+      },
+    },
+    {
+      id: 'love',
+      ref: quick1Focus.ref,
+      handle: quick1Handle,
+      icon: '♥',
+      title: '我的收藏',
+      subtitle: loveCount > 0 ? `${loveCount} 首红心歌曲` : '珍藏喜欢的旋律',
+      accentBg: palette.isLight ? 'rgba(225,29,72,0.12)' : 'rgba(255,77,109,0.22)',
+      accentColor: palette.isLight ? '#E11D48' : '#FF7A94',
+      upHandle: playHandle,
+      onPress: () => {
+        pushTVDetailScreen(componentId, {
+          type: 'userlist',
+          id: LIST_IDS.LOVE,
+          title: '我的收藏',
+          subtitle: '收藏',
+          userlist: { id: LIST_IDS.LOVE, name: '我的收藏', locationUpdateTime: null } as unknown as LX.List.UserListInfo,
+        })
+      },
+    },
+    {
+      id: 'followed_singers',
+      ref: quick2Focus.ref,
+      handle: quick2Handle,
+      icon: '★',
+      title: '关注歌手',
+      subtitle: followedSingers.length > 0 ? `${followedSingers.length} 位已关注` : '去发现喜欢的歌手',
+      accentBg: palette.isLight ? 'rgba(2,132,199,0.12)' : 'rgba(56,189,248,0.20)',
+      accentColor: palette.isLight ? '#0284C7' : '#7DD3FC',
+      upHandle: queueHandle ?? playHandle,
+      onPress: () => {
+        setPendingMusicHallTarget({ tab: 'singer', singerFilter: followedSingers.length > 0 ? 'followed' : 'hot' })
+        switchActiveTab('new', { focusContent: true })
+      },
+    },
+    {
+      id: 'rising_chart',
+      ref: quick3Focus.ref,
+      handle: quick3Handle,
+      icon: '▲',
+      title: '飙升热榜',
+      subtitle: topRisingBoard ? topRisingBoard.name : '实时流行风向',
+      accentBg: palette.isLight ? 'rgba(217,119,6,0.12)' : 'rgba(245,196,81,0.20)',
+      accentColor: palette.isLight ? '#B45309' : '#FCD34D',
+      upHandle: searchHandle ?? queueHandle ?? playHandle,
+      onPress: () => {
+        if (topRisingBoard) {
+          openBoard(topRisingBoard)
+          return
+        }
+        setPendingMusicHallTarget({ tab: 'rank' })
+        switchActiveTab('new', { focusContent: true })
+      },
+    },
+  ]), [
+    componentId,
+    followedSingers.length,
+    loveCount,
+    openBoard,
+    palette.isLight,
+    playHandle,
+    queueHandle,
+    quick0Focus.ref,
+    quick0Handle,
+    quick1Focus.ref,
+    quick1Handle,
+    quick2Focus.ref,
+    quick2Handle,
+    quick3Focus.ref,
+    quick3Handle,
+    recentPlays.length,
+    searchHandle,
+    switchActiveTab,
+    topRisingBoard,
+  ])
 
   return (
     <View style={styles.screenRoot}>
@@ -677,6 +933,7 @@ function TVHome({ componentId }: { componentId: string }) {
           onActiveTabReady={queueFocusRefresh}
           onTabFocus={handleTopTabFocus}
           onTabBlur={handleTopTabBlur}
+          onOpenPlayer={() => { pushTVPlayerScreen(componentId) }}
           disablePressBlur
           blockDownOnInactiveTabs
           jsPreferredActiveTab
@@ -691,14 +948,92 @@ function TVHome({ componentId }: { componentId: string }) {
             onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
           >
             <View onLayout={event => { sectionOffsetRef.current.hero = event.nativeEvent.layout.y }}>
-              <TVHeroShelf kicker={tvText.todayRecommend} title={heroTitle} subtitle={heroSubtitle} image={musicInfo.pic}>
-                <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '查看详情' : tvText.viewSonglists} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => {
+              <TVHeroShelf
+                kicker={musicInfo.id ? (isPlay ? '正在播放' : '已暂停') : tvText.todayRecommend}
+                title={heroTitle}
+                subtitle={heroSubtitle}
+                image={musicInfo.pic}
+                isPlaying={isPlay}
+                progressPercent={musicInfo.id ? heroProgressPercent : undefined}
+              >
+                <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '查看详情' : tvText.viewSonglists} tone="dark" onTVFocusChange={handleHeroFocusChange} onPress={() => {
                   if (musicInfo.id) { pushTVPlayerScreen(componentId); return }
                   switchActiveTab('mylist', { focusContent: true })
-                }} nextFocusUp={getActiveTabHandle() ?? playHandle} nextFocusLeft={playHandle} nextFocusRight={queueHandle ?? searchHandle ?? playHandle} nextFocusDown={hasSonglists ? heroNextDownHandle : playHandle} />
-                <TVButton ref={queueFocus.ref as any} label={tvText.playlist} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => { pushTVQueueScreen(componentId) }} nextFocusUp={getActiveTabHandle() ?? queueHandle} nextFocusLeft={playHandle ?? queueHandle} nextFocusRight={searchHandle ?? queueHandle} nextFocusDown={hasSonglists ? heroNextDownHandle : queueHandle} />
-                <TVButton ref={searchFocus.ref as any} label={tvText.searchSong} tone="dark" onFocus={() => { scrollToHero() }} onTVFocusChange={handleHeroFocusChange} onPress={() => { switchActiveTab('search', { focusContent: true }) }} nextFocusUp={getActiveTabHandle() ?? searchHandle} nextFocusLeft={queueHandle ?? playHandle ?? searchHandle} nextFocusRight={searchHandle} nextFocusDown={hasSonglists ? heroNextDownHandle : searchHandle} />
+                }} nextFocusUp={getActiveTabHandle() ?? playHandle} nextFocusLeft={playHandle} nextFocusRight={queueHandle ?? searchHandle ?? playHandle} nextFocusDown={quick0Handle ?? switchSourceHandle ?? firstSonglistHandle ?? playHandle} />
+                <TVButton ref={queueFocus.ref as any} label={tvText.playlist} tone="dark" onTVFocusChange={handleHeroFocusChange} onPress={() => { pushTVQueueScreen(componentId) }} nextFocusUp={getActiveTabHandle() ?? queueHandle} nextFocusLeft={playHandle ?? queueHandle} nextFocusRight={searchHandle ?? queueHandle} nextFocusDown={quick1Handle ?? quick0Handle ?? switchSourceHandle ?? firstSonglistHandle ?? queueHandle} />
+                <TVButton ref={searchFocus.ref as any} label={tvText.searchSong} tone="dark" onTVFocusChange={handleHeroFocusChange} onPress={() => { switchActiveTab('search', { focusContent: true }) }} nextFocusUp={getActiveTabHandle() ?? searchHandle} nextFocusLeft={queueHandle ?? playHandle ?? searchHandle} nextFocusRight={searchHandle} nextFocusDown={quick2Handle ?? quick0Handle ?? switchSourceHandle ?? firstSonglistHandle ?? searchHandle} />
               </TVHeroShelf>
+            </View>
+
+            <View
+              style={styles.quickRow}
+              onLayout={event => {
+                sectionOffsetRef.current.quick = event.nativeEvent.layout.y
+                sectionOffsetRef.current.quickHeight = event.nativeEvent.layout.height
+              }}
+            >
+              {quickEntries.map((entry, idx) => {
+                const selfHandle = entry.handle
+                const leftHandle = idx > 0 ? (quickEntries[idx - 1].handle ?? selfHandle) : selfHandle
+                const rightHandle = idx < quickEntries.length - 1 ? (quickEntries[idx + 1].handle ?? selfHandle) : selfHandle
+                const downHandle = idx <= 1
+                  ? (firstSonglistHandle ?? switchSourceHandle ?? firstBoardHandle ?? selfHandle)
+                  : idx === 2
+                    ? (switchSourceHandle ?? firstSonglistHandle ?? firstBoardHandle ?? selfHandle)
+                    : (refreshBatchHandle ?? switchSourceHandle ?? firstSonglistHandle ?? firstBoardHandle ?? selfHandle)
+                return (
+                  <Focusable
+                    key={entry.id}
+                    ref={entry.ref as any}
+                    style={[
+                      styles.quickCard,
+                      {
+                        backgroundColor: palette.cardBg,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                    focusStyle={[
+                      styles.quickCardFocused,
+                      {
+                        backgroundColor: palette.focusSurfaceBg,
+                        borderColor: palette.focusSurfaceBorder,
+                      },
+                    ]}
+                    onTVFocusChange={handleQuickFocusChange}
+                    onPress={entry.onPress}
+                    nextFocusUp={entry.upHandle ?? getActiveTabHandle() ?? selfHandle}
+                    nextFocusLeft={leftHandle}
+                    nextFocusRight={rightHandle}
+                    nextFocusDown={downHandle}
+                  >
+                    {focused => (
+                      <>
+                        <View style={[styles.quickIconCircle, { backgroundColor: entry.accentBg }]}>
+                          <TVText variant="cardTitle" color={entry.accentColor} style={styles.quickIconText}>{entry.icon}</TVText>
+                        </View>
+                        <View style={styles.quickCopy}>
+                          <TVText
+                            variant="cardTitle"
+                            color={focused ? palette.focusSurfaceText : palette.text}
+                            style={[styles.quickTitle, focused ? styles.quickTitleFocused : null]}
+                            numberOfLines={1}
+                          >
+                            {entry.title}
+                          </TVText>
+                          <TVText
+                            variant="caption"
+                            color={focused ? palette.focusSurfaceSubtext : palette.subtext}
+                            style={styles.quickSubtitle}
+                            numberOfLines={1}
+                          >
+                            {entry.subtitle}
+                          </TVText>
+                        </View>
+                      </>
+                    )}
+                  </Focusable>
+                )
+              })}
             </View>
 
             <View onLayout={event => {
@@ -706,14 +1041,139 @@ function TVHome({ componentId }: { componentId: string }) {
               sectionOffsetRef.current.songlistsHeight = event.nativeEvent.layout.height
             }}
             >
-              <TVShelf title={tvText.recommendSonglist} subtitle={songlistSource ? `${getSourceName(songlistSource)}` : tvText.loading}>
-                {songlists.map((item, index) => {
-                  const key = `songlist_${item.source}_${item.id}`
-                  const nextKey = songlists[index + 1] ? `songlist_${songlists[index + 1].source}_${songlists[index + 1].id}` : null
-                  const prevKey = songlists[index - 1] ? `songlist_${songlists[index - 1].source}_${songlists[index - 1].id}` : null
-                  const selfHandle = getCardHandle(key) ?? undefined
-                  return <TVPosterCard key={key} ref={getCardRefCallback(key, index === 0) as any} title={item.name} subtitle={item.author || tvText.songlist} meta={item.play_count ? `${item.play_count}` : tvText.openSonglist} image={item.img} size="medium" tint={index % 2 ? tvColors.purple : tvColors.primary} onFocus={() => { scrollToSonglists() }} onTVFocusChange={handleSonglistFocusChange} onPress={() => { openSonglist(item) }} nextFocusUp={playHandle ?? getActiveTabHandle() ?? selfHandle} nextFocusLeft={getCardHandle(prevKey) ?? selfHandle} nextFocusRight={getCardHandle(nextKey) ?? selfHandle} nextFocusDown={selfHandle} />
-                })}
+              <TVShelf
+                title={tvText.recommendSonglist}
+                subtitle={songlistSource ? `${getSourceName(songlistSource)} · 第 ${songlistPage} 批` : tvText.loading}
+                headerRight={(
+                  <>
+                    <Focusable
+                      ref={switchSourceFocus.ref as any}
+                      style={[styles.shelfPill, { backgroundColor: palette.pillBg, borderColor: palette.border }]}
+                      focusStyle={[styles.shelfPillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
+                      onTVFocusChange={handleSonglistFocusChange}
+                      onPress={handleCycleHomeSource}
+                      nextFocusUp={quick2Handle ?? quick0Handle ?? playHandle ?? switchSourceHandle}
+                      nextFocusLeft={switchSourceHandle}
+                      nextFocusRight={refreshBatchHandle ?? switchSourceHandle}
+                      nextFocusDown={firstSonglistHandle ?? firstBoardHandle ?? switchSourceHandle}
+                    >
+                      {focused => (
+                        <TVText
+                          variant="caption"
+                          color={focused ? palette.focusText : palette.accentText}
+                          style={[styles.shelfPillText, focused ? styles.quickTitleFocused : null]}
+                        >
+                          {`音源：${getSourceName(songlistSource)} ⇄`}
+                        </TVText>
+                      )}
+                    </Focusable>
+                    <Focusable
+                      ref={refreshBatchFocus.ref as any}
+                      style={[styles.shelfPill, { backgroundColor: palette.pillBg, borderColor: palette.border }]}
+                      focusStyle={[styles.shelfPillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
+                      onTVFocusChange={handleSonglistFocusChange}
+                      onPress={handleRefreshHomeSonglists}
+                      nextFocusUp={quick3Handle ?? quick0Handle ?? playHandle ?? refreshBatchHandle}
+                      nextFocusLeft={switchSourceHandle ?? refreshBatchHandle}
+                      nextFocusRight={refreshBatchHandle}
+                      nextFocusDown={firstSonglistHandle ?? firstBoardHandle ?? refreshBatchHandle}
+                    >
+                      {focused => (
+                        <TVText
+                          variant="caption"
+                          color={focused ? palette.focusText : palette.text}
+                          style={[styles.shelfPillText, focused ? styles.quickTitleFocused : null]}
+                        >
+                          ↻ 换一批
+                        </TVText>
+                      )}
+                    </Focusable>
+                  </>
+                )}
+              >
+                {songlistsLoading && !songlists.length ? (
+                  <TVPosterShelfSkeleton count={5} />
+                ) : (
+                  songlists.map((item, index) => {
+                    const key = `songlist_${item.source}_${item.id}`
+                    const nextKey = songlists[index + 1] ? `songlist_${songlists[index + 1].source}_${songlists[index + 1].id}` : null
+                    const prevKey = songlists[index - 1] ? `songlist_${songlists[index - 1].source}_${songlists[index - 1].id}` : null
+                    const selfHandle = getCardHandle(key) ?? undefined
+                    const upHandle = index === 0
+                      ? (quick0Handle ?? switchSourceHandle ?? playHandle ?? selfHandle)
+                      : index === 1
+                        ? (quick1Handle ?? quick0Handle ?? switchSourceHandle ?? selfHandle)
+                        : index === 2
+                          ? (switchSourceHandle ?? quick2Handle ?? selfHandle)
+                          : (refreshBatchHandle ?? switchSourceHandle ?? quick3Handle ?? selfHandle)
+                    return (
+                      <TVPosterCard
+                        key={key}
+                        ref={getCardRefCallback(key, index === 0) as any}
+                        title={item.name}
+                        subtitle={item.author || tvText.songlist}
+                        meta={item.play_count ? `${item.play_count}` : tvText.openSonglist}
+                        badge={item.play_count ? `♪ ${item.play_count}` : undefined}
+                        image={item.img}
+                        size="medium"
+                        tint={index % 2 ? tvColors.purple : tvColors.primary}
+                        onTVFocusChange={handleSonglistFocusChange}
+                        onPress={() => { openSonglist(item) }}
+                        nextFocusUp={upHandle}
+                        nextFocusLeft={getCardHandle(prevKey) ?? selfHandle}
+                        nextFocusRight={getCardHandle(nextKey) ?? selfHandle}
+                        nextFocusDown={firstBoardHandle ?? selfHandle}
+                      />
+                    )
+                  })
+                )}
+              </TVShelf>
+            </View>
+
+            <View onLayout={event => {
+              sectionOffsetRef.current.boards = event.nativeEvent.layout.y
+              sectionOffsetRef.current.boardsHeight = event.nativeEvent.layout.height
+            }}
+            >
+              <TVShelf
+                title="热门榜单精选"
+                subtitle={songlistSource ? `${getSourceName(songlistSource)} 官方实时榜` : tvText.loading}
+              >
+                {hotBoardsLoading && !hotBoards.length ? (
+                  <TVPosterShelfSkeleton count={5} />
+                ) : (
+                  hotBoards.map((board, index) => {
+                    const key = `home_board_${songlistSource}_${board.id}`
+                    const prevKey = hotBoards[index - 1] ? `home_board_${songlistSource}_${hotBoards[index - 1].id}` : null
+                    const nextKey = hotBoards[index + 1] ? `home_board_${songlistSource}_${hotBoards[index + 1].id}` : null
+                    const selfHandle = getBoardCardHandle(key) ?? undefined
+                    const meta = boardMetas[String(board.bangid)]
+                    const boardTints = ['#C43E7A', '#1F8E80', '#2E74CE', '#CC4F39', '#6D4FD1', '#B87B1E']
+                    const firstTrack = meta?.tracks?.[0]
+                    const firstTrackLabel = firstTrack
+                      ? `1. ${firstTrack.name}${firstTrack.singer ? ` · ${firstTrack.singer}` : ''}`
+                      : '热歌风向'
+                    return (
+                      <TVPosterCard
+                        key={key}
+                        ref={getBoardCardRefCallback(key, index === 0) as any}
+                        title={board.name}
+                        subtitle={meta?.updateTip ? meta.updateTip : `${getSourceName(songlistSource)} 官方榜`}
+                        meta={firstTrackLabel}
+                        badge={meta?.playCount ? `🎧 ${meta.playCount}` : undefined}
+                        image={meta?.cover ?? null}
+                        size="medium"
+                        tint={boardTints[index % boardTints.length]}
+                        onTVFocusChange={handleBoardFocusChange}
+                        onPress={() => { openBoard(board) }}
+                        nextFocusUp={firstSonglistHandle ?? switchSourceHandle ?? quick0Handle ?? selfHandle}
+                        nextFocusLeft={getBoardCardHandle(prevKey) ?? selfHandle}
+                        nextFocusRight={getBoardCardHandle(nextKey) ?? selfHandle}
+                        nextFocusDown={selfHandle}
+                      />
+                    )
+                  })
+                )}
               </TVShelf>
             </View>
             <View style={styles.bottomSpace} />
@@ -784,8 +1244,70 @@ function TVHome({ componentId }: { componentId: string }) {
   )
 }
 
-const styles: Record<string, ViewStyle | any> = {
+const styles: Record<string, ViewStyle | TextStyle | any> = {
   screenRoot: { flex: 1 },
+  quickRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: tvSize(16),
+    marginTop: tvSize(22),
+  },
+  quickCard: {
+    flex: 1,
+    minHeight: tvSize(84),
+    borderRadius: tvTokens.radiusLg,
+    paddingHorizontal: tvSize(18),
+    paddingVertical: tvSize(14),
+    borderWidth: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(14),
+  },
+  quickCardFocused: {
+    transform: [{ scale: 1.03 }],
+  },
+  quickIconCircle: {
+    width: tvSize(46),
+    height: tvSize(46),
+    borderRadius: tvSize(23),
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  quickIconText: {
+    fontSize: tvFont(21),
+    fontWeight: '900',
+  },
+  quickCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: tvSize(4),
+  },
+  quickTitle: {
+    fontSize: tvFont(18),
+    fontWeight: '800',
+  },
+  quickTitleFocused: {
+    fontWeight: '900',
+  },
+  quickSubtitle: {
+    fontSize: tvFont(13),
+  },
+  shelfPill: {
+    minHeight: tvSize(34),
+    paddingHorizontal: tvSize(14),
+    borderRadius: 999,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shelfPillFocused: {
+    transform: [{ scale: 1.04 }],
+  },
+  shelfPillText: {
+    fontSize: tvFont(13),
+    fontWeight: '800',
+  },
   bottomSpace: { height: 60 },
   buildMark: { position: 'absolute', right: tvSize(10), bottom: tvSize(6) },
 }

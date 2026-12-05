@@ -1,11 +1,14 @@
 import { forwardRef, memo, useEffect, useRef, type ComponentProps, type ComponentRef, type MutableRefObject } from 'react'
-import { View, findNodeHandle, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native'
+import { View, findNodeHandle, useWindowDimensions, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import Image from '@/components/common/Image'
 import Focusable from './Focusable'
 import TVText from './TVText'
 import TVTouchBackButton from './TVTouchBackButton'
+import TVEqualizerBars from './TVEqualizerBars'
 import { useSettingValue } from '@/store/setting/hook'
+import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
 import { blurActiveTVTarget } from './tvFocusManager'
-import { tvSize, tvTokens } from '@/theme/tv'
+import { tvFont, tvSize, tvTokens } from '@/theme/tv'
 import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 export interface TVTabItem {
@@ -37,6 +40,8 @@ interface Props {
   blockDownOnInactiveTabs?: boolean
   /** 将当前激活 Tab 标记为 JS 焦点引擎安全兜底 preferred（防止空焦时误落第 0 项「推荐」） */
   jsPreferredActiveTab?: boolean
+  /** 顶栏右侧常驻「迷你正在播放胶囊」点击回调（有在播曲目时自动显现，任意主页面一键直达播放页） */
+  onOpenPlayer?: () => void
 }
 
 const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children'> & { item: TVTabItem, active?: boolean, compact?: boolean, disablePressBlur?: boolean, palette: TVPalette }>(({ item, active, compact, disablePressBlur, palette, ...props }, ref) => (
@@ -90,13 +95,21 @@ const TVTopTabs = ({
   disablePressBlur,
   blockDownOnInactiveTabs,
   jsPreferredActiveTab,
+  onOpenPlayer,
 }: Props) => {
   const showTouchBack = useSettingValue('tv.showTouchBackButton')
+  const musicInfo = usePlayerMusicInfo()
+  const isPlay = useIsPlay()
   const palette = useTVTheme()
   const { width: screenWidth } = useWindowDimensions()
-  const compactNav = screenWidth < 920
+  const compactNav = screenWidth < 960
+  const showNowPlayingPill = Boolean(onOpenPlayer && musicInfo.id)
+  const compactNowPlaying = screenWidth < 1080
+  const iconOnlyNowPlaying = screenWidth < 860
   const hideBrandForBack = !!backComponentId && showTouchBack && screenWidth < 900
   const tabRefs = useRef<Record<string, TabNode>>({})
+  const nowPlayingRef = useRef<TabNode>(null)
+  const readyNowPlayingRef = useRef<TabNode>(null)
   // 已通知过 onActiveTabReady 的节点，用于去重。
   // 下面的 ref 是内联函数，React 每次提交都会先以 null、再以节点调用它；
   // 若无条件通知，onActiveTabReady（各屏传的都是 queueFocusRefresh）就会
@@ -121,6 +134,19 @@ const TVTopTabs = ({
     const node = tabRefs.current[item.id]
     return node ? findNodeHandle(node) : null
   }
+  const nowPlayingHandle = showNowPlayingPill && nowPlayingRef.current
+    ? (findNodeHandle(nowPlayingRef.current) ?? undefined)
+    : undefined
+  const lastTabHandle = getHandle(items.length - 1) ?? undefined
+
+  useEffect(() => {
+    if (!showNowPlayingPill && readyNowPlayingRef.current) {
+      readyNowPlayingRef.current = null
+      nowPlayingRef.current = null
+      if (tabRefsMap) delete tabRefsMap.current.__nowPlaying__
+      onActiveTabReady?.()
+    }
+  }, [onActiveTabReady, showNowPlayingPill, tabRefsMap])
 
   return (
     <View style={[styles.root, compactNav ? styles.rootCompact : null]}>
@@ -165,11 +191,70 @@ const TVTopTabs = ({
               }}
               nextFocusUp={selfHandle}
               nextFocusLeft={getHandle(index - 1) ?? selfHandle}
-              nextFocusRight={getHandle(index + 1) ?? selfHandle}
+              nextFocusRight={getHandle(index + 1) ?? (index === items.length - 1 ? nowPlayingHandle : undefined) ?? selfHandle}
               nextFocusDown={blockDownOnInactiveTabs && !isActive ? selfHandle : nextFocusDown}
             />
           )
         })}
+        {showNowPlayingPill ? (
+          <Focusable
+            ref={(node: TabNode) => {
+              nowPlayingRef.current = node
+              if (tabRefsMap) tabRefsMap.current.__nowPlaying__ = node
+              if (node && readyNowPlayingRef.current !== node) {
+                readyNowPlayingRef.current = node
+                onActiveTabReady?.()
+              }
+            }}
+            style={[
+              styles.nowPlayingPill,
+              compactNowPlaying ? styles.nowPlayingPillCompact : null,
+              iconOnlyNowPlaying ? styles.nowPlayingPillIconOnly : null,
+              {
+                backgroundColor: palette.isLight ? 'rgba(0,122,255,0.10)' : 'rgba(255,255,255,0.10)',
+                borderColor: palette.isLight ? 'rgba(0,122,255,0.28)' : 'rgba(255,255,255,0.20)',
+              },
+            ]}
+            focusStyle={[
+              styles.nowPlayingPillFocused,
+              { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
+            ]}
+            onPress={() => {
+              if (!disablePressBlur) blurActiveTVTarget()
+              onOpenPlayer?.()
+            }}
+            nextFocusUp={nowPlayingHandle}
+            nextFocusLeft={lastTabHandle ?? nowPlayingHandle}
+            nextFocusRight={nowPlayingHandle}
+            nextFocusDown={nextFocusDown ?? nowPlayingHandle}
+          >
+            {focused => (
+              <>
+                <View style={[styles.nowPlayingCoverWrap, { backgroundColor: palette.coverSurface, borderColor: focused ? palette.focusBorder : palette.border }]}>
+                  {musicInfo.pic
+                    ? <Image url={musicInfo.pic} style={styles.nowPlayingCover as ImageStyle} resizeMode="cover" />
+                    : <TVText variant="caption" color={focused ? palette.focusText : palette.accentText} style={styles.nowPlayingGlyph}>♪</TVText>}
+                </View>
+                {!iconOnlyNowPlaying ? (
+                  <TVText
+                    variant="caption"
+                    color={focused ? palette.focusText : palette.text}
+                    style={[styles.nowPlayingTitle, focused ? styles.tabTextFocused : null]}
+                    numberOfLines={1}
+                    allowFontScaling={false}
+                  >
+                    {musicInfo.name || '正在播放'}
+                  </TVText>
+                ) : null}
+                <TVEqualizerBars
+                  playing={isPlay}
+                  color={focused ? palette.focusText : palette.accent}
+                  height={tvSize(13)}
+                />
+              </>
+            )}
+          </Focusable>
+        ) : null}
       </View>
     </View>
   )
@@ -188,7 +273,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     gap: tvSize(10),
   },
   brandWrap: {
-    minWidth: tvSize(172),
+    minWidth: tvSize(132),
     flexDirection: 'row',
     alignItems: 'center',
     gap: tvSize(10),
@@ -239,6 +324,53 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   tabTextFocused: {
     fontWeight: '900',
+  },
+  nowPlayingPill: {
+    height: tvSize(44),
+    maxWidth: tvSize(224),
+    marginLeft: tvSize(8),
+    paddingLeft: tvSize(6),
+    paddingRight: tvSize(13),
+    borderRadius: tvTokens.radiusPill,
+    borderWidth: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(8),
+    flexShrink: 1,
+  },
+  nowPlayingPillCompact: {
+    maxWidth: tvSize(184),
+    marginLeft: tvSize(4),
+  },
+  nowPlayingPillIconOnly: {
+    maxWidth: tvSize(78),
+    paddingRight: tvSize(10),
+  },
+  nowPlayingPillFocused: {
+    transform: [{ scale: 1.05 }],
+  },
+  nowPlayingCoverWrap: {
+    width: tvSize(30),
+    height: tvSize(30),
+    borderRadius: tvSize(15),
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  nowPlayingCover: {
+    width: '100%',
+    height: '100%',
+  },
+  nowPlayingGlyph: {
+    fontSize: tvFont(13),
+    fontWeight: '900',
+  },
+  nowPlayingTitle: {
+    fontSize: tvFont(14),
+    fontWeight: '700',
+    flexShrink: 1,
   },
 }
 

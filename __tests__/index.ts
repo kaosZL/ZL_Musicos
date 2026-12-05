@@ -14,5 +14,6 @@ import './tvPlayerCoda.test'
 import './tvSonglistImport.test'
 import './tvTabShellLogic.test'
 import './tvSearchSonglist.test'
+import './tvPlaybackMeta.test'
 
 void run()

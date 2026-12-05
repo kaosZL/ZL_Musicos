@@ -7,6 +7,8 @@ import TVButton from '@/components/TV/TVButton'
 import TVPosterCard from '@/components/TV/TVPosterCard'
 import Focusable from '@/components/TV/Focusable'
 import { showTVDialog } from '@/components/TV/TVDialog'
+import { TVPosterGridSkeleton } from '@/components/TV/TVSkeleton'
+import { showTVToast } from '@/components/TV/TVToast'
 import Image from '@/components/common/Image'
 import searchMusicState from '@/store/search/music/state'
 import leaderboardState, { type BoardItem } from '@/store/leaderboard/state'
@@ -101,6 +103,13 @@ interface TagOption {
 
 // 记住上次在音乐馆浏览的子分类（排行 / 歌手 / 分类歌单），切走顶栏再回来保留上下文
 let lastHallTabCache: MusicHallTab = 'rank'
+let pendingHallTarget: { tab: MusicHallTab, singerFilter?: SingerFilterId } | null = null
+
+/** 供首页快捷入口直达音乐馆指定子页（如「关注歌手」→ 歌手 Tab + 我的关注） */
+export const setPendingMusicHallTarget = (target: { tab: MusicHallTab, singerFilter?: SingerFilterId }) => {
+  pendingHallTarget = target
+  lastHallTabCache = target.tab
+}
 
 function TVHistory({
   componentId,
@@ -111,7 +120,7 @@ function TVHistory({
 }: TVTabPanelProps) {
   const palette = useTVTheme()
   const currentMusicInfo = usePlayerMusicInfo()
-  const [hallTab, setHallTab] = useState<MusicHallTab>(() => lastHallTabCache)
+  const [hallTab, setHallTab] = useState<MusicHallTab>(() => pendingHallTarget?.tab ?? lastHallTabCache)
 
   // 平台源选择（09-22 老板需求：记住上次选的源，首页推荐架联动跟随）
   const sourceOptions = useMemo(() => searchMusicState.sources.filter(s => s !== 'all'), [])
@@ -132,7 +141,11 @@ function TVHistory({
   const [boardMetas, setBoardMetas] = useState<Record<string, BoardMeta>>(() => (boardSource ? getCachedBoardMetas(boardSource) : {}))
 
   // ── Tab 2: 歌手 ──────────────────────────────────────────────────────────
-  const [singerFilter, setSingerFilter] = useState<SingerFilterId>('hot')
+  const [singerFilter, setSingerFilter] = useState<SingerFilterId>(() => {
+    const initial = pendingHallTarget?.singerFilter ?? 'hot'
+    pendingHallTarget = null
+    return initial
+  })
   const [singers, setSingers] = useState<TVSingerSummary[]>([])
   const [singerPage, setSingerPage] = useState(1)
   const [singerHasMore, setSingerHasMore] = useState(false)
@@ -546,6 +559,7 @@ function TVHistory({
               ? followedSingers.filter((_, idx) => idx !== removedIdx)
               : null
             void toggleFollowSinger(singer).then(() => {
+              showTVToast(followed ? `已取消关注 ${singer.name}` : `已关注 ${singer.name}`, { tone: followed ? 'default' : 'love' })
               if (!mountedRef.current || !inFollowedTab || !remaining) return
               requestAnimationFrame(() => {
                 if (!mountedRef.current) return
@@ -932,7 +946,9 @@ function TVHistory({
       >
         {hallTab === 'rank' ? (
           boards.length === 0 ? (
-            <TVText variant="meta" style={styles.emptyHint}>{boardLoadingText}</TVText>
+            boardLoadingText.includes('失败')
+              ? <TVText variant="meta" style={styles.emptyHint}>{boardLoadingText}</TVText>
+              : <TVPosterGridSkeleton columns={3} rows={2} cardWidth={tvSize(340)} coverHeight={tvSize(120)} gap={tvSize(18)} />
           ) : (
             <>
               <View onLayout={e => { sectionYRef.current.official = e.nativeEvent.layout.y }}>
@@ -996,7 +1012,7 @@ function TVHistory({
 
             <View onLayout={e => { sectionYRef.current.singers = e.nativeEvent.layout.y }}>
               {singersLoading && !visibleSingers.length ? (
-                <TVText variant="meta" style={styles.emptyHint}>正在加载热门歌手…</TVText>
+                <TVPosterGridSkeleton columns={5} rows={2} cardWidth={singerCardWidth} coverHeight={tvSize(118)} gap={tvSize(18)} />
               ) : !visibleSingers.length ? (
                 <TVText variant="meta" style={styles.emptyHint}>
                   {singerFilter === 'followed' ? '还没有关注的歌手 · 可在歌手详情页或「搜索 → 歌手」中点击关注收藏到这里' : '暂无歌手数据'}
@@ -1148,7 +1164,7 @@ function TVHistory({
 
             <View onLayout={e => { sectionYRef.current.songlists = e.nativeEvent.layout.y }}>
               {songlistLoading && !songlists.length ? (
-                <TVText variant="meta" style={styles.emptyHint}>正在加载分类歌单…</TVText>
+                <TVPosterGridSkeleton columns={5} rows={2} cardWidth={songlistCardWidth} coverHeight={Math.max(tvSize(130), songlistCardWidth - tvSize(16))} gap={tvSize(18)} />
               ) : !songlists.length ? (
                 <TVText variant="meta" style={styles.emptyHint}>该分类暂无歌单</TVText>
               ) : (

@@ -4,6 +4,7 @@ import {
   getMusicUrl as getStoreMusicUrl,
 } from '@/utils/data'
 import { updateListMusics } from '@/core/list'
+import { recordTVPlayedQuality } from '@/core/tvPlaybackMeta'
 import settingState from '@/store/setting/state'
 
 import {
@@ -54,9 +55,13 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
   // }
   const targetQuality = quality ?? getPlayQuality(settingState.setting['player.playQuality'], musicInfo)
   const cachedUrl = await getStoreMusicUrl(musicInfo, targetQuality)
-  if (cachedUrl && !isRefresh) return cachedUrl
+  if (cachedUrl && !isRefresh) {
+    recordTVPlayedQuality(musicInfo.id, targetQuality)
+    return cachedUrl
+  }
 
   return handleGetOnlineMusicUrl({ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource }).then(({ url, quality: targetQuality, musicInfo: targetMusicInfo, isFromCache }) => {
+    recordTVPlayedQuality(musicInfo.id, targetQuality)
     if (targetMusicInfo.id != musicInfo.id && !isFromCache) void saveMusicUrl(targetMusicInfo, targetQuality, url)
     void saveMusicUrl(musicInfo, targetQuality, url)
     return url

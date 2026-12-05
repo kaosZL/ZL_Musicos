@@ -309,7 +309,9 @@ function TVMyList({
                     key="mylist_love"
                     ref={getCardRefCallback('mylist_love', true) as any}
                     title="我的收藏"
-                    subtitle={`收藏 · ${songCounts[LIST_IDS.LOVE] ?? '…'} 首`}
+                    subtitle={`红心精选 · ${songCounts[LIST_IDS.LOVE] ?? '…'} 首`}
+                    badge={songCounts[LIST_IDS.LOVE] != null ? `♪ ${songCounts[LIST_IDS.LOVE]}` : undefined}
+                    variant="love"
                     size="medium"
                     cardWidth={gridCardWidth}
                     tint={tvColors.warn}
@@ -318,7 +320,7 @@ function TVMyList({
                     onPress={() => {
                       pushTVDetailScreen(componentId, { type: 'userlist', id: LIST_IDS.LOVE, title: '我的收藏', subtitle: '收藏', userlist: { id: LIST_IDS.LOVE, name: '我的收藏', locationUpdateTime: null } as unknown as LX.List.UserListInfo })
                     }}
-                    onFocus={() => { revealCardRow('mylist_love') }}
+                    onTVFocusChange={focused => { if (focused) revealCardRow('mylist_love') }}
                     onLayout={(e) => { recordCardBox('mylist_love', e.nativeEvent.layout.y, e.nativeEvent.layout.height) }}
                     {...cardNav(0, 'mylist_love')}
                   />
@@ -331,6 +333,7 @@ function TVMyList({
                         title={item.name}
                         subtitle={`${item.source ? getSourceName(item.source) : tvText.songlist} · ${songCounts[item.id] ?? '…'} 首`}
                         meta={tvText.longPressManage}
+                        badge={songCounts[item.id] != null ? `♪ ${songCounts[item.id]}` : undefined}
                         size="medium"
                         cardWidth={gridCardWidth}
                         tint={index % 2 ? tvColors.primary : tvColors.purple}
@@ -338,7 +341,7 @@ function TVMyList({
                         image={(savedCovers[item.id] || cardCovers[item.id]) || undefined}
                         onPress={() => { openMySonglist(item) }}
                         onLongPress={() => { handleManageSonglistLogged(item) }}
-                        onFocus={() => { revealCardRow(key) }}
+                        onTVFocusChange={focused => { if (focused) revealCardRow(key) }}
                         onLayout={(e) => { recordCardBox(key, e.nativeEvent.layout.y, e.nativeEvent.layout.height) }}
                         {...cardNav(index + 1, key)}
                       />

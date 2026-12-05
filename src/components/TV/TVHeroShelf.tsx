@@ -2,6 +2,7 @@ import { memo, type PropsWithChildren } from 'react'
 import { ImageBackground, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image, { defaultHeaders } from '@/components/common/Image'
 import TVText from './TVText'
+import TVEqualizerBars from './TVEqualizerBars'
 import { useTVScale } from './useTVScale'
 import { tvFont, tvSize, tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
@@ -11,12 +12,17 @@ interface Props {
   title: string
   subtitle?: string
   image?: string | null
+  /** 正在播放态：展示微动音波与底部实时进度细线 */
+  isPlaying?: boolean
+  progressPercent?: number
   style?: ViewStyle | ViewStyle[]
 }
 
-const TVHeroShelf = ({ kicker, title, subtitle, image, style, children }: PropsWithChildren<Props>) => {
+const TVHeroShelf = ({ kicker, title, subtitle, image, isPlaying = false, progressPercent, style, children }: PropsWithChildren<Props>) => {
   const palette = useTVTheme()
   const { isUhd } = useTVScale()
+  const showProgress = typeof progressPercent === 'number' && Number.isFinite(progressPercent)
+  const clampedProgress = showProgress ? Math.max(0, Math.min(progressPercent, 100)) : 0
   return (
     <View
       style={[
@@ -43,7 +49,14 @@ const TVHeroShelf = ({ kicker, title, subtitle, image, style, children }: PropsW
         </ImageBackground>
       ) : null}
       <View style={styles.copy}>
-        {kicker ? <TVText variant="caption" color={palette.accentText} style={styles.kicker}>{kicker}</TVText> : null}
+        {kicker ? (
+          <View style={styles.kickerRow}>
+            {showProgress ? (
+              <TVEqualizerBars playing={isPlaying} color={palette.accent} height={tvSize(13)} />
+            ) : null}
+            <TVText variant="caption" color={palette.accentText} style={styles.kicker}>{kicker}</TVText>
+          </View>
+        ) : null}
         <TVText variant="pageTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
         {subtitle ? <TVText variant="body" color={palette.subtext} style={styles.subtitle} numberOfLines={2}>{subtitle}</TVText> : null}
         <View style={styles.actions}>{children}</View>
@@ -51,6 +64,22 @@ const TVHeroShelf = ({ kicker, title, subtitle, image, style, children }: PropsW
       <View style={[styles.coverWrap, { backgroundColor: palette.coverSurface, borderColor: palette.isLight ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.16)' }]}>
         {image ? <Image url={image} resizeMode="cover" style={styles.cover as ImageStyle} /> : <TVText variant="pageTitle" color={palette.accentText} style={styles.placeholder}>♪</TVText>}
       </View>
+      {showProgress ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.progressTrack,
+            { backgroundColor: palette.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.10)' },
+          ]}
+        >
+          <View
+            style={[
+              styles.progressFill,
+              { width: `${clampedProgress}%`, backgroundColor: palette.accent },
+            ]}
+          />
+        </View>
+      ) : null}
     </View>
   )
 }
@@ -92,6 +121,11 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     justifyContent: 'center',
     paddingRight: tvSize(30),
   },
+  kickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(8),
+  },
   kicker: {
     fontWeight: '900',
     letterSpacing: 1.2,
@@ -126,6 +160,18 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   },
   placeholder: {
     fontSize: tvFont(110),
+  },
+  progressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3,
+  },
+  progressFill: {
+    height: '100%',
+    borderTopRightRadius: 999,
+    borderBottomRightRadius: 999,
   },
 }
 

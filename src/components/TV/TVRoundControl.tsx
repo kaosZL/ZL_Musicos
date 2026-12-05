@@ -8,6 +8,9 @@ interface Props extends Omit<ComponentProps<typeof Focusable>, 'children'> {
   label: string
   iconName?: ComponentProps<typeof Icon>['name']
   primary?: boolean
+  /** 激活强调态（如播放页已收藏红心按钮） */
+  active?: boolean
+  activeColor?: string
   light?: boolean
   size?: number
   style?: ViewStyle | ViewStyle[]
@@ -15,15 +18,15 @@ interface Props extends Omit<ComponentProps<typeof Focusable>, 'children'> {
   iconStyle?: TextStyle | TextStyle[]
 }
 
-const TVRoundControl = forwardRef<any, Props>(({ label, iconName, primary, light = false, size = 64, style, textStyle, iconStyle, ...props }, ref) => (
+const TVRoundControl = forwardRef<any, Props>(({ label, iconName, primary, active = false, activeColor = '#FF4D6D', light = false, size = 64, style, textStyle, iconStyle, ...props }, ref) => (
   <Focusable
     ref={ref}
     style={[
       styles.root,
       { width: size, height: size, borderRadius: size / 2 },
       light
-        ? (primary ? styles.primaryLight : styles.normalLight)
-        : (primary ? styles.primary : styles.normal),
+        ? (primary ? styles.primaryLight : (active ? styles.activeLight : styles.normalLight))
+        : (primary ? styles.primary : (active ? styles.activeDark : styles.normal)),
       style,
     ]}
     focusStyle={light
@@ -32,13 +35,17 @@ const TVRoundControl = forwardRef<any, Props>(({ label, iconName, primary, light
     {...props}
   >
     {focused => {
-      const iconColor = light
-        ? (primary
-            ? (focused ? '#007AFF' : '#FFFFFF')
-            : (focused ? '#FFFFFF' : '#141824'))
-        : (primary
-            ? (focused ? '#0066E6' : '#0B101B')
-            : (focused ? '#0B101B' : tvColors.text))
+      const iconColor = active
+        ? (focused
+            ? (light ? '#FFFFFF' : activeColor)
+            : activeColor)
+        : light
+          ? (primary
+              ? (focused ? '#007AFF' : '#FFFFFF')
+              : (focused ? '#FFFFFF' : '#141824'))
+          : (primary
+              ? (focused ? '#0066E6' : '#0B101B')
+              : (focused ? '#0B101B' : tvColors.text))
       return iconName
         ? (
             <Icon
@@ -88,6 +95,14 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   normalLight: {
     backgroundColor: 'rgba(255,255,255,0.82)',
     borderColor: 'rgba(15,23,42,0.10)',
+  },
+  activeDark: {
+    backgroundColor: 'rgba(255,77,109,0.20)',
+    borderColor: 'rgba(255,77,109,0.56)',
+  },
+  activeLight: {
+    backgroundColor: 'rgba(255,59,92,0.12)',
+    borderColor: 'rgba(255,59,92,0.42)',
   },
   primaryLight: {
     backgroundColor: '#007AFF',
