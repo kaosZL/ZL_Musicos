@@ -16,6 +16,8 @@ const defaultSetting: LX.AppSetting = {
   'tv.autoCheckUpdate': true,
   'tv.ignoredUpdateVersion': '',
   'tv.startupTab': 'home',
+  'tv.showHomeQuickCards': true,
+  'tv.homeQuickSlots': ['recent', 'love', 'followed_singers', 'rising_chart'] as Array<'recent' | 'love' | 'followed_singers' | 'rising_chart' | 'music_rank' | 'music_songlist' | 'mylist' | 'search' | 'queue'>,
   'tv.pactAccepted': false,
   'common.sourceNameType': 'alias',
   'common.shareType': 'system',

@@ -20,6 +20,42 @@ export {
 
 export type TVStartupTab = 'home' | 'new' | 'mylist' | 'search' | 'preferences' | 'settings'
 
+export type TVHomeQuickSlotId =
+  | 'recent'
+  | 'love'
+  | 'followed_singers'
+  | 'rising_chart'
+  | 'music_rank'
+  | 'music_songlist'
+  | 'mylist'
+  | 'search'
+  | 'queue'
+
+export interface TVHomeQuickSlotOption {
+  id: TVHomeQuickSlotId
+  label: string
+  desc: string
+}
+
+export const DEFAULT_TV_HOME_QUICK_SLOTS: readonly TVHomeQuickSlotId[] = [
+  'recent',
+  'love',
+  'followed_singers',
+  'rising_chart',
+]
+
+export const TV_HOME_QUICK_SLOT_OPTIONS: readonly TVHomeQuickSlotOption[] = [
+  { id: 'recent', label: '最近播放', desc: '查看最近听过的 60 首历史曲目' },
+  { id: 'love', label: '我的收藏', desc: '直达红心收藏歌曲列表' },
+  { id: 'followed_singers', label: '关注歌手', desc: '前往音乐馆查看已关注的歌手' },
+  { id: 'rising_chart', label: '飙升热榜', desc: '直达当前音源官方飙升 / 热歌榜' },
+  { id: 'music_rank', label: '音乐馆 · 排行', desc: '前往音乐馆浏览全部官方榜单' },
+  { id: 'music_songlist', label: '音乐馆 · 歌单', desc: '前往音乐馆浏览分类精选歌单' },
+  { id: 'mylist', label: '我的歌单', desc: '直达自建歌单与导入歌单总览' },
+  { id: 'search', label: '搜索音乐', desc: '快速进入全网搜歌 / 歌手 / 歌单' },
+  { id: 'queue', label: '播放列表', desc: '打开当前正在播放的队列清单' },
+]
+
 export const TV_STARTUP_TAB_OPTIONS: ReadonlyArray<{ id: TVStartupTab, label: string }> = [
   { id: 'home', label: '推荐' },
   { id: 'new', label: '音乐馆' },
@@ -34,6 +70,8 @@ export type TVPreferenceKey =
   | 'tv.fullscreenLyricSize'
   | 'tv.showPlayerSource'
   | 'tv.backgroundPlay'
+  | 'tv.showHomeQuickCards'
+  | 'tv.homeQuickSlots'
   | 'tv.showTouchBackButton'
   | 'tv.searchSystemIme'
   | 'tv.startupTab'
@@ -42,7 +80,7 @@ export type TVPreferenceKey =
 
 export interface TVPreferenceItem {
   key: TVPreferenceKey
-  kind?: 'switch' | 'themeMode' | 'startupTab' | 'fullscreenLyricSize'
+  kind?: 'switch' | 'themeMode' | 'startupTab' | 'fullscreenLyricSize' | 'homeQuickSlots'
   title: string
   desc: string
   onLabel?: string
@@ -83,6 +121,24 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
         key: 'tv.backgroundPlay',
         title: '后台继续播放',
         desc: '开启后按 Home 键回到电视桌面仍保持音乐播放；关闭则切后台自动暂停',
+      },
+    ],
+  },
+  {
+    id: 'home_shortcuts',
+    title: '首页与快捷入口',
+    subtitle: '按需开启或隐藏推荐首页的 4 张快捷卡片，并自由定制每张卡片跳转的目标页面',
+    items: [
+      {
+        key: 'tv.showHomeQuickCards',
+        title: '首页显示快捷入口卡片',
+        desc: '开启后在推荐页大卡下方展示 4 张快捷入口卡；关闭后首页更极简清爽，直奔推荐歌单与榜单',
+      },
+      {
+        key: 'tv.homeQuickSlots',
+        kind: 'homeQuickSlots',
+        title: '自定义 4 张快捷卡片跳转页面',
+        desc: '选中下方任意位置按 OK 更换目标页面（若与已有位置重复会自动互换），长按 OK 可一键恢复默认',
       },
     ],
   },
@@ -243,4 +299,75 @@ export const resolveStartupTabAction = (params: {
     consumeSession: true,
     targetTab: params.startupTab === 'home' ? null : params.startupTab,
   }
+}
+
+const VALID_HOME_QUICK_SLOT_SET = new Set<string>(TV_HOME_QUICK_SLOT_OPTIONS.map(o => o.id))
+
+export const getTVHomeQuickSlotOption = (id: TVHomeQuickSlotId): TVHomeQuickSlotOption => (
+  TV_HOME_QUICK_SLOT_OPTIONS.find(o => o.id === id) ?? TV_HOME_QUICK_SLOT_OPTIONS[0]
+)
+
+/**
+ * 规范化首页 4 张快捷入口卡片槽位配置：
+ * - 严格保留有效且不重复的 4 项；
+ * - 若存储损坏、缺项或包含重复项，按默认顺序自动补齐至 4 项，确保首页始终完整不崩。
+ */
+export const resolveTVHomeQuickSlots = (raw?: readonly string[] | null): TVHomeQuickSlotId[] => {
+  const picked: TVHomeQuickSlotId[] = []
+  const seen = new Set<TVHomeQuickSlotId>()
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item === 'string' && VALID_HOME_QUICK_SLOT_SET.has(item)) {
+        const valid = item as TVHomeQuickSlotId
+        if (!seen.has(valid)) {
+          seen.add(valid)
+          picked.push(valid)
+          if (picked.length >= 4) return picked
+        }
+      }
+    }
+  }
+  for (const fallback of DEFAULT_TV_HOME_QUICK_SLOTS) {
+    if (!seen.has(fallback)) {
+      seen.add(fallback)
+      picked.push(fallback)
+      if (picked.length >= 4) return picked
+    }
+  }
+  for (const opt of TV_HOME_QUICK_SLOT_OPTIONS) {
+    if (!seen.has(opt.id)) {
+      seen.add(opt.id)
+      picked.push(opt.id)
+      if (picked.length >= 4) return picked
+    }
+  }
+  return picked
+}
+
+/**
+ * 更新指定位置的快捷卡片目标：
+ * - 若目标页面已在另一位置，则自动与该位置互换，避免首页出现两张完全重复的快捷卡；
+ * - 返回更新后的 4 项数组及是否发生互换的位置索引（用于 Toast 提示）。
+ */
+export const updateTVHomeQuickSlot = (
+  currentRaw: readonly string[] | null | undefined,
+  slotIndex: number,
+  nextTarget: TVHomeQuickSlotId,
+): { slots: TVHomeQuickSlotId[], swappedWithIndex: number | null, changed: boolean } => {
+  const slots = resolveTVHomeQuickSlots(currentRaw)
+  if (slotIndex < 0 || slotIndex >= slots.length || !VALID_HOME_QUICK_SLOT_SET.has(nextTarget)) {
+    return { slots, swappedWithIndex: null, changed: false }
+  }
+  if (slots[slotIndex] === nextTarget) {
+    return { slots, swappedWithIndex: null, changed: false }
+  }
+  const existingIdx = slots.indexOf(nextTarget)
+  if (existingIdx >= 0) {
+    const prevVal = slots[slotIndex]
+    slots[slotIndex] = nextTarget
+    slots[existingIdx] = prevVal
+    return { slots, swappedWithIndex: existingIdx, changed: true }
+  }
+  slots[slotIndex] = nextTarget
+  return { slots, swappedWithIndex: null, changed: true }
 }

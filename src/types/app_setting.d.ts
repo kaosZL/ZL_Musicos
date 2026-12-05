@@ -87,6 +87,16 @@ declare global {
       'tv.startupTab': 'home' | 'new' | 'mylist' | 'search' | 'preferences' | 'settings'
 
       /**
+       * TV 推荐首页是否显示 4 张快捷入口卡片（关闭后首页更简洁）
+       */
+      'tv.showHomeQuickCards': boolean
+
+      /**
+       * TV 推荐首页 4 张快捷入口卡片的自定义跳转目标列表（固定 4 项）
+       */
+      'tv.homeQuickSlots': Array<'recent' | 'love' | 'followed_singers' | 'rising_chart' | 'music_rank' | 'music_songlist' | 'mylist' | 'search' | 'queue'>
+
+      /**
        * TV 首次使用是否已确认许可协议与版权声明
        */
       'tv.pactAccepted': boolean

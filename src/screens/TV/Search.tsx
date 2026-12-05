@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type MutableRefObject } from 'react'
-import { AppState, FlatList, Keyboard, ScrollView, TextInput, View, findNodeHandle, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
+import { AppState, FlatList, Keyboard, ScrollView, TextInput, View, findNodeHandle, useWindowDimensions, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
@@ -11,7 +11,7 @@ import { TVRowListSkeleton } from '@/components/TV/TVSkeleton'
 import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
 import { showTVDialog, isTVDialogVisible, type TVDialogButtonConfig } from '@/components/TV/TVDialog'
-import { tvFont, tvSize } from '@/theme/tv'
+import { tvFont, tvSize, tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { search } from '@/core/search/music'
 import { search as searchSonglists } from '@/core/search/songlist'
@@ -59,9 +59,13 @@ import {
   formatSonglistCardMeta,
   getSonglistItemKey,
 } from './tvSearchSonglistLogic'
+import { estimateGridContainerWidth } from './tvGridLayoutLogic'
 import TVSearchSingerList from './components/TVSearchSingerList'
 import TVSearchSonglistGrid from './components/TVSearchSonglistGrid'
 import TVSearchQrOverlay from './components/TVSearchQrOverlay'
+
+const measuredSearchSonglistPanelByWinW = new Map<number, number>()
+const SEARCH_SONGLIST_PANEL_CHROME = tvTokens.pagePadX * 2 + tvSize(420) + tvSize(24) + tvSize(30) * 2 + 2
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
@@ -151,8 +155,19 @@ function TVSearch({
   const [songlistLoading, setSonglistLoading] = useState(false)
   const [songlistLoadingMore, setSonglistLoadingMore] = useState(false)
   const [songlistError, setSonglistError] = useState('')
-  const [songlistPanelWidth, setSonglistPanelWidth] = useState(0)
-  const songlistPanelWidthRef = useRef(0)
+  const { width: windowWidth } = useWindowDimensions()
+  const estimateInitialSonglistPanelW = useCallback((winW: number) => (
+    measuredSearchSonglistPanelByWinW.get(Math.round(winW)) ?? estimateGridContainerWidth(winW, SEARCH_SONGLIST_PANEL_CHROME)
+  ), [])
+  const [songlistPanelWidth, setSonglistPanelWidth] = useState(() => estimateInitialSonglistPanelW(windowWidth))
+  const songlistPanelWidthRef = useRef(songlistPanelWidth)
+  useEffect(() => {
+    const nextW = estimateInitialSonglistPanelW(windowWidth)
+    if (nextW > 0 && Math.abs(nextW - songlistPanelWidthRef.current) >= 4) {
+      songlistPanelWidthRef.current = nextW
+      setSonglistPanelWidth(nextW)
+    }
+  }, [estimateInitialSonglistPanelW, windowWidth])
   const songlistSearchSeqRef = useRef(0)
   const lastSonglistQueryRef = useRef('')
   const activeSonglistQueryRef = useRef<{ keyword: string, source: typeof searchMusicState.source }>({ keyword: '', source: 'all' })
@@ -639,12 +654,15 @@ function TVSearch({
   )
   const handleSonglistContainerLayout = useCallback((event: { nativeEvent: { layout: { width: number } } }) => {
     const nextWidth = Math.floor(event.nativeEvent.layout.width)
+    if (nextWidth > 0) {
+      measuredSearchSonglistPanelByWinW.set(Math.round(windowWidth), nextWidth)
+    }
     if (nextWidth > 0 && Math.abs(nextWidth - songlistPanelWidthRef.current) >= 4) {
       songlistPanelWidthRef.current = nextWidth
       setSonglistPanelWidth(nextWidth)
       requestAnimationFrame(() => { queueFocusRefresh() })
     }
-  }, [queueFocusRefresh])
+  }, [queueFocusRefresh, windowWidth])
 
   const syncPageInfo = useCallback((targetSource: typeof source) => {
     const listInfo = searchMusicState.listInfos[targetSource]

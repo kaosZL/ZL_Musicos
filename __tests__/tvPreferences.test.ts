@@ -1,16 +1,20 @@
 import { test, eq } from './harness'
 import {
+  DEFAULT_TV_HOME_QUICK_SLOTS,
   TV_FULLSCREEN_LYRIC_SIZE_OPTIONS,
+  TV_HOME_QUICK_SLOT_OPTIONS,
   TV_PREFERENCE_GROUPS,
   TV_STARTUP_TAB_OPTIONS,
   resolvePlayerSourceLabel,
   resolveStartupTabAction,
   resolveTVFullscreenLyricSize,
+  resolveTVHomeQuickSlots,
   resolveTVStartupApiSource,
   resolveTVStartupTab,
   shouldAutoPauseOnBackground,
   shouldRunStartupAutoUpdate,
   shouldShowTVPactModal,
+  updateTVHomeQuickSlot,
 } from '../src/screens/TV/tvPreferences'
 import {
   getFullscreenLyricMetrics,
@@ -21,21 +25,45 @@ import {
   resolveEffectiveTVTheme,
 } from '../src/theme/tvPalette'
 
-test('偏好注册表：包含全部 9 项开关且 key 唯一无重复', () => {
+test('偏好注册表：包含全部 11 项配置且 key 唯一无重复', () => {
   const keys = TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key))
-  eq(keys.length, 9)
-  eq(new Set(keys).size, 9)
+  eq(keys.length, 11)
+  eq(new Set(keys).size, 11)
   eq(keys, [
     'tv.themeMode',
     'tv.fullscreenLyricSize',
     'tv.showPlayerSource',
     'tv.backgroundPlay',
+    'tv.showHomeQuickCards',
+    'tv.homeQuickSlots',
     'tv.showTouchBackButton',
     'tv.searchSystemIme',
     'tv.startupTab',
     'tv.rememberLastSource',
     'tv.autoCheckUpdate',
   ])
+})
+
+test('首页快捷入口 4 槽位配置：非法/缺项/重复自动补齐，重复选目标自动互换不冲突', () => {
+  eq(TV_HOME_QUICK_SLOT_OPTIONS.length, 9)
+  eq(resolveTVHomeQuickSlots(null), [...DEFAULT_TV_HOME_QUICK_SLOTS])
+  eq(resolveTVHomeQuickSlots(['search', 'search', 'bad_id']), ['search', 'recent', 'love', 'followed_singers'])
+
+  // 替换为未在当前 4 槽的新页面
+  const replaced = updateTVHomeQuickSlot(['recent', 'love', 'followed_singers', 'rising_chart'], 0, 'search')
+  eq(replaced.changed, true)
+  eq(replaced.swappedWithIndex, null)
+  eq(replaced.slots, ['search', 'love', 'followed_singers', 'rising_chart'])
+
+  // 替换为已在位置 2 的页面 → 自动与位置 2 互换
+  const swapped = updateTVHomeQuickSlot(['recent', 'love', 'followed_singers', 'rising_chart'], 0, 'followed_singers')
+  eq(swapped.changed, true)
+  eq(swapped.swappedWithIndex, 2)
+  eq(swapped.slots, ['followed_singers', 'love', 'recent', 'rising_chart'])
+
+  // 选中当前相同目标 → no-op
+  const noop = updateTVHomeQuickSlot(['recent', 'love', 'followed_singers', 'rising_chart'], 1, 'love')
+  eq(noop.changed, false)
 })
 
 test('全屏歌词字号档位（Issue #27）：5 档步进钳位与特大/巨幕自动切 3 行窗口', () => {
