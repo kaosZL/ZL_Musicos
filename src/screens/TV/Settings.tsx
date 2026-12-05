@@ -32,7 +32,7 @@ import { dot, tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
 import type { TVTabPanelProps } from './tvTabShell'
 import { TV_CURRENT_VERSION, checkTVUpdate, consumePendingTVUpdateAction, downloadTVUpdate, getDownloadedTVUpdatePath, hasPendingTVUpdateAction, installTVUpdate, type PendingTVUpdateAction, type TVUpdateInfo } from './update'
-import { buildTVUpdateDialogMessage } from './updateUrlChain'
+import { GITHUB_PROJECT_URL, buildTVUpdateDialogMessage, resolveTVUpdateQrUrl } from './updateUrlChain'
 
 interface SourceItem {
   id: string
@@ -303,6 +303,11 @@ function TVSettings({
               body: latestInfo.body,
               fromSettings: true,
             }),
+            qrCode: {
+              url: resolveTVUpdateQrUrl(latestInfo.releaseUrl),
+              title: '扫码查看详细更新',
+              caption: 'GitHub Releases · 项目主页',
+            },
             buttons: [
               {
                 label: '忽略',
@@ -726,9 +731,22 @@ function TVSettings({
       ? (tvLanSession.phoneConnected ? '二维码 · 互联中' : '二维码 · 等待扫码')
       : '手机扫码导入'
 
+  const handleOpenProjectQr = () => {
+    showTVDialog({
+      title: 'ZL-Music TV 项目主页',
+      message: `当前版本：v${TV_CURRENT_VERSION}\n\n使用手机扫描右侧二维码即可直达 GitHub 项目主页，查看全部 Releases 更新日志、历史安装包与常见使用问题解答。\n\n项目地址：\n${GITHUB_PROJECT_URL}`,
+      qrCode: {
+        url: GITHUB_PROJECT_URL,
+        title: '扫码访问 GitHub 项目',
+        caption: 'kaosZL / ZL_Musicos',
+      },
+      buttons: [{ label: tvText.knowIt, tone: 'primary', autoFocus: true }],
+    })
+  }
+
   const updateMetaLine = updateInfo
     ? `${tvText.latestVersion}${dot}v${updateInfo.version}${dot}${updateInfo.asset.abi}${dot}${formatUpdateSize(updateInfo.asset.size)}${updateProgressText ? `${dot}${updateProgressText}` : ''}`
-    : tvText.appUpdateDesc
+    : `${tvText.appUpdateDesc}${dot}长按 OK 扫码访问 GitHub 项目`
   const updateStatusLine = updateMessage || (updateInfo ? tvText.installConfirmTip : '')
   const updateHighlight = updateStatus === 'available' || updateStatus === 'downloaded'
 
@@ -946,6 +964,7 @@ function TVSettings({
                   hasTVPreferredFocus={!embedded && openedForUpdate}
                   onTVFocusChange={focused => { if (focused) revealSettingRow('update') }}
                   onPress={() => { void handleUpdatePress() }}
+                  onLongPress={handleOpenProjectQr}
                   nextFocusUp={lanRowHandle}
                   nextFocusDown={updateRowHandle}
                   nextFocusLeft={updateRowHandle}
