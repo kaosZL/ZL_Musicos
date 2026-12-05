@@ -1,9 +1,11 @@
 import { test, eq } from './harness'
 import {
+  TV_FULLSCREEN_LYRIC_SIZE_OPTIONS,
   TV_PREFERENCE_GROUPS,
   TV_STARTUP_TAB_OPTIONS,
   resolvePlayerSourceLabel,
   resolveStartupTabAction,
+  resolveTVFullscreenLyricSize,
   resolveTVStartupApiSource,
   resolveTVStartupTab,
   shouldAutoPauseOnBackground,
@@ -11,16 +13,21 @@ import {
   shouldShowTVPactModal,
 } from '../src/screens/TV/tvPreferences'
 import {
+  getFullscreenLyricMetrics,
+  stepTVFullscreenLyricSize,
+} from '../src/screens/TV/fullscreenLyricScale'
+import {
   normalizeTVThemeMode,
   resolveEffectiveTVTheme,
 } from '../src/theme/tvPalette'
 
-test('偏好注册表：包含全部 8 项开关且 key 唯一无重复', () => {
+test('偏好注册表：包含全部 9 项开关且 key 唯一无重复', () => {
   const keys = TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key))
-  eq(keys.length, 8)
-  eq(new Set(keys).size, 8)
+  eq(keys.length, 9)
+  eq(new Set(keys).size, 9)
   eq(keys, [
     'tv.themeMode',
+    'tv.fullscreenLyricSize',
     'tv.showPlayerSource',
     'tv.backgroundPlay',
     'tv.showTouchBackButton',
@@ -29,6 +36,39 @@ test('偏好注册表：包含全部 8 项开关且 key 唯一无重复', () => 
     'tv.rememberLastSource',
     'tv.autoCheckUpdate',
   ])
+})
+
+test('全屏歌词字号档位（Issue #27）：5 档步进钳位与特大/巨幕自动切 3 行窗口', () => {
+  eq(TV_FULLSCREEN_LYRIC_SIZE_OPTIONS.map(o => o.id), ['compact', 'standard', 'large', 'xlarge', 'huge'])
+  eq(resolveTVFullscreenLyricSize('huge'), 'huge')
+  eq(resolveTVFullscreenLyricSize('invalid'), 'standard')
+  eq(resolveTVFullscreenLyricSize(null), 'standard')
+
+  const up1 = stepTVFullscreenLyricSize('standard', 1)
+  eq(up1.size, 'large')
+  eq(up1.changed, true)
+  eq(up1.index, 2)
+  eq(up1.total, 5)
+
+  const clampedMax = stepTVFullscreenLyricSize('huge', 1)
+  eq(clampedMax.size, 'huge')
+  eq(clampedMax.changed, false)
+  eq(clampedMax.atMax, true)
+
+  const clampedMin = stepTVFullscreenLyricSize('compact', -1)
+  eq(clampedMin.size, 'compact')
+  eq(clampedMin.changed, false)
+  eq(clampedMin.atMin, true)
+
+  const standardMetrics = getFullscreenLyricMetrics('standard')
+  const xlargeMetrics = getFullscreenLyricMetrics('xlarge')
+  const hugeMetrics = getFullscreenLyricMetrics('huge')
+  eq(standardMetrics.activeFontSize, 52)
+  eq(standardMetrics.windowNeighbors, 2)
+  eq(xlargeMetrics.windowNeighbors, 1)
+  eq(hugeMetrics.activeFontSize, 88)
+  eq(hugeMetrics.windowNeighbors, 1)
+  eq(hugeMetrics.horizontalPadding, 56)
 })
 
 test('默认启动页配置（Issue #24）：覆盖顶部 6-Tab 全部页面，冷启动仅消费一次不中途劫持', () => {

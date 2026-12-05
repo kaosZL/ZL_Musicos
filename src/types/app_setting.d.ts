@@ -47,6 +47,11 @@ declare global {
       'tv.showPlayerSource': boolean
 
       /**
+       * TV 全屏歌词字号档位（compact / standard / large / xlarge / huge）
+       */
+      'tv.fullscreenLyricSize': 'compact' | 'standard' | 'large' | 'xlarge' | 'huge'
+
+      /**
        * TV 按 Home 切后台是否继续播放
        */
       'tv.backgroundPlay': boolean

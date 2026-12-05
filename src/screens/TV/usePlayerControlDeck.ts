@@ -5,7 +5,8 @@
  *
  * ── 按键语义总表（唯一权威，改动须同步 docs/DEVELOPMENT.md）────────────────
  * │ 状态            │ 左/右             │ OK              │ 上/下/菜单    │ 返回          │
- * │ 全屏歌词        │ ——               │ 退出            │ ——          │ 退出全屏      │
+ * │ 全屏歌词·纯净态 │ ——               │ 退出全屏        │ ↓/菜单呼出工具条│ 退出全屏      │
+ * │ 全屏歌词·工具条 │ 切换 A-/A+/退出   │ 步进字号/退出   │ ↑收起工具条   │ 先收起工具条  │
  * │ 栏隐藏·歌词焦点 │ 直控切歌(松键)    │ 暂停/播放+呼出栏 │ 呼出+聚焦播放 │ 退页(z=10)    │
  * │ 栏可见·歌词焦点 │ 跳焦上/下一首按钮 │ 暂停/播放       │ 聚焦播放键   │ 收栏          │
  * │ 栏可见·按钮焦点 │ 按钮 explicit 导航│ 按钮自身(按下)   │ 引擎移动     │ 收栏(清计数)  │
@@ -18,11 +19,15 @@ import { registerTVBack } from '@/components/TV/tvBackManager'
 import { isTVDialogVisible } from '@/components/TV/TVDialog'
 import { focusTVTargetByRef, isActiveTVFocusScope, isTVDialogActive, setTVDialogActive } from '@/components/TV/tvFocusManager'
 import { useNavigationComponentDidDisappear } from '@/navigation/hooks'
-import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
+import type { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { debugLog, onTVRemoteEvent } from '@/utils/nativeModules/utils'
 import { tvSize } from '@/theme/tv'
 import { shouldDirectControlHandleKey } from './playerDirectControlGate'
+
+export type FullscreenToolbarActionIndex = 0 | 1 | 2
+
+const FS_TOOLBAR_AUTO_HIDE_MS = 4000
 
 interface DeckOptions {
   componentId: string
@@ -32,15 +37,31 @@ interface DeckOptions {
   /** 歌曲 id 变化时驱动切歌锁存 */
   musicId: string | null | undefined
   playFocus: ReturnType<typeof useTVFocusRef>
+  /** 全屏歌词当前是否已处于最大档位（决定呼出工具条时的默认焦点：未满聚焦 A+，已满聚焦 A-） */
+  isFullscreenLyricAtMax?: boolean
   onTogglePlay: () => void
   onPrev: () => void
   onNext: () => void
+  onStepFullscreenLyricSize?: (delta: -1 | 1) => void
 }
 
-export const usePlayerControlDeck = ({ componentId, canPlay, isPlay, musicId, playFocus, onTogglePlay, onPrev, onNext }: DeckOptions) => {
+export const usePlayerControlDeck = ({
+  componentId,
+  canPlay,
+  isPlay,
+  musicId,
+  playFocus,
+  isFullscreenLyricAtMax = false,
+  onTogglePlay,
+  onPrev,
+  onNext,
+  onStepFullscreenLyricSize,
+}: DeckOptions) => {
   // 回调 ref 化：调用方可传内联函数，deck 的按键订阅不因回调身份变化而重建
-  const callbacksRef = useRef({ onTogglePlay, onPrev, onNext })
-  useEffect(() => { callbacksRef.current = { onTogglePlay, onPrev, onNext } })
+  const callbacksRef = useRef({ onTogglePlay, onPrev, onNext, onStepFullscreenLyricSize })
+  useEffect(() => { callbacksRef.current = { onTogglePlay, onPrev, onNext, onStepFullscreenLyricSize } })
+  const isFullscreenLyricAtMaxRef = useRef(isFullscreenLyricAtMax)
+  isFullscreenLyricAtMaxRef.current = isFullscreenLyricAtMax
   // ── 控制栏显隐（v1.9.24 老板拍板）：不自动隐藏——呼出后常驻，按返回键收起 ──
   const [controlsVisible, setControlsVisible] = useState(false)
   const [hideKey, setHideKey] = useState(0)
@@ -70,45 +91,142 @@ export const usePlayerControlDeck = ({ componentId, canPlay, isPlay, musicId, pl
     if (!controlsVisible) setHideKey(k => k + 1)
   }, [controlsVisible])
 
-  // ── 全屏歌词 ──
+  // ── 全屏歌词 + 底部浮层字号调节条（Issue #27 方案 B）──
   const [fullscreenLyrics, setFullscreenLyrics] = useState(false)
+  const [fsToolbarVisible, setFsToolbarVisible] = useState(false)
+  const [fsToolbarFocusIndex, setFsToolbarFocusIndex] = useState<FullscreenToolbarActionIndex>(1)
+  const fsToolbarVisibleRef = useRef(false)
+  const fsToolbarFocusIndexRef = useRef<FullscreenToolbarActionIndex>(1)
+  const fsToolbarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 记录「因退出全屏或长按进入全屏」而需吞掉的紧邻那一次 select UP，防止松键误触暂停/播放
   const suppressSelectUpRef = useRef(false)
   const selectDownAtRef = useRef(0)
   const selectHoldRef = useRef(false)
 
+  const clearFsToolbarTimer = useCallback(() => {
+    if (fsToolbarTimerRef.current) {
+      clearTimeout(fsToolbarTimerRef.current)
+      fsToolbarTimerRef.current = null
+    }
+  }, [])
+
+  const hideFsToolbar = useCallback(() => {
+    clearFsToolbarTimer()
+    fsToolbarVisibleRef.current = false
+    setFsToolbarVisible(false)
+  }, [clearFsToolbarTimer])
+
+  const resetFsToolbarTimer = useCallback(() => {
+    clearFsToolbarTimer()
+    fsToolbarTimerRef.current = setTimeout(() => {
+      fsToolbarTimerRef.current = null
+      fsToolbarVisibleRef.current = false
+      setFsToolbarVisible(false)
+    }, FS_TOOLBAR_AUTO_HIDE_MS)
+  }, [clearFsToolbarTimer])
+
+  const openFsToolbar = useCallback((focusIndex?: FullscreenToolbarActionIndex) => {
+    const initialIdx: FullscreenToolbarActionIndex = focusIndex ?? (isFullscreenLyricAtMaxRef.current ? 0 : 1)
+    fsToolbarVisibleRef.current = true
+    fsToolbarFocusIndexRef.current = initialIdx
+    setFsToolbarFocusIndex(initialIdx)
+    setFsToolbarVisible(true)
+    resetFsToolbarTimer()
+  }, [resetFsToolbarTimer])
+
   useEffect(() => {
-    if (!fullscreenLyrics) return
+    if (!fullscreenLyrics) {
+      hideFsToolbar()
+      return
+    }
     // 全屏歌词期间焦点控制器让路（与二维码弹层同款计数式让路），避免底层按钮串键；
-    // 只有进入全屏后再收到一次全新的 OK 按下→松开才退出，避免长按进入后松开手指秒退
+    // 只有进入全屏后再收到一次全新的 OK 按下→松开才退出，避免长按进入后松开手指秒退；
+    // 按 ↓ / 菜单键呼出底部字号调节浮层（4 秒无操作自动淡出），工具条内 ←/→ 切换、OK 步进、↑/返回收起。
     setTVDialogActive(true)
     suppressSelectUpRef.current = true
-    let sawSelectDown = false
+    let sawExitSelectDown = false
     const unsub = onTVRemoteEvent(({ eventType, eventKeyAction, repeatCount }) => {
       if (!isActiveTVFocusScope(componentId) || isTVDialogVisible()) return
-      if (eventType !== 'select') return
-      if (eventKeyAction === 0 && repeatCount === 0) {
-        sawSelectDown = true
-      } else if (eventKeyAction === 1 && sawSelectDown) {
-        sawSelectDown = false
-        suppressSelectUpRef.current = true
-        setFullscreenLyrics(false)
+
+      if (!fsToolbarVisibleRef.current) {
+        if ((eventType === 'down' || eventType === 'menu') && eventKeyAction === 0 && (repeatCount ?? 0) === 0) {
+          sawExitSelectDown = false
+          openFsToolbar()
+          return
+        }
+        if (eventType !== 'select') return
+        if (eventKeyAction === 0 && (repeatCount ?? 0) === 0) {
+          sawExitSelectDown = true
+        } else if (eventKeyAction === 1 && sawExitSelectDown) {
+          sawExitSelectDown = false
+          suppressSelectUpRef.current = true
+          setFullscreenLyrics(false)
+        }
+        return
+      }
+
+      // 工具条可见态
+      if (eventType === 'left' && eventKeyAction === 0) {
+        const nextIdx = Math.max(0, fsToolbarFocusIndexRef.current - 1) as FullscreenToolbarActionIndex
+        fsToolbarFocusIndexRef.current = nextIdx
+        setFsToolbarFocusIndex(nextIdx)
+        resetFsToolbarTimer()
+        return
+      }
+      if (eventType === 'right' && eventKeyAction === 0) {
+        const nextIdx = Math.min(2, fsToolbarFocusIndexRef.current + 1) as FullscreenToolbarActionIndex
+        fsToolbarFocusIndexRef.current = nextIdx
+        setFsToolbarFocusIndex(nextIdx)
+        resetFsToolbarTimer()
+        return
+      }
+      if (eventType === 'up' && eventKeyAction === 0 && (repeatCount ?? 0) === 0) {
+        sawExitSelectDown = false
+        hideFsToolbar()
+        return
+      }
+      if ((eventType === 'down' || eventType === 'menu') && eventKeyAction === 0 && (repeatCount ?? 0) === 0) {
+        resetFsToolbarTimer()
+        return
+      }
+      if (eventType === 'select') {
+        if (eventKeyAction === 0 && (repeatCount ?? 0) === 0) {
+          const idx = fsToolbarFocusIndexRef.current
+          if (idx === 0) {
+            sawExitSelectDown = false
+            callbacksRef.current.onStepFullscreenLyricSize?.(-1)
+            resetFsToolbarTimer()
+          } else if (idx === 1) {
+            sawExitSelectDown = false
+            callbacksRef.current.onStepFullscreenLyricSize?.(1)
+            resetFsToolbarTimer()
+          } else {
+            sawExitSelectDown = true
+          }
+        } else if (eventKeyAction === 1 && sawExitSelectDown) {
+          sawExitSelectDown = false
+          suppressSelectUpRef.current = true
+          hideFsToolbar()
+          setFullscreenLyrics(false)
+        }
       }
     })
     return () => {
+      clearFsToolbarTimer()
       setTVDialogActive(false)
       unsub()
     }
-  }, [componentId, fullscreenLyrics])
+  }, [clearFsToolbarTimer, componentId, fullscreenLyrics, hideFsToolbar, openFsToolbar, resetFsToolbarTimer])
 
   // 播放页失焦压栈（如自动更新跳转设置页、手机远程搜歌推入搜索页）时强制退出全屏歌词，
   // 释放 setTVDialogActive 计数，避免压栈后的前台页面被残留遮罩计数冻结遥控按键
   useNavigationComponentDidDisappear(componentId, useCallback(() => {
+    hideFsToolbar()
     setFullscreenLyrics(false)
-  }, []))
+  }, [hideFsToolbar]))
 
   // ── 返回键（统一管线 z=100 屏级拦截，单处理器单优先级）：
-  //    全屏歌词 > 收起控制栏 > 交给导航返回（z=10） ──
+  //    全屏工具条 > 全屏歌词 > 收起控制栏 > 交给导航返回（z=10） ──
   const controlsVisibleRef = useRef(controlsVisible)
   useEffect(() => { controlsVisibleRef.current = controlsVisible }, [controlsVisible])
   const fullscreenLyricsRef = useRef(fullscreenLyrics)
@@ -119,6 +237,11 @@ export const usePlayerControlDeck = ({ componentId, canPlay, isPlay, musicId, pl
       componentId,
       handler: () => {
         if (fullscreenLyricsRef.current) {
+          if (fsToolbarVisibleRef.current) {
+            debugLog('back键: 收起全屏歌词字号工具条')
+            hideFsToolbar()
+            return true
+          }
           debugLog('back键: 退出全屏歌词')
           setFullscreenLyrics(false)
           return true
@@ -134,7 +257,7 @@ export const usePlayerControlDeck = ({ componentId, canPlay, isPlay, musicId, pl
         return true
       },
     })
-  }, [componentId])
+  }, [componentId, hideFsToolbar])
 
   // ── 内容再平衡（Issue #13）：控制栏隐藏时封面/歌词整体下移约半栏高度 ──
   const contentShiftAnim = useRef(new Animated.Value(0)).current
@@ -257,7 +380,7 @@ export const usePlayerControlDeck = ({ componentId, canPlay, isPlay, musicId, pl
       pendingPlayRef.current = false
       setPendingPlay(false)
     }, 8000)
-    return () => clearTimeout(timer)
+    return () => { clearTimeout(timer) }
   }, [musicId])
   const showAsPlaying = isPlay || pendingPlay
 
@@ -268,6 +391,11 @@ export const usePlayerControlDeck = ({ componentId, canPlay, isPlay, musicId, pl
     handleControlFocusChange,
     fullscreenLyrics,
     setFullscreenLyrics,
+    fsToolbarVisible,
+    fsToolbarFocusIndex,
+    openFsToolbar,
+    hideFsToolbar,
+    resetFsToolbarTimer,
     contentShiftAnim,
     showAsPlaying,
   }

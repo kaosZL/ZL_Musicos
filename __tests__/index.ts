@@ -13,5 +13,6 @@ import './tvMusicHall.test'
 import './tvPlayerCoda.test'
 import './tvSonglistImport.test'
 import './tvTabShellLogic.test'
+import './tvSearchSonglist.test'
 
 void run()
