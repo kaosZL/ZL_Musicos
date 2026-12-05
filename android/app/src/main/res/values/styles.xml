@@ -1,9 +1,12 @@
 <resources>
 
-    <!-- Base application theme. -->
+    <!-- Base application theme (Light / pre-API31). -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="android:windowBackground">@color/splash_bg_light</item>
     </style>
+
+    <color name="splash_bg_light">#F5F7FC</color>
+    <color name="splash_bg_dark">#070911</color>
 
 </resources>

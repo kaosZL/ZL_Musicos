@@ -1,5 +1,7 @@
 package cn.toside.music.mobile;
 
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -52,10 +54,21 @@ public class MainActivity extends NavigationActivity {
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      try {
+        getSplashScreen().setOnExitAnimationListener(splashScreenView -> splashScreenView.remove());
+      } catch (Throwable ignored) {}
+    }
     super.onCreate(savedInstanceState);
     currentActivityRef = new WeakReference<>(this);
+    boolean isLight = TVSplashPrefs.resolveIsLightTheme(this);
+    if (getWindow() != null) {
+      getWindow().setBackgroundDrawable(new ColorDrawable(
+        isLight ? Color.rgb(245, 247, 252) : Color.rgb(7, 9, 17)
+      ));
+    }
     if (BuildConfig.IS_TV_BUILD && savedInstanceState == null && TVSplashPrefs.isEnabled(this)) {
-      attachSplashOverlay(TVSplashPrefs.resolveIsLightTheme(this), false);
+      attachSplashOverlay(isLight, false);
     }
   }
 

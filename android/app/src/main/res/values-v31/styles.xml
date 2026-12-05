@@ -1,0 +1,12 @@
+<resources>
+
+    <!-- Android 12+ (API 31+) Light: 隐藏系统默认居中大图标，用与亮色开机动画一致的纯净画布无缝过渡 -->
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="android:windowBackground">@color/splash_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_empty_icon</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+
+</resources>
