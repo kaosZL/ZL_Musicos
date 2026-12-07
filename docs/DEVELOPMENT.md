@@ -232,8 +232,8 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 1. 确认 dev 上该版本的改动老板已实测通过（版本标记自动，无需额外提交）
 2. 先 `git fetch` 并把本地 master 对齐 `origin/master`（上一次发版后 CI 机器人会直接向 master 提交更新清单），再 merge dev --no-ff（message 带「老板实测通过」）→ tag → push（推送断连用 代理 7897/直连 交替重试）；推完比对远端 sha，确认真的推上去了
 3. API 建 Release（notes 中文，make_latest=true）→ 等 CI 绿 → 确认 5 APK + 清单已自动更新
-4. 旧 Release 只保留最近 3 个（滚动删）
-5. 清理 GitHub Actions 历史运行记录：除保留的最近 3 个正式发版（`master` release）对应的构建记录外，其余 `dev` 测试构建与已淘汰版本的旧 Actions Run 全部删除
+4. **永久保留历史 Release 与 Tag（2026-12-07 老板明确规范）**：发版时**不再删除任何旧版 Release 与 Git Tag**，全部长期保留以便用户和开发者追溯升级记录
+5. 清理 GitHub Actions 历史运行记录时，**不要误删正式发版（`master` release）的构建记录**；中间 `dev` 测试构建可按需清理
 
 注意：每次向 master 推送都会触发 CI 重新构建，并覆盖上传当前版本 Release 里的 APK（纯文档改动也会）。
 
@@ -253,6 +253,7 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 | workflow 凭证守护 | 写 .yml 用编辑工具（不用 bash 拼接），防 `${{ }}` 被改写 |
 | 弹窗确认键变成取消 / 连环弹窗被吞 | TVDialog 必须先执行 `btn.onPress` 后通知 `onDismiss`（遥控与 Pressable 鼠标路径同步），且宿主 `onDismiss` 需通过 `resolveDismissedDialogRequest(prev, closing)` 判等，避免 `btn.onPress` 同步弹出的二级弹窗被旧 `onDismiss` 清成 null |
 | 弹窗按 OK 后松键穿透底屏重开弹窗（v1.9.33） | `TVDialog` 在 `KEY_ACTION_DOWN` 立即执行按钮并关闭弹窗，60ms 后松手 `KEY_ACTION_UP` 若回到 `TVRemoteFocusController`，底层带 `onLongPress` 的按钮会在 `UP` 补发短按把刚关的弹窗立刻重新弹开 → `TVRemoteFocusController` 必须维护 `selectDownOwnedRef` 归属守卫（仅消费同一次自己接管过 DOWN 的 UP，弹窗激活时同步清零） |
+| Sony 电视按「退出应用」反而重启无法退出（Issue #29） | 旧版 `Home.tsx` 走 `BackHandler.exitApp()` 仅结束 Activity 却不销毁 `MusicService`（且 `stopWithApp` 默认 `false`），或 `finishAndRemoveTask()` 后过早硬杀进程被 AMS 误判崩溃拉起 → 必须先销毁播放器 + 开启 `stopWithApp: true` + 原生硬兜底 `stopService(MusicService)` & `NotificationManager.cancelAll()` + 停局域网服务，再 `finishAndRemoveTask()`，并等 `MainActivity.onDestroy()` 完成后延时 150ms 再结束空进程（1200ms 安全阀兜底） |
 | 全屏弹层挡住按键 | 弹层打开期间焦点控制器让路，底下按钮的长按/OK 到不了 → 弹层内自带长按判定（repeat 连发立即触发 + 550ms 兜底计时器） |
 | 音源脚本不上报初始化结果 | 异步抛错或不发 `inited` 会导致永久「加载中」→ v1.9.26 起 `loadScript` 自动挂载 12s 看门狗（超时销毁线程并走失败/预置源兜底） |
 | `/api/logs` 手拼 JSON 遇换行崩盘 | `LanImportServer` 必须用 `JSONArray` 序列化运行日志，避免含 `\n` 的错误/堆栈弄坏整个手机日志控制台 |
@@ -280,4 +281,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-12-05（v1.9.33·275：全站视觉质感、交互体验与工程瘦身八项旗舰升级 + 开机动画与真退出完善——① 新增 Android 原生 60fps 矢量开机动画《声波折叠 · 光影归位》（`TVSplashOverlayView.java` + `TVSplashPrefs.java` + `MainActivity.java` + `values[-night]-v31/styles.xml`）：纯视觉静音、4K 矢量超清仅增 ~10KB，0ms 冷启动严格自动跟随「全局界面主题」（深色/浅色/跟随系统），并消除 Android 12+ 系统默认居中大图标 0.5s 闪屏（改以纯色同款画布零延迟无缝衔接声波光丝），偏好页零冗余设置项；② 彻底修复 TV 退出应用为真·结束进程（`Home.tsx` / `tvBackManager.ts` 统一走 `@/core/common` `exitApp`：停播销毁 TrackPlayer + 停局域网服务 + 800ms 兜底超时 + `finishAndRemoveTask()` + `120ms` 后 `killProcess + System.exit(0)`，杜绝后台残留并确保下次干净冷启动）；③ 播放页「一键收藏红心」+ 全档位动态音质徽标（`Hi-Res / SQ / HQ / 128K / 本地`，修复默认 128K 不显示、换源 `toggleMusicInfo` 与本地曲目漏记音质、音源初始化后未重算及大屏字号偏小问题）+ 听歌模式底缘 2dp 微光进度线 + 全屏歌词顶部极淡「歌名 · 歌手」小标题与 8 秒底部提示淡出；④ 全局轻量 `TVToast`（`elevation=54` 不抢焦点）；⑤ 顶栏常驻「迷你正在播放胶囊」+ 方案 A 0ms 零延迟即时切页（85ms 原生微淡入 + 音乐馆重联网请求延后 160ms 配合缓存秒出）；⑥ 跨分辨率响应网格布局 `tvGridLayoutLogic.ts` 根治歌单/音乐馆/搜索歌单墙首帧闪烁；⑦ 「推荐」首页大厅重塑（Hero 进度线与音波 + 4 张真实封面快捷卡 + 12dp 出血槽去裁切 + 「换源 / 换一批」全链路焦点直达 + 热门榜单精选 + 偏好页开关与 4 槽位 10 目标自定义）；⑧ 根治弹窗按 OK 松键穿透重开 Bug（`selectDownOwnedRef` 归属守卫）、网格弹窗底部独立拉长「取消」按钮、最近播放/全详情页长按 OK 加入我的歌单、全站骨架屏、红心渐变封面与 9 个遗留组件清理）*
+*最后更新：2026-12-07（v1.9.33·276：全站视觉质感、交互体验与工程瘦身八项旗舰升级 + 开机动画与 Sony 电视真退出加固——① 新增 Android 原生 60fps 矢量开机动画《声波折叠 · 光影归位》（`TVSplashOverlayView.java` + `TVSplashPrefs.java` + `MainActivity.java` + `values[-night]-v31/styles.xml`）：纯视觉静音、4K 矢量超清仅增 ~10KB，0ms 冷启动严格自动跟随「全局界面主题」（深色/浅色/跟随系统），并消除 Android 12+ 系统默认居中大图标 0.5s 闪屏（改以纯色同款画布零延迟无缝衔接声波光丝），偏好页零冗余设置项；② 彻底修复 TV 退出应用为真·结束进程并加固防重启（Issue #29：`Home.tsx` / `tvBackManager.ts` 统一走 `@/core/common` `exitApp`：停播销毁 TrackPlayer + 开启 `stopWithApp: true` + 原生硬兜底 `stopService(MusicService)` & 清空通知 + 停局域网服务 + 800ms 兜底超时 + `finishAndRemoveTask()` + 等 `MainActivity.onDestroy()` 完成后延时 150ms 再结束空进程 + 1200ms 安全阀兜底，杜绝后台残留与 Sony 电视退出后被系统误判重启）；③ 播放页「一键收藏红心」+ 全档位动态音质徽标（`Hi-Res / SQ / HQ / 128K / 本地`，修复默认 128K 不显示、换源 `toggleMusicInfo` 与本地曲目漏记音质、音源初始化后未重算及大屏字号偏小问题）+ 听歌模式底缘 2dp 微光进度线 + 全屏歌词顶部极淡「歌名 · 歌手」小标题与 8 秒底部提示淡出；④ 全局轻量 `TVToast`（`elevation=54` 不抢焦点）；⑤ 顶栏常驻「迷你正在播放胶囊」+ 方案 A 0ms 零延迟即时切页（85ms 原生微淡入 + 音乐馆重联网请求延后 160ms 配合缓存秒出）；⑥ 跨分辨率响应网格布局 `tvGridLayoutLogic.ts` 根治歌单/音乐馆/搜索歌单墙首帧闪烁；⑦ 「推荐」首页大厅重塑（Hero 进度线与音波 + 4 张真实封面快捷卡 + 12dp 出血槽去裁切 + 「换源 / 换一批」全链路焦点直达 + 热门榜单精选 + 偏好页开关与 4 槽位 10 目标自定义）；⑧ 根治弹窗按 OK 松键穿透重开 Bug（`selectDownOwnedRef` 归属守卫）、网格弹窗底部独立拉长「取消」按钮、最近播放/全详情页长按 OK 加入我的歌单、全站骨架屏、红心渐变封面与 9 个遗留组件清理）*

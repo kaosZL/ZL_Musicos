@@ -221,30 +221,46 @@ public class UtilsModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void exitApp() {
-    Log.d("Utils", "Exit app (full process termination)...");
+    Log.d("Utils", "Exit app (graceful full process termination)...");
     try {
       LanImportServer.stopServer();
     } catch (Exception ignored) {}
+    try {
+      // 原生硬兜底停掉 TrackPlayer 前台服务并清空媒体通知，防止残留 Service 拖住进程或诱发 Sony TV 重建（Issue #29）
+      Context appCtx = reactContext.getApplicationContext();
+      Intent musicServiceIntent = new Intent();
+      musicServiceIntent.setClassName(appCtx, "com.guichaguri.trackplayer.service.MusicService");
+      appCtx.stopService(musicServiceIntent);
+      android.app.NotificationManager nm = (android.app.NotificationManager) appCtx.getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm != null) nm.cancelAll();
+    } catch (Exception ignored) {}
+
     Activity currentActivity = reactContext.getCurrentActivity();
     if (currentActivity == null) {
       android.os.Process.killProcess(android.os.Process.myPid());
       System.exit(0);
       return;
     }
-    // 先在 UI 线程移除任务栈卡片，等待 120ms 让 ActivityManagerService 完成状态提交后再彻底结束进程，
-    // 既杜绝后台残留进程/音频服务，又防止系统误判崩溃自动重启 Activity。
+    // 交由 MainActivity.onDestroy() 完成后再收尾杀进程：保证 AMS 先把焦点平稳交回电视桌面、移除任务栈，
+    // 绝不在 Activity 仍在前台时硬杀进程导致系统误判崩溃并自动重启（Issue #29）。
+    MainActivity.requestCleanProcessExit();
     currentActivity.runOnUiThread(() -> {
       try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
           currentActivity.finishAndRemoveTask();
         } else {
-          currentActivity.finish();
+          currentActivity.finishAffinity();
         }
-      } catch (Exception ignored) {}
+      } catch (Exception ignored) {
+        try {
+          currentActivity.finish();
+        } catch (Exception ignored2) {}
+      }
+      // 安全阀兜底：若极个别定制 ROM 长时间未触发 onDestroy，1200ms 后在 Activity 已退回桌面后再结束进程
       new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
         android.os.Process.killProcess(android.os.Process.myPid());
         System.exit(0);
-      }, 120);
+      }, 1200);
     });
   }
 

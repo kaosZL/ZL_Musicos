@@ -30,9 +30,16 @@ public class MainActivity extends NavigationActivity {
 
   private TVSplashOverlayView splashOverlay;
   private boolean homeReady = false;
+  // 主动退出应用时置 true：待 MainActivity 完整走完 onPause -> onStop -> onDestroy 交回系统桌面后再结束空进程，
+  // 杜绝 Sony Bravia / Android TV 将前台硬杀误判为崩溃并自动重启应用（Issue #29）
+  private static volatile boolean pendingProcessExit = false;
 
   public static void setImePassthrough(boolean enabled) {
     imePassthrough = enabled;
+  }
+
+  public static void requestCleanProcessExit() {
+    pendingProcessExit = true;
   }
 
   public static void markHomeReadyFromJS() {
@@ -54,6 +61,7 @@ public class MainActivity extends NavigationActivity {
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
+    pendingProcessExit = false;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       try {
         getSplashScreen().setOnExitAnimationListener(splashScreenView -> splashScreenView.remove());
@@ -104,6 +112,8 @@ public class MainActivity extends NavigationActivity {
 
   @Override
   protected void onDestroy() {
+    boolean shouldKillProcess = pendingProcessExit;
+    pendingProcessExit = false;
     if (splashOverlay != null) {
       ViewGroup parent = (ViewGroup) splashOverlay.getParent();
       if (parent != null) parent.removeView(splashOverlay);
@@ -113,6 +123,12 @@ public class MainActivity extends NavigationActivity {
       currentActivityRef.clear();
     }
     super.onDestroy();
+    if (shouldKillProcess) {
+      new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+        android.os.Process.killProcess(android.os.Process.myPid());
+        System.exit(0);
+      }, 150);
+    }
   }
 
   @Override
