@@ -1,11 +1,14 @@
 import type { TVStartupTab } from './tvPreferences'
 
 /**
- * 顶栏横向移动聚焦自动切页的防抖时间（毫秒）：
- * - 快速连按 ← / → 掠过中间栏目时不触发中间页面挂载与接口请求；
- * - 停顿达到该阈值后自动切换下方视图，同时保持焦点稳留在顶栏不掉焦。
+ * 顶栏横向移动聚焦自动切页延迟（毫秒）：
+ * - 方案 A（v1.9.33 老板拍板）：0ms 零延迟即时切页，顶栏焦点与下方页面内容同步切换，彻底消除割裂感；
+ * - 配合 TV_TAB_NETWORK_DEFER_MS 将重联网页面的首次接口请求延后 160ms，快速掠过中间 Tab 时自动取消请求不卡顿。
  */
-export const TV_TAB_FOCUS_DEBOUNCE_MS = 140
+export const TV_TAB_FOCUS_DEBOUNCE_MS = 0
+
+/** 重联网页面（如音乐馆）在顶栏瞬切挂载后的首次在线请求延后窗口（毫秒） */
+export const TV_TAB_NETWORK_DEFER_MS = 160
 
 export type TVShellBackAction =
   | { type: 'focusTopBar' }

@@ -54,11 +54,14 @@ export const exitApp = (reason: string) => {
   console.log('Handle Exit App, Reason: ' + reason)
   if (isDestroying) return
   isDestroying = true
-  void Promise.all([
-    hideDesktopLyric(),
-    destroyPlayer(),
-    hideDesktopLyricView(),
-  ]).finally(() => {
+  // 800ms 硬超时兜底：防止个别老旧 TV 盒子上播放器/服务销毁挂起导致用户点「退出应用」毫无反应
+  const teardown = Promise.all([
+    hideDesktopLyric().catch(() => {}),
+    destroyPlayer().catch(() => {}),
+    hideDesktopLyricView().catch(() => {}),
+  ])
+  const timeout = new Promise<void>(resolve => { setTimeout(resolve, 800) })
+  void Promise.race([teardown, timeout]).finally(() => {
     isDestroying = false
     utilExitApp()
   })

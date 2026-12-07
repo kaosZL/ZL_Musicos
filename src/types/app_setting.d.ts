@@ -57,6 +57,11 @@ declare global {
       'tv.backgroundPlay': boolean
 
       /**
+       * TV 冷启动是否播放《声波折叠 · 光影归位》原生 60fps 深/浅双主题开机动画（纯视觉静音）
+       */
+      'tv.bootAnimation': boolean
+
+      /**
        * TV 触屏返回按钮（平板/车机模式）
        */
       'tv.showTouchBackButton': boolean
@@ -85,6 +90,16 @@ declare global {
        * TV 冷启动默认进入的主页面（与顶部 6-Tab 导航一一对应）
        */
       'tv.startupTab': 'home' | 'new' | 'mylist' | 'search' | 'preferences' | 'settings'
+
+      /**
+       * TV 推荐首页是否显示 4 张快捷入口卡片（关闭后首页更简洁）
+       */
+      'tv.showHomeQuickCards': boolean
+
+      /**
+       * TV 推荐首页 4 张快捷入口卡片的自定义跳转目标列表（固定 4 项）
+       */
+      'tv.homeQuickSlots': Array<'recent' | 'love' | 'followed_singers' | 'rising_chart' | 'music_rank' | 'music_singer' | 'music_songlist' | 'mylist' | 'search' | 'queue'>
 
       /**
        * TV 首次使用是否已确认许可协议与版权声明

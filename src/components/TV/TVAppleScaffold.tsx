@@ -6,6 +6,7 @@ import { useTVTheme } from '@/theme/tvTheme'
 import { useTVScale } from './useTVScale'
 import { TVDialogHost } from './TVDialog'
 import TVFadeOverlay from './TVFadeOverlay'
+import { TVToastHost } from './TVToast'
 
 interface Props {
   image?: string | null
@@ -58,6 +59,7 @@ const TVAppleScaffold = ({ image, immersive, themeMode, style, contentStyle, chi
       )}
       <View collapsable={false} style={[styles.content, contentStyle]}>{children}</View>
       <TVDialogHost />
+      <TVToastHost />
     </View>
   )
 }

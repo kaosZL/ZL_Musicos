@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import { Animated, ImageBackground, Pressable, ScrollView, useWindowDimensions, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Animated, Easing, ImageBackground, Pressable, ScrollView, useWindowDimensions, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image, { defaultHeaders } from '@/components/common/Image'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVText from '@/components/TV/TVText'
@@ -12,6 +12,7 @@ import TVAuroraBackdrop from '@/components/TV/TVAuroraBackdrop'
 import TVKaraokeLyricLine from '@/components/TV/TVKaraokeLyricLine'
 import TVPlayerQueueDrawer from '@/components/TV/TVPlayerQueueDrawer'
 import TVDialog from '@/components/TV/TVDialog'
+import { showTVToast } from '@/components/TV/TVToast'
 import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
 import { useNavigationComponentDidDisappear } from '@/navigation/hooks'
 import { getTVLayoutMetrics, tvColors, tvFont, tvSize } from '@/theme/tv'
@@ -20,8 +21,11 @@ import { pop } from '@/navigation'
 import { useIsPlay, usePlayMusicInfo, usePlayerMusicInfo, useProgress } from '@/store/player/hook'
 import { useMyList } from '@/store/list/hook'
 import listState from '@/store/list/state'
-import { useUserApiList } from '@/store/userApi/hook'
+import { useStatus, useUserApiList } from '@/store/userApi/hook'
 import { playList, playNext, playPrev, togglePlay } from '@/core/player/player'
+import { addListMusics, getListMusics, removeListMusics } from '@/core/list'
+import { getPlayQuality } from '@/core/music/utils'
+import { useTVPlayedQuality } from '@/core/tvPlaybackMeta'
 import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
@@ -33,6 +37,7 @@ import { tvText } from './labels'
 import { getPlayModeName, normalizeMusicInfo } from './utils'
 import { resolvePlayerSourceLabel } from './tvPreferences'
 import { getFullscreenLyricMetrics, resolveTVFullscreenLyricSize, stepTVFullscreenLyricSize } from './fullscreenLyricScale'
+import { inferLocalFileQuality, resolveTVQualityBadge } from './tvPlaybackMetaLogic'
 import { isDisplayLyric } from './lyricFilter'
 import { buildLyricWindow } from './playerLyrics'
 import { buildAuroraPalette } from './playerAurora'
@@ -68,6 +73,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
   const lyricLines = useLrcSet()
   const apiSource = useSettingValue('common.apiSource')
   const playMode = useSettingValue('player.togglePlayMethod')
+  const playQualitySetting = useSettingValue('player.playQuality')
   const playbackRate = useSettingValue('player.playbackRate') || 1
   const palette = useTVTheme()
   const isLightTheme = palette.isLight
@@ -82,13 +88,17 @@ function TVPlayer({ componentId }: { componentId: string }) {
     const next = stepTVFullscreenLyricSize(fullscreenLyricSize, delta)
     if (next.changed) {
       updateSetting({ 'tv.fullscreenLyricSize': next.size })
+      showTVToast(`全屏歌词字号：${next.label} (${next.index + 1}/${next.total})`)
     }
   }, [fullscreenLyricSize])
   const userApiList = useUserApiList()
+  const apiStatus = useStatus()
   const queueList = useTVFetchedMusicList()
   const myLists = useMyList()
   const queueSourceName = myLists.find(l => l.id === listState.tempListMeta.id)?.name ?? null
   const [queueDrawerOpen, setQueueDrawerOpen] = useState(false)
+  const [lovedIds, setLovedIds] = useState<Set<string>>(() => new Set())
+  const loveBusyRef = useRef(false)
   const {
     localDialog,
     dismissLocalDialog,
@@ -101,9 +111,88 @@ function TVPlayer({ componentId }: { componentId: string }) {
   const playFocus = useTVFocusRef()
   const nextFocus = useTVFocusRef()
   const modeFocus = useTVFocusRef()
+  const loveFocus = useTVFocusRef()
   const queueFocus = useTVFocusRef()
   const lyricFocus = useTVFocusRef()
   const progressPercent = Math.max(0, Math.min(progress.progress * 100, 100))
+
+  // 同步「我的收藏」歌曲 ID 集合，支撑播放页一键红心状态与实时联动
+  useEffect(() => {
+    let alive = true
+    const syncLove = async() => {
+      try {
+        const musics = await getListMusics(LIST_IDS.LOVE)
+        if (alive) setLovedIds(new Set(musics.map(m => m.id)))
+      } catch { /* ignore */ }
+    }
+    void syncLove()
+    const onUpdate = (ids: string[]) => {
+      if (Array.isArray(ids) && ids.includes(LIST_IDS.LOVE)) void syncLove()
+    }
+    global.app_event.on('myListMusicUpdate', onUpdate)
+    return () => {
+      alive = false
+      global.app_event.off('myListMusicUpdate', onUpdate)
+    }
+  }, [])
+
+  const currentTrackObj = useMemo(() => {
+    const raw = playMusicInfo.musicInfo
+    if (!raw) return null
+    return ('progress' in raw ? raw.metadata.musicInfo : raw)
+  }, [playMusicInfo.musicInfo])
+  const isCurrentLoved = Boolean(musicInfo.id && lovedIds.has(musicInfo.id))
+
+  // 实际播放音质徽标（Hi-Res / SQ / HQ / 128K / 本地）：优先反映真实拉取成功的音质，
+  // 未落盘前按歌曲声明与音源能力推断（依赖 apiStatus.status 确保音源就绪后立即刷新）
+  const playedQuality = useTVPlayedQuality(musicInfo.id)
+  const qualityBadge = useMemo(() => {
+    if (!musicInfo.id) return null
+    let fallbackQuality: string | null = null
+    if (currentTrackObj) {
+      if (currentTrackObj.source === 'local') {
+        fallbackQuality = inferLocalFileQuality(currentTrackObj.meta?.filePath)
+      } else {
+        try {
+          // 依赖 apiSource 与 apiStatus.status：音源切换或初始化完成后 global.lx.qualityList 才会就绪
+          fallbackQuality = (apiSource || apiStatus.status)
+            ? getPlayQuality(playQualitySetting, currentTrackObj)
+            : playQualitySetting
+        } catch {
+          fallbackQuality = playQualitySetting
+        }
+      }
+    } else {
+      fallbackQuality = playQualitySetting
+    }
+    return resolveTVQualityBadge(playedQuality, fallbackQuality)
+  }, [apiSource, apiStatus.status, currentTrackObj, musicInfo.id, playQualitySetting, playedQuality])
+  const qualityBadgeVisual = useMemo(() => {
+    if (!qualityBadge) return null
+    switch (qualityBadge.tone) {
+      case 'gold':
+        return {
+          box: isLightTheme ? styles.qualityGoldLight : styles.qualityGoldDark,
+          text: isLightTheme ? '#B45309' : '#FFD97D',
+        }
+      case 'blue':
+        return {
+          box: isLightTheme ? styles.qualityBlueLight : styles.qualityBlueDark,
+          text: isLightTheme ? '#0062D6' : '#93C9FF',
+        }
+      case 'cyan':
+        return {
+          box: isLightTheme ? styles.qualityCyanLight : styles.qualityCyanDark,
+          text: isLightTheme ? '#047857' : '#6EE7B7',
+        }
+      case 'neutral':
+      default:
+        return {
+          box: isLightTheme ? styles.qualityNeutralLight : styles.qualityNeutralDark,
+          text: isLightTheme ? '#334155' : 'rgba(247,248,251,0.88)',
+        }
+    }
+  }, [isLightTheme, qualityBadge])
   // 控制舱（v1.9.25 收口重构）：控制栏显隐/焦点计数/按键路由/直控门控/返回键拦截/
   // 切歌锁存/全屏歌词/内容再平衡全部收拢在 usePlayerControlDeck，本组件只做视图组合。
   // 按键语义总表见 usePlayerControlDeck.ts 头部注释
@@ -214,8 +303,49 @@ function TVPlayer({ componentId }: { componentId: string }) {
     revealControls()
     let index = MUSIC_TOGGLE_MODE_LIST.indexOf(playMode)
     if (++index >= MUSIC_TOGGLE_MODE_LIST.length) index = 0
-    updateSetting({ 'player.togglePlayMethod': MUSIC_TOGGLE_MODE_LIST[index] })
+    const nextMode = MUSIC_TOGGLE_MODE_LIST[index]
+    updateSetting({ 'player.togglePlayMethod': nextMode })
+    showTVToast(`播放模式：${getPlayModeName(nextMode)}`)
   }, [playMode, revealControls])
+
+  const handleToggleCurrentLove = useCallback(async() => {
+    revealControls()
+    if (!currentTrackObj || !musicInfo.id || loveBusyRef.current) return
+    loveBusyRef.current = true
+    const wasLoved = lovedIds.has(musicInfo.id)
+    try {
+      if (wasLoved) {
+        await removeListMusics(LIST_IDS.LOVE, [currentTrackObj.id])
+        showTVToast('已取消收藏')
+      } else {
+        await addListMusics(LIST_IDS.LOVE, [currentTrackObj], 'top')
+        showTVToast('已收藏到「我的收藏」', { tone: 'love' })
+      }
+    } catch {
+      showTVToast(wasLoved ? '取消收藏失败' : '收藏失败', { tone: 'warn' })
+    } finally {
+      loveBusyRef.current = false
+    }
+  }, [currentTrackObj, lovedIds, musicInfo.id, revealControls])
+
+  // 全屏歌词底部操作提示：8 秒无操作后原生淡出，保持纯粹观感并防止 OLED 大屏烧屏
+  const fsHintOpacity = useRef(new Animated.Value(1)).current
+  useEffect(() => {
+    if (!fullscreenLyrics || fsToolbarVisible) {
+      fsHintOpacity.setValue(1)
+      return
+    }
+    fsHintOpacity.setValue(1)
+    const timer = setTimeout(() => {
+      Animated.timing(fsHintOpacity, {
+        toValue: 0,
+        duration: 650,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }).start()
+    }, 8000)
+    return () => { clearTimeout(timer) }
+  }, [fsHintOpacity, fsToolbarVisible, fullscreenLyrics, musicInfo.id])
 
   const handleOpenQueueDrawer = useCallback(() => {
     revealControls()
@@ -307,6 +437,18 @@ function TVPlayer({ componentId }: { componentId: string }) {
               <TVText variant="pageTitle" style={[styles.songTitle, isLightTheme ? styles.songTitleLight : null, appleLayout.songTitle]} numberOfLines={2}>{musicInfo.name || tvText.welcome}</TVText>
               <View style={[styles.metaRow, appleLayout.metaRow]}>
                 <TVText variant="body" style={[styles.songMeta, isLightTheme ? styles.songMetaLight : null, appleLayout.songMeta]} numberOfLines={1}>{musicInfo.id ? (musicInfo.singer || tvText.unknownSinger) : tvText.chooseMusicHint}</TVText>
+                {qualityBadge && qualityBadgeVisual ? (
+                  <View style={[styles.qualityBadge, qualityBadgeVisual.box]}>
+                    <TVText
+                      variant="caption"
+                      color={qualityBadgeVisual.text}
+                      style={styles.qualityBadgeText}
+                      allowFontScaling={false}
+                    >
+                      {qualityBadge.label}
+                    </TVText>
+                  </View>
+                ) : null}
                 {musicInfo.id && showPlayerSource && sourceName ? <View style={[styles.metaDot, isLightTheme ? styles.metaDotLight : null]} /> : null}
                 {musicInfo.id && showPlayerSource && sourceName ? <TVText variant="body" style={[styles.sourceMeta, isLightTheme ? styles.sourceMetaLight : null, appleLayout.sourceMeta]} numberOfLines={1}>{sourceName}</TVText> : null}
               </View>
@@ -367,6 +509,18 @@ function TVPlayer({ componentId }: { componentId: string }) {
           </View>
         </Animated.View>
 
+        {!showControls && !fullscreenLyrics && musicInfo.id ? (
+          <View pointerEvents="none" style={[styles.ambientProgressTrack, isLightTheme ? styles.ambientProgressTrackLight : null]}>
+            <View
+              style={[
+                styles.ambientProgressFill,
+                isLightTheme ? styles.ambientProgressFillLight : null,
+                { width: `${progressPercent}%` },
+              ]}
+            />
+          </View>
+        ) : null}
+
         {fullscreenLyrics ? (
           <Pressable
             focusable={false}
@@ -380,6 +534,30 @@ function TVPlayer({ componentId }: { componentId: string }) {
             ]}
           >
             <TVAuroraBackdrop dominantColor={dominant} isLight={isLightTheme} isPlaying={isPlay} intensity="fullscreen" />
+            {musicInfo.name ? (
+              <View pointerEvents="none" style={styles.fsTopHeader}>
+                <TVText
+                  variant="body"
+                  color={isLightTheme ? 'rgba(17,24,39,0.48)' : 'rgba(247,248,251,0.46)'}
+                  style={styles.fsTopHeaderText}
+                  numberOfLines={1}
+                >
+                  {musicInfo.singer ? `${musicInfo.name} · ${musicInfo.singer}` : musicInfo.name}
+                </TVText>
+                {qualityBadge && qualityBadgeVisual ? (
+                  <View style={[styles.qualityBadge, styles.fsQualityBadge, qualityBadgeVisual.box]}>
+                    <TVText
+                      variant="caption"
+                      color={qualityBadgeVisual.text}
+                      style={styles.qualityBadgeText}
+                      allowFontScaling={false}
+                    >
+                      {qualityBadge.label}
+                    </TVText>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
             <ScrollView
               scrollEnabled={false}
               pointerEvents="none"
@@ -558,9 +736,11 @@ function TVPlayer({ componentId }: { componentId: string }) {
               </View>
             ) : (
               <>
-                <TVText variant="caption" color={isLightTheme ? 'rgba(17,24,39,0.45)' : 'rgba(247,248,251,0.35)'} style={styles.fsLyricHint}>
-                  {`按 ↓ / 菜单键调节字号（当前：${fsLyricMetrics.label}）· 按 OK / 返回键或轻点屏幕退出`}
-                </TVText>
+                <Animated.View pointerEvents="none" style={[styles.fsLyricHintWrap, { opacity: fsHintOpacity }]}>
+                  <TVText variant="caption" color={isLightTheme ? 'rgba(17,24,39,0.45)' : 'rgba(247,248,251,0.38)'} style={styles.fsLyricHintText}>
+                    {`按 ↓ / 菜单键调节字号（当前：${fsLyricMetrics.label}）· 按 OK / 返回键或轻点屏幕退出`}
+                  </TVText>
+                </Animated.View>
                 {showTouchBackButton ? (
                   <Pressable
                     focusable={false}
@@ -590,8 +770,9 @@ function TVPlayer({ componentId }: { componentId: string }) {
               <TVRoundControl ref={modeFocus.ref as any} label={getPlayModeName(playMode)} iconName={getPlayModeIconName(playMode)} light={isLightTheme} size={appleLayout.controlSmall} onPress={togglePlayMode} onTVFocusChange={handleControlFocusChange} accessibilityLabel={getPlayModeName(playMode)} nextFocusLeft={modeFocus.getNodeHandle() ?? undefined} nextFocusRight={prevFocus.getNodeHandle() ?? modeFocus.getNodeHandle() ?? undefined} nextFocusDown={modeFocus.getNodeHandle() ?? undefined} />
               <TVRoundControl ref={prevFocus.ref as any} label={tvText.controlPrev} iconName="prevMusic" light={isLightTheme} size={appleLayout.controlSmall} onPress={() => { revealControls(); void playPrev() }} onTVFocusChange={handleControlFocusChange} accessibilityLabel={tvText.controlPrev} nextFocusLeft={modeFocus.getNodeHandle() ?? prevFocus.getNodeHandle() ?? undefined} nextFocusRight={playFocus.getNodeHandle() ?? prevFocus.getNodeHandle() ?? undefined} nextFocusDown={prevFocus.getNodeHandle() ?? undefined} />
               <TVRoundControl ref={playFocus.ref as any} label={showAsPlaying ? tvText.pause : tvText.playNow} iconName={showAsPlaying ? 'pause' : 'play'} primary light={isLightTheme} size={appleLayout.controlPrimary} onPress={handleTogglePlay} onTVFocusChange={handleControlFocusChange} hasTVPreferredFocus nextFocusLeft={prevFocus.getNodeHandle() ?? playFocus.getNodeHandle() ?? undefined} nextFocusRight={nextFocus.getNodeHandle() ?? playFocus.getNodeHandle() ?? undefined} nextFocusDown={playFocus.getNodeHandle() ?? undefined} />
-              <TVRoundControl ref={nextFocus.ref as any} label={tvText.controlNext} iconName="nextMusic" light={isLightTheme} size={appleLayout.controlSmall} onPress={() => { revealControls(); void playNext() }} onTVFocusChange={handleControlFocusChange} accessibilityLabel={tvText.controlNext} nextFocusLeft={playFocus.getNodeHandle() ?? nextFocus.getNodeHandle() ?? undefined} nextFocusRight={queueFocus.getNodeHandle() ?? nextFocus.getNodeHandle() ?? undefined} nextFocusDown={nextFocus.getNodeHandle() ?? undefined} />
-              <TVRoundControl ref={queueFocus.ref as any} label="播放列表" iconName="menu" light={isLightTheme} size={appleLayout.controlSmall} onPress={handleOpenQueueDrawer} onTVFocusChange={handleControlFocusChange} accessibilityLabel="播放列表" nextFocusLeft={nextFocus.getNodeHandle() ?? queueFocus.getNodeHandle() ?? undefined} nextFocusRight={queueFocus.getNodeHandle() ?? undefined} nextFocusDown={queueFocus.getNodeHandle() ?? undefined} />
+              <TVRoundControl ref={nextFocus.ref as any} label={tvText.controlNext} iconName="nextMusic" light={isLightTheme} size={appleLayout.controlSmall} onPress={() => { revealControls(); void playNext() }} onTVFocusChange={handleControlFocusChange} accessibilityLabel={tvText.controlNext} nextFocusLeft={playFocus.getNodeHandle() ?? nextFocus.getNodeHandle() ?? undefined} nextFocusRight={loveFocus.getNodeHandle() ?? queueFocus.getNodeHandle() ?? nextFocus.getNodeHandle() ?? undefined} nextFocusDown={nextFocus.getNodeHandle() ?? undefined} />
+              <TVRoundControl ref={loveFocus.ref as any} label={isCurrentLoved ? '♥' : '♡'} active={isCurrentLoved} activeColor={isLightTheme ? '#E11D48' : '#FF4D6D'} light={isLightTheme} size={appleLayout.controlSmall} onPress={() => { void handleToggleCurrentLove() }} onTVFocusChange={handleControlFocusChange} accessibilityLabel={isCurrentLoved ? '取消收藏' : '收藏歌曲'} nextFocusLeft={nextFocus.getNodeHandle() ?? loveFocus.getNodeHandle() ?? undefined} nextFocusRight={queueFocus.getNodeHandle() ?? loveFocus.getNodeHandle() ?? undefined} nextFocusDown={loveFocus.getNodeHandle() ?? undefined} />
+              <TVRoundControl ref={queueFocus.ref as any} label="播放列表" iconName="menu" light={isLightTheme} size={appleLayout.controlSmall} onPress={handleOpenQueueDrawer} onTVFocusChange={handleControlFocusChange} accessibilityLabel="播放列表" nextFocusLeft={loveFocus.getNodeHandle() ?? nextFocus.getNodeHandle() ?? queueFocus.getNodeHandle() ?? undefined} nextFocusRight={queueFocus.getNodeHandle() ?? undefined} nextFocusDown={queueFocus.getNodeHandle() ?? undefined} />
             </View>
             </TVNowPlayingDock>
           </View>
@@ -845,6 +1026,51 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   },
   sourceMeta: { color: tvColors.primaryHigh, maxWidth: tvSize(180), flexShrink: 1 },
   sourceMetaLight: { color: '#1D4ED8' },
+  qualityBadge: {
+    minHeight: tvSize(22),
+    paddingHorizontal: tvSize(7),
+    paddingVertical: tvSize(2),
+    borderRadius: tvSize(6),
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  qualityBadgeText: {
+    fontSize: tvFont(12),
+    lineHeight: tvFont(15),
+    fontWeight: '900',
+    letterSpacing: 0.4,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
+  },
+  qualityGoldDark: { backgroundColor: 'rgba(245,196,81,0.18)', borderColor: 'rgba(245,196,81,0.58)' },
+  qualityGoldLight: { backgroundColor: 'rgba(217,119,6,0.12)', borderColor: 'rgba(217,119,6,0.42)' },
+  qualityBlueDark: { backgroundColor: 'rgba(77,163,255,0.20)', borderColor: 'rgba(77,163,255,0.54)' },
+  qualityBlueLight: { backgroundColor: 'rgba(0,122,255,0.12)', borderColor: 'rgba(0,122,255,0.38)' },
+  qualityCyanDark: { backgroundColor: 'rgba(52,211,153,0.18)', borderColor: 'rgba(52,211,153,0.48)' },
+  qualityCyanLight: { backgroundColor: 'rgba(4,120,87,0.11)', borderColor: 'rgba(4,120,87,0.34)' },
+  qualityNeutralDark: { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.28)' },
+  qualityNeutralLight: { backgroundColor: 'rgba(15,23,42,0.08)', borderColor: 'rgba(15,23,42,0.22)' },
+  ambientProgressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    zIndex: 25,
+  },
+  ambientProgressTrackLight: {
+    backgroundColor: 'rgba(15,23,42,0.08)',
+  },
+  ambientProgressFill: {
+    height: '100%',
+    backgroundColor: 'rgba(245,247,250,0.72)',
+  },
+  ambientProgressFillLight: {
+    backgroundColor: 'rgba(0,122,255,0.72)',
+  },
   lyricColumn: { position: 'absolute', minWidth: 0, justifyContent: 'center' },
   lyricBackdrop: {
     position: 'absolute',
@@ -875,14 +1101,18 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   lyricRowActive: { opacity: 1, marginVertical: 11 },
   lyricText: { textAlign: 'left' },
   fsLyricsRoot: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 40, elevation: 32, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: tvSize(56) },
-  fsLyricsContent: { flexGrow: 1, justifyContent: 'center', gap: tvSize(18), paddingVertical: tvSize(36) },
+  fsTopHeader: { position: 'absolute', top: tvSize(24), left: tvSize(128), right: tvSize(128), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: tvSize(8), zIndex: 42 },
+  fsTopHeaderText: { fontSize: tvFont(16), fontWeight: '600', textAlign: 'center', flexShrink: 1 },
+  fsQualityBadge: { opacity: 0.85 },
+  fsLyricsContent: { flexGrow: 1, justifyContent: 'center', gap: tvSize(18), paddingVertical: tvSize(44) },
   fsKaraokeRow: { alignItems: 'center', paddingVertical: tvSize(4) },
   fsTranslation: { marginTop: tvSize(10), color: tvColors.primaryHigh, textAlign: 'center' },
   fsLyricActive: { fontSize: tvSize(52), lineHeight: tvSize(66), fontWeight: '900', color: '#F5F5F7', textAlign: 'center', textShadowRadius: 24, textShadowOffset: { width: 0, height: 0 } },
   fsLyricActiveLight: { fontSize: tvSize(52), lineHeight: tvSize(66), fontWeight: '900', color: '#0B0F19', textAlign: 'center' },
   fsLyricDim: { fontSize: tvSize(30), lineHeight: tvSize(42), color: 'rgba(247,248,251,0.34)', textAlign: 'center' },
   fsLyricDimLight: { fontSize: tvSize(30), lineHeight: tvSize(42), color: 'rgba(17,24,39,0.42)', textAlign: 'center' },
-  fsLyricHint: { position: 'absolute', left: tvSize(40), right: tvSize(40), bottom: tvSize(24), textAlign: 'center' },
+  fsLyricHintWrap: { position: 'absolute', left: tvSize(40), right: tvSize(40), bottom: tvSize(24), alignItems: 'center' },
+  fsLyricHintText: { textAlign: 'center' },
   fsToolbarHost: { position: 'absolute', left: 0, right: 0, bottom: tvSize(22), alignItems: 'center', gap: tvSize(8), zIndex: 45 },
   fsToolbar: {
     flexDirection: 'row',
@@ -991,7 +1221,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   // 进度条内缩（v1.9.25 实测反馈「进度条溢出」）：dock 横向留白，
   // 进度条/时间行不再贴边更不出屏
   dock: { paddingHorizontal: tvSize(30), paddingBottom: 0, marginTop: 0 },
-  primaryControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24, marginTop: 18 },
+  primaryControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 20, marginTop: 18 },
 }
 
 export default memo(TVPlayer)

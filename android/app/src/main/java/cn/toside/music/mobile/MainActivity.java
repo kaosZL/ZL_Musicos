@@ -1,12 +1,22 @@
 package cn.toside.music.mobile;
 
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
+import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import com.reactnativenavigation.NavigationActivity;
+
+import java.lang.ref.WeakReference;
 
 import cn.toside.music.mobile.utils.UtilsEvent;
 
 public class MainActivity extends NavigationActivity {
+  private static WeakReference<MainActivity> currentActivityRef;
+
   /**
    * 系统输入法（IME）激活期间放行标志（Issue #21）：
    * TV 构建下默认全量截获方向/OK/返回键交 JS 焦点引擎；
@@ -18,8 +28,107 @@ public class MainActivity extends NavigationActivity {
   private long swallowedDownTime = -1;
   private int swallowedKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
+  private TVSplashOverlayView splashOverlay;
+  private boolean homeReady = false;
+  // 主动退出应用时置 true：待 MainActivity 完整走完 onPause -> onStop -> onDestroy 交回系统桌面后再结束空进程，
+  // 杜绝 Sony Bravia / Android TV 将前台硬杀误判为崩溃并自动重启应用（Issue #29）
+  private static volatile boolean pendingProcessExit = false;
+
   public static void setImePassthrough(boolean enabled) {
     imePassthrough = enabled;
+  }
+
+  public static void requestCleanProcessExit() {
+    pendingProcessExit = true;
+  }
+
+  public static void markHomeReadyFromJS() {
+    MainActivity activity = currentActivityRef == null ? null : currentActivityRef.get();
+    if (activity == null) return;
+    activity.runOnUiThread(() -> {
+      activity.homeReady = true;
+      if (activity.splashOverlay != null) {
+        activity.splashOverlay.markHomeReady();
+      }
+    });
+  }
+
+  public static void previewBootAnimationFromJS(boolean isLight) {
+    MainActivity activity = currentActivityRef == null ? null : currentActivityRef.get();
+    if (activity == null) return;
+    activity.runOnUiThread(() -> activity.attachSplashOverlay(isLight, true));
+  }
+
+  @Override
+  protected void onCreate(Bundle savedInstanceState) {
+    pendingProcessExit = false;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      try {
+        getSplashScreen().setOnExitAnimationListener(splashScreenView -> splashScreenView.remove());
+      } catch (Throwable ignored) {}
+    }
+    super.onCreate(savedInstanceState);
+    currentActivityRef = new WeakReference<>(this);
+    boolean isLight = TVSplashPrefs.resolveIsLightTheme(this);
+    if (getWindow() != null) {
+      getWindow().setBackgroundDrawable(new ColorDrawable(
+        isLight ? Color.rgb(245, 247, 252) : Color.rgb(7, 9, 17)
+      ));
+    }
+    if (BuildConfig.IS_TV_BUILD && savedInstanceState == null && TVSplashPrefs.isEnabled(this)) {
+      attachSplashOverlay(isLight, false);
+    }
+  }
+
+  private void attachSplashOverlay(boolean isLight, boolean isPreview) {
+    ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+    if (decor == null) return;
+    if (splashOverlay != null) {
+      ViewGroup parent = (ViewGroup) splashOverlay.getParent();
+      if (parent != null) parent.removeView(splashOverlay);
+      splashOverlay = null;
+    }
+    final TVSplashOverlayView[] holder = new TVSplashOverlayView[1];
+    TVSplashOverlayView overlay = new TVSplashOverlayView(this, isLight, isPreview, () -> {
+      if (splashOverlay == holder[0]) {
+        splashOverlay = null;
+      }
+    });
+    holder[0] = overlay;
+    if (homeReady) {
+      overlay.markHomeReady();
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      overlay.setElevation(1000f);
+    }
+    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.MATCH_PARENT
+    );
+    decor.addView(overlay, lp);
+    splashOverlay = overlay;
+    overlay.start();
+  }
+
+  @Override
+  protected void onDestroy() {
+    boolean shouldKillProcess = pendingProcessExit;
+    pendingProcessExit = false;
+    if (splashOverlay != null) {
+      ViewGroup parent = (ViewGroup) splashOverlay.getParent();
+      if (parent != null) parent.removeView(splashOverlay);
+      splashOverlay = null;
+    }
+    if (currentActivityRef != null && currentActivityRef.get() == this) {
+      currentActivityRef.clear();
+    }
+    super.onDestroy();
+    if (shouldKillProcess) {
+      new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+        android.os.Process.killProcess(android.os.Process.myPid());
+        System.exit(0);
+      }, 150);
+    }
   }
 
   @Override
@@ -33,6 +142,18 @@ public class MainActivity extends NavigationActivity {
 
   @Override
   public boolean dispatchKeyEvent(KeyEvent event) {
+    if (splashOverlay != null) {
+      int code = event.getKeyCode();
+      if (splashOverlay.isPreviewMode()
+        && event.getAction() == KeyEvent.ACTION_UP
+        && splashOverlay.canDismissPreviewNow()
+        && (code == KeyEvent.KEYCODE_BACK
+          || code == KeyEvent.KEYCODE_DPAD_CENTER
+          || code == KeyEvent.KEYCODE_ENTER)) {
+        splashOverlay.dismissImmediately();
+      }
+      return true;
+    }
     if (BuildConfig.IS_TV_BUILD && imePassthrough) {
       int code = event.getKeyCode();
       // 1) 吞掉开启放行那一瞬间尚未松手的同一按键 repeat/UP（防止 KEYCODE_ENTER 的 UP 直接触发 ReactEditText.hideSoftKeyboard）

@@ -20,7 +20,7 @@ import { state as userApiState } from '@/store/userApi/state'
 import { TV_PRESET_USER_API_CANDIDATES } from '@/config/tvPresetUserApi'
 import apiSourceInfo from '@/utils/musicSdk/api-source-info'
 import { resolveTVStartupApiSource } from '@/screens/TV/tvPreferences'
-import { debugLog } from '@/utils/nativeModules/utils'
+import { debugLog, syncBootSplashPrefs } from '@/utils/nativeModules/utils'
 
 let isFirstPush = true
 const handlePushedHomeScreen = async() => {
@@ -48,6 +48,13 @@ export default async() => {
   bootLog('Font size changed.')
   const setting = await initSetting()
   bootLog('Setting inited.')
+  if (getCachedIsTV()) {
+    syncBootSplashPrefs(
+      true,
+      setting['tv.themeMode'] || '',
+      Boolean(setting['tv.playerLightTheme']),
+    )
+  }
   // console.log(setting)
 
   await initTheme(setting)

@@ -15,6 +15,8 @@ import {
 import { getLocalFilePath } from '@/utils/music'
 import { readLyric, readPic } from '@/utils/localMediaMetadata'
 import { stat } from '@/utils/fs'
+import { recordTVPlayedQuality } from '@/core/tvPlaybackMeta'
+import { inferLocalFileQuality } from '@/screens/TV/tvPlaybackMetaLogic'
 
 const getOtherSourceByLocal = async<T>(musicInfo: LX.Music.MusicInfoLocal, handler: (infos: LX.Music.MusicInfoOnline[]) => Promise<T>) => {
   let result: LX.Music.MusicInfoOnline[] = []
@@ -75,11 +77,15 @@ export const getMusicUrl = async({ musicInfo, isRefresh, allowToggleSource = tru
   if (!isRefresh) {
     const path = await getLocalFilePath(musicInfo)
     // console.log(path)
-    if (path) return path
+    if (path) {
+      recordTVPlayedQuality(musicInfo.id, inferLocalFileQuality(path))
+      return path
+    }
   }
 
   try {
     return await getOnlineOtherSourceMusicUrlByLocal(musicInfo, isRefresh).then(({ url, quality, isFromCache }) => {
+      recordTVPlayedQuality(musicInfo.id, quality)
       if (!isFromCache) void saveMusicUrl(musicInfo, quality, url)
       return url
     })
@@ -90,6 +96,7 @@ export const getMusicUrl = async({ musicInfo, isRefresh, allowToggleSource = tru
   onToggleSource()
   return getOtherSourceByLocal(musicInfo, async(otherSource) => {
     return getOnlineOtherSourceMusicUrl({ musicInfos: [...otherSource], onToggleSource, isRefresh }).then(({ url, quality: targetQuality, musicInfo: targetMusicInfo, isFromCache }) => {
+      recordTVPlayedQuality(musicInfo.id, targetQuality)
       // saveLyric(musicInfo, data.lyricInfo)
       if (!isFromCache) void saveMusicUrl(targetMusicInfo, targetQuality, url)
 

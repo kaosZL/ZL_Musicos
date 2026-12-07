@@ -2,6 +2,7 @@ package cn.toside.music.mobile.utils;
 
 import cn.toside.music.mobile.BuildConfig;
 import cn.toside.music.mobile.MainActivity;
+import cn.toside.music.mobile.TVSplashPrefs;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -220,19 +221,47 @@ public class UtilsModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void exitApp() {
-    // https://github.com/wumke/react-native-exit-app/blob/master/android/src/main/java/com/github/wumke/RNExitApp/RNExitAppModule.java
-    // android.os.Process.killProcess(android.os.Process.myPid());
+    Log.d("Utils", "Exit app (graceful full process termination)...");
+    try {
+      LanImportServer.stopServer();
+    } catch (Exception ignored) {}
+    try {
+      // 原生硬兜底停掉 TrackPlayer 前台服务并清空媒体通知，防止残留 Service 拖住进程或诱发 Sony TV 重建（Issue #29）
+      Context appCtx = reactContext.getApplicationContext();
+      Intent musicServiceIntent = new Intent();
+      musicServiceIntent.setClassName(appCtx, "com.guichaguri.trackplayer.service.MusicService");
+      appCtx.stopService(musicServiceIntent);
+      android.app.NotificationManager nm = (android.app.NotificationManager) appCtx.getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm != null) nm.cancelAll();
+    } catch (Exception ignored) {}
 
-    // https://stackoverflow.com/questions/6330200/how-to-quit-android-application-programmatically
     Activity currentActivity = reactContext.getCurrentActivity();
-    Log.d("Utils", "Exit app...");
     if (currentActivity == null) {
-      Log.d("Utils", "killProcess");
       android.os.Process.killProcess(android.os.Process.myPid());
-    } else {
-      currentActivity.finishAndRemoveTask();
       System.exit(0);
+      return;
     }
+    // 交由 MainActivity.onDestroy() 完成后再收尾杀进程：保证 AMS 先把焦点平稳交回电视桌面、移除任务栈，
+    // 绝不在 Activity 仍在前台时硬杀进程导致系统误判崩溃并自动重启（Issue #29）。
+    MainActivity.requestCleanProcessExit();
+    currentActivity.runOnUiThread(() -> {
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+          currentActivity.finishAndRemoveTask();
+        } else {
+          currentActivity.finishAffinity();
+        }
+      } catch (Exception ignored) {
+        try {
+          currentActivity.finish();
+        } catch (Exception ignored2) {}
+      }
+      // 安全阀兜底：若极个别定制 ROM 长时间未触发 onDestroy，1200ms 后在 Activity 已退回桌面后再结束进程
+      new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+        android.os.Process.killProcess(android.os.Process.myPid());
+        System.exit(0);
+      }, 1200);
+    });
   }
 
   @ReactMethod
@@ -599,6 +628,21 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   public void pushLanSearchHistory(String historyJson, Promise promise) {
     LanImportServer.setSearchHistory(historyJson);
     promise.resolve(null);
+  }
+
+  @ReactMethod
+  public void syncBootSplashPrefs(boolean enabled, String themeMode, boolean legacyLight) {
+    TVSplashPrefs.save(reactContext, enabled, themeMode, legacyLight);
+  }
+
+  @ReactMethod
+  public void markTVHomeReady() {
+    MainActivity.markHomeReadyFromJS();
+  }
+
+  @ReactMethod
+  public void previewBootAnimation(boolean isLight) {
+    MainActivity.previewBootAnimationFromJS(isLight);
   }
 
   @ReactMethod

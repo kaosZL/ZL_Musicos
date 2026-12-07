@@ -57,6 +57,21 @@ export const setImePassthrough = (enabled: boolean) => {
   try { UtilsModule.setImePassthrough(enabled) } catch { /* 原生侧不可用时静默 */ }
 }
 
+// 同步开机动画开关与深浅主题到原生 SharedPreferences，确保下次冷启动 0ms 匹配正确背景色
+export const syncBootSplashPrefs = (enabled: boolean, themeMode: string, legacyLight: boolean) => {
+  try { UtilsModule.syncBootSplashPrefs(enabled, themeMode, legacyLight) } catch { /* 原生侧不可用时静默 */ }
+}
+
+// 通知原生开机动画：TV 首页首帧已挂载就绪，可在 2.2s 定格后平滑呼吸淡出
+export const markTVHomeReady = () => {
+  try { UtilsModule.markTVHomeReady() } catch { /* 原生侧不可用时静默 */ }
+}
+
+// 在偏好页一键实时预览暗黑 / 亮色两套原生 60fps 开机动画
+export const previewBootAnimation = (isLight: boolean) => {
+  try { UtilsModule.previewBootAnimation(isLight) } catch { /* 原生侧不可用时静默 */ }
+}
+
 // 原生侧因返回键退出 IME 放行态时通知 JS 侧同步 blur 与复位
 export const onImeExit = (handler: () => void): (() => void) => {
   try {

@@ -7,6 +7,7 @@ import TVButton from '@/components/TV/TVButton'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import TVPosterCard from '@/components/TV/TVPosterCard'
 import TVDialog, { resolveDismissedDialogRequest, type TVDialogRequest } from '@/components/TV/TVDialog'
+import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
 import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
 import Image from '@/components/common/Image'
@@ -324,6 +325,7 @@ function TVSinger({ componentId, payload }: Props) {
 
   const handleToggleFollow = async() => {
     if (!resolvedSinger.id) return
+    const wasFollowed = isFollowed
     await toggleFollowSinger({
       id: resolvedSinger.id,
       source: resolvedSinger.source,
@@ -332,6 +334,7 @@ function TVSinger({ componentId, payload }: Props) {
       musicCount: songTotal || resolvedSinger.musicCount,
       albumCount: albumTotal || resolvedSinger.albumCount,
     })
+    showTVToast(wasFollowed ? `已取消关注 ${resolvedSinger.name}` : `已关注 ${resolvedSinger.name}`, { tone: wasFollowed ? 'default' : 'love' })
   }
 
   const handlePlayAll = async(index = 0) => {
@@ -422,8 +425,13 @@ function TVSinger({ componentId, payload }: Props) {
   const handleToggleSongLove = async(item: LX.Music.MusicInfoOnline) => {
     const loved = lovedIds.has(item.id)
     try {
-      if (loved) await removeListMusics(LIST_IDS.LOVE, [item.id])
-      else await addListMusics(LIST_IDS.LOVE, [item], 'top')
+      if (loved) {
+        await removeListMusics(LIST_IDS.LOVE, [item.id])
+        showTVToast('已取消收藏')
+      } else {
+        await addListMusics(LIST_IDS.LOVE, [item], 'top')
+        showTVToast('已收藏到「我的收藏」', { tone: 'love' })
+      }
     } catch { /* ignore */ }
   }
 

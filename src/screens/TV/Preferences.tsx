@@ -4,6 +4,8 @@ import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
+import { showTVDialog, type TVDialogButtonConfig } from '@/components/TV/TVDialog'
+import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
 import { tvFont, tvSize } from '@/theme/tv'
 import {
@@ -20,17 +22,23 @@ import { pushTVPlayerScreen } from '@/navigation/navigation'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
-import { debugLog } from '@/utils/nativeModules/utils'
+import { debugLog, syncBootSplashPrefs } from '@/utils/nativeModules/utils'
 import { createTVTabs } from './utils'
 import { tvText } from './labels'
 import type { TVTabPanelProps } from './tvTabShell'
 import {
+  DEFAULT_TV_HOME_QUICK_SLOTS,
+  getTVHomeQuickSlotOption,
   resolveTVFullscreenLyricSize,
+  resolveTVHomeQuickSlots,
   resolveTVStartupTab,
   TV_FULLSCREEN_LYRIC_SIZE_OPTIONS,
+  TV_HOME_QUICK_SLOT_OPTIONS,
   TV_PREFERENCE_GROUPS,
   TV_STARTUP_TAB_OPTIONS,
+  updateTVHomeQuickSlot,
   type TVFullscreenLyricSize,
+  type TVHomeQuickSlotId,
   type TVPreferenceItem,
   type TVPreferenceKey,
   type TVStartupTab,
@@ -38,7 +46,7 @@ import {
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
-type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.startupTab' | 'tv.fullscreenLyricSize'>
+type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.startupTab' | 'tv.fullscreenLyricSize' | 'tv.homeQuickSlots'>
 
 interface SwitchRowProps {
   groupId: string
@@ -138,6 +146,9 @@ function TVPreferences({
   const musicInfo = usePlayerMusicInfo()
   const showPlayerSource = useSettingValue('tv.showPlayerSource')
   const backgroundPlay = useSettingValue('tv.backgroundPlay')
+  const showHomeQuickCards = useSettingValue('tv.showHomeQuickCards')
+  const rawHomeQuickSlots = useSettingValue('tv.homeQuickSlots')
+  const homeQuickSlots = useMemo(() => resolveTVHomeQuickSlots(rawHomeQuickSlots), [rawHomeQuickSlots])
   const showTouchBackButton = useSettingValue('tv.showTouchBackButton')
   const searchSystemIme = useSettingValue('tv.searchSystemIme')
   const rememberLastSource = useSettingValue('tv.rememberLastSource')
@@ -148,15 +159,24 @@ function TVPreferences({
   const switchValues: Record<BooleanPreferenceKey, boolean> = useMemo(() => ({
     'tv.showPlayerSource': showPlayerSource,
     'tv.backgroundPlay': backgroundPlay,
+    'tv.showHomeQuickCards': showHomeQuickCards,
     'tv.showTouchBackButton': showTouchBackButton,
     'tv.searchSystemIme': searchSystemIme,
     'tv.rememberLastSource': rememberLastSource,
     'tv.autoCheckUpdate': autoCheckUpdate,
-  }), [showPlayerSource, backgroundPlay, showTouchBackButton, searchSystemIme, rememberLastSource, autoCheckUpdate])
+  }), [showPlayerSource, backgroundPlay, showHomeQuickCards, showTouchBackButton, searchSystemIme, rememberLastSource, autoCheckUpdate])
+
+  const visibleGroups = useMemo(
+    () => TV_PREFERENCE_GROUPS.map(group => ({
+      ...group,
+      items: group.items.filter(item => !(item.key === 'tv.homeQuickSlots' && !showHomeQuickCards)),
+    })),
+    [showHomeQuickCards],
+  )
 
   const flatKeys = useMemo(
-    () => TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key)),
-    [],
+    () => visibleGroups.flatMap(group => group.items.map(item => item.key)),
+    [visibleGroups],
   )
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
@@ -200,8 +220,13 @@ function TVPreferences({
     xlarge: null,
     huge: null,
   })
+  const quickSlotPillRefs = useRef<FocusNode[]>([null, null, null, null])
+  const notifiedQuickSlotPills = useRef<FocusNode[]>([null, null, null, null])
   const activeTabFocus = useRef<FocusNode>(null)
   const queueFocusRefresh = useTVFocusRefresh()
+  useEffect(() => {
+    queueFocusRefresh()
+  }, [queueFocusRefresh, showHomeQuickCards])
   const getActiveTabHandle = () => {
     const node = embedded ? topTabRef?.current : activeTabFocus.current
     return node ? findNodeHandle(node) : null
@@ -209,6 +234,7 @@ function TVPreferences({
   const getThemePillHandle = (mode: TVThemeMode) => (themePillRefs.current[mode] ? findNodeHandle(themePillRefs.current[mode]) : null)
   const getStartupPillHandle = (tab: TVStartupTab) => (startupPillRefs.current[tab] ? findNodeHandle(startupPillRefs.current[tab]) : null)
   const getLyricSizePillHandle = (size: TVFullscreenLyricSize) => (lyricSizePillRefs.current[size] ? findNodeHandle(lyricSizePillRefs.current[size]) : null)
+  const getQuickSlotPillHandle = (index: number) => (quickSlotPillRefs.current[index] ? findNodeHandle(quickSlotPillRefs.current[index]) : null)
   const getItemHandle = (key?: string) => {
     if (!key) return null
     if (key === 'tv.themeMode') {
@@ -216,6 +242,9 @@ function TVPreferences({
     }
     if (key === 'tv.fullscreenLyricSize') {
       return getLyricSizePillHandle(fullscreenLyricSize) ?? getLyricSizePillHandle('standard')
+    }
+    if (key === 'tv.homeQuickSlots') {
+      return getQuickSlotPillHandle(0) ?? getQuickSlotPillHandle(1)
     }
     if (key === 'tv.startupTab') {
       return getStartupPillHandle(startupTab) ?? getStartupPillHandle('home')
@@ -246,10 +275,51 @@ function TVPreferences({
   }, [onRegisterScrollTop])
 
   const handleToggle = useCallback((item: TVPreferenceItem, next: boolean) => {
-    if (item.key === 'tv.themeMode' || item.key === 'tv.startupTab' || item.key === 'tv.fullscreenLyricSize') return
+    if (item.key === 'tv.themeMode' || item.key === 'tv.startupTab' || item.key === 'tv.fullscreenLyricSize' || item.key === 'tv.homeQuickSlots') return
     const patch: Partial<LX.AppSetting> = { [item.key]: next }
     updateSetting(patch)
     debugLog(`[偏好] ${item.title}: ${next ? '开启' : '关闭'}`)
+    if (item.key === 'tv.showHomeQuickCards') {
+      showTVToast(next ? '已开启首页快捷入口卡片' : '已隐藏首页快捷入口卡片')
+    }
+  }, [])
+
+  const handleOpenQuickSlotPicker = useCallback((slotIndex: number) => {
+    const currentId = homeQuickSlots[slotIndex]
+    const currentOpt = getTVHomeQuickSlotOption(currentId)
+    const buttons: TVDialogButtonConfig[] = TV_HOME_QUICK_SLOT_OPTIONS.map(opt => {
+      const existingIdx = homeQuickSlots.indexOf(opt.id)
+      const isCurrent = existingIdx === slotIndex
+      const suffix = isCurrent ? ' ✓' : (existingIdx >= 0 ? ` · 位置 ${existingIdx + 1}` : '')
+      return {
+        label: `${opt.label}${suffix}`,
+        tone: isCurrent ? 'primary' : 'dark',
+        autoFocus: isCurrent,
+        onPress: () => {
+          const result = updateTVHomeQuickSlot(homeQuickSlots, slotIndex, opt.id as TVHomeQuickSlotId)
+          if (!result.changed) return
+          updateSetting({ 'tv.homeQuickSlots': result.slots })
+          debugLog(`[偏好] 首页快捷卡位置 ${slotIndex + 1} → ${opt.id}`)
+          if (result.swappedWithIndex != null) {
+            showTVToast(`位置 ${slotIndex + 1} 已与位置 ${result.swappedWithIndex + 1} 互换为「${opt.label}」`, { tone: 'success' })
+          } else {
+            showTVToast(`位置 ${slotIndex + 1} 已设为「${opt.label}」`, { tone: 'success' })
+          }
+        },
+      }
+    })
+    buttons.push({ label: '取消', tone: 'dark', fullWidth: true })
+    showTVDialog({
+      title: `自定义快捷入口 · 位置 ${slotIndex + 1}`,
+      message: `当前：${currentOpt.label}（${currentOpt.desc}）· 若选择其他位置已绑定的页面，将自动互换`,
+      buttons,
+    })
+  }, [homeQuickSlots])
+
+  const handleResetQuickSlots = useCallback(() => {
+    updateSetting({ 'tv.homeQuickSlots': [...DEFAULT_TV_HOME_QUICK_SLOTS] })
+    showTVToast('已恢复默认 4 项快捷入口', { tone: 'success' })
+    debugLog('[偏好] 首页快捷入口已恢复默认')
   }, [])
 
   const handleSelectThemeMode = useCallback((nextMode: TVThemeMode) => {
@@ -257,6 +327,7 @@ function TVPreferences({
       'tv.themeMode': nextMode,
       'tv.playerLightTheme': nextMode === 'light',
     })
+    syncBootSplashPrefs(true, nextMode, nextMode === 'light')
     debugLog(`[偏好] 全局界面主题: ${nextMode}`)
   }, [])
 
@@ -343,6 +414,15 @@ function TVPreferences({
     }
   }
 
+  const bindQuickSlotPillRef = (slotIndex: number) => (node: FocusNode) => {
+    quickSlotPillRefs.current[slotIndex] = node
+    if (!node) return
+    if (notifiedQuickSlotPills.current[slotIndex] !== node) {
+      notifiedQuickSlotPills.current[slotIndex] = node
+      queueFocusRefresh()
+    }
+  }
+
   const firstRowDownHandle = getThemePillHandle(themeMode) ?? getThemePillHandle('dark') ?? undefined
   const activeSystemHint = themeMode === 'system'
     ? ` · 当前跟随系统：${palette.isLight ? '浅色' : '深色'}`
@@ -363,7 +443,7 @@ function TVPreferences({
           <TVText variant="body" color={palette.subtext} style={styles.subtitle}>按 OK 键立即切换选项，实时生效并自动保存</TVText>
         </View>
 
-        {TV_PREFERENCE_GROUPS.map(group => (
+        {visibleGroups.map(group => (
           <View
             key={group.id}
             style={styles.groupWrap}
@@ -523,6 +603,86 @@ function TVPreferences({
                                   >
                                     {selected ? `✓ ${opt.label}` : opt.label}
                                   </TVText>
+                                )}
+                              </Focusable>
+                            )
+                          })}
+                        </View>
+                      </View>
+                    )
+                  }
+
+                  if (item.key === 'tv.homeQuickSlots') {
+                    const downHandle = getItemHandle(nextKey) ?? undefined
+                    const upHandle = isFirst ? (getActiveTabHandle() ?? undefined) : (getItemHandle(prevKey) ?? undefined)
+                    return (
+                      <View
+                        key={item.key}
+                        style={[
+                          styles.row,
+                          styles.startupRow,
+                          { backgroundColor: palette.cardBg, borderColor: palette.border },
+                        ]}
+                        onLayout={event => {
+                          itemBoxRef.current[item.key] = {
+                            y: event.nativeEvent.layout.y,
+                            height: event.nativeEvent.layout.height,
+                          }
+                        }}
+                      >
+                        <View style={styles.rowBody}>
+                          <TVText variant="cardTitle" color={palette.text} numberOfLines={1}>{item.title}</TVText>
+                          <TVText variant="caption" color={palette.subtext} style={styles.rowDesc} numberOfLines={2}>
+                            {item.desc}
+                          </TVText>
+                        </View>
+                        <View style={[styles.quickSlotsBar, { backgroundColor: palette.subtleBg, borderColor: palette.line }]}>
+                          {homeQuickSlots.map((slotId, idx) => {
+                            const opt = getTVHomeQuickSlotOption(slotId)
+                            const selfHandle = getQuickSlotPillHandle(idx) ?? undefined
+                            const leftHandle = idx > 0 ? (getQuickSlotPillHandle(idx - 1) ?? undefined) : selfHandle
+                            const rightHandle = idx < homeQuickSlots.length - 1
+                              ? (getQuickSlotPillHandle(idx + 1) ?? undefined)
+                              : selfHandle
+                            return (
+                              <Focusable
+                                key={`slot_${idx}`}
+                                ref={bindQuickSlotPillRef(idx) as any}
+                                style={[
+                                  styles.quickSlotPill,
+                                  { backgroundColor: palette.cardBg, borderColor: palette.border },
+                                ]}
+                                focusStyle={[
+                                  styles.segmentPillFocused,
+                                  { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
+                                ]}
+                                onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
+                                onPress={() => { handleOpenQuickSlotPicker(idx) }}
+                                onLongPress={handleResetQuickSlots}
+                                nextFocusUp={upHandle ?? selfHandle}
+                                nextFocusDown={downHandle ?? selfHandle}
+                                nextFocusLeft={leftHandle}
+                                nextFocusRight={rightHandle}
+                              >
+                                {focused => (
+                                  <>
+                                    <TVText
+                                      variant="caption"
+                                      color={focused ? palette.focusText : palette.dimText}
+                                      style={[styles.quickSlotBadge, focused ? styles.quickSlotBadgeFocused : null]}
+                                      numberOfLines={1}
+                                    >
+                                      {`位置 ${idx + 1}`}
+                                    </TVText>
+                                    <TVText
+                                      variant="body"
+                                      color={focused ? palette.focusText : palette.accentText}
+                                      style={[styles.quickSlotLabel, focused ? styles.segmentTextFocused : null]}
+                                      numberOfLines={1}
+                                    >
+                                      {`${opt.label} ▾`}
+                                    </TVText>
+                                  </>
                                 )}
                               </Focusable>
                             )
@@ -704,6 +864,37 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  quickSlotsBar: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: tvSize(10),
+    padding: tvSize(8),
+    borderRadius: tvSize(16),
+    borderWidth: 1,
+  },
+  quickSlotPill: {
+    flex: 1,
+    minHeight: tvSize(58),
+    paddingHorizontal: tvSize(12),
+    paddingVertical: tvSize(8),
+    borderRadius: tvSize(12),
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: tvSize(3),
+  },
+  quickSlotBadge: {
+    fontSize: tvFont(12),
+    fontWeight: '700',
+    opacity: 0.78,
+  },
+  quickSlotBadgeFocused: {
+    opacity: 0.9,
+  },
+  quickSlotLabel: {
+    fontSize: tvFont(15.5),
+    fontWeight: '800',
   },
   rowBody: { flex: 1, minWidth: 0, gap: tvSize(6) },
   rowDesc: { lineHeight: tvFont(21) },

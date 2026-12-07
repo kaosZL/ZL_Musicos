@@ -1,6 +1,7 @@
 import { test, eq } from './harness'
 import { mergeSettingValues } from '../src/config/settingMerge'
 import {
+  buildDialogGridRows,
   resolveDialogButtonLayout,
   resolveInitialDialogButtonIndex,
   resolveNextDialogButtonIndex,
@@ -120,6 +121,39 @@ test('二级弹窗统一分布与四向导航：1单钮 / 2等宽横排 / 3-5纵
   eq(resolveNextDialogButtonIndex(6, 'up', 7, gridLayout), 4)
   eq(resolveNextDialogButtonIndex(6, 'left', 7, gridLayout), 6)
   eq(resolveNextDialogButtonIndex(6, 'right', 7, gridLayout), 6)
+
+  // 带显式 fullWidth 收底「取消」的网格弹窗（无论选项为偶数还是奇数，取消按钮始终独立拉长置于最底行）
+  const oddWithFooter = [
+    { tone: 'primary' as const },
+    { tone: 'dark' as const },
+    { tone: 'dark' as const },
+    { tone: 'dark' as const },
+    { tone: 'dark' as const },
+    { tone: 'dark' as const },
+    { tone: 'dark' as const },
+    { tone: 'dark' as const, fullWidth: true },
+  ]
+  eq(buildDialogGridRows(8, oddWithFooter), [
+    { indices: [0, 1], fullWidth: false },
+    { indices: [2, 3], fullWidth: false },
+    { indices: [4, 5], fullWidth: false },
+    { indices: [6], fullWidth: false },
+    { indices: [7], fullWidth: true },
+  ])
+  eq(resolveNextDialogButtonIndex(6, 'down', 8, gridLayout, oddWithFooter), 7)
+  eq(resolveNextDialogButtonIndex(6, 'right', 8, gridLayout, oddWithFooter), 6)
+  eq(resolveNextDialogButtonIndex(7, 'up', 8, gridLayout, oddWithFooter), 6)
+
+  const even10WithFooter = [
+    ...Array.from({ length: 10 }, () => ({ tone: 'dark' as const })),
+    { tone: 'dark' as const, fullWidth: true },
+  ]
+  eq(buildDialogGridRows(11, even10WithFooter).length, 6)
+  eq(resolveNextDialogButtonIndex(8, 'down', 11, gridLayout, even10WithFooter), 10)
+  eq(resolveNextDialogButtonIndex(9, 'down', 11, gridLayout, even10WithFooter), 10)
+  eq(resolveNextDialogButtonIndex(10, 'up', 11, gridLayout, even10WithFooter), 8)
+  eq(resolveNextDialogButtonIndex(10, 'left', 11, gridLayout, even10WithFooter), 10)
+  eq(resolveNextDialogButtonIndex(10, 'right', 11, gridLayout, even10WithFooter), 10)
 })
 
 test('榜单封面解析：KW / KG / TX / WY / MG 五平台提取正确并容错异常数据', () => {

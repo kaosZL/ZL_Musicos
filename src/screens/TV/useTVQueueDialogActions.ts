@@ -114,7 +114,7 @@ export const useTVQueueDialogActions = (componentId: string) => {
               void openSonglistPicker(musicInfos, label, toggled)
             },
           },
-          { label: '取消', tone: 'dark' },
+          { label: '取消', tone: 'dark', fullWidth: true },
         ],
       })
     } catch {

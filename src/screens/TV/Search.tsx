@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type MutableRefObject } from 'react'
-import { AppState, FlatList, Image, Keyboard, Pressable, ScrollView, TextInput, View, findNodeHandle, type ImageStyle, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
-import TVImage from '@/components/common/Image'
+import { AppState, FlatList, Keyboard, ScrollView, TextInput, View, findNodeHandle, useWindowDimensions, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
@@ -8,9 +7,11 @@ import TVButton from '@/components/TV/TVButton'
 import TVMusicRow from '@/components/TV/TVMusicRow'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import TVSearchKeyboard from '@/components/TV/TVSearchKeyboard'
+import { TVRowListSkeleton } from '@/components/TV/TVSkeleton'
+import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
 import { showTVDialog, isTVDialogVisible, type TVDialogButtonConfig } from '@/components/TV/TVDialog'
-import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
+import { tvFont, tvSize, tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { search } from '@/core/search/music'
 import { search as searchSonglists } from '@/core/search/songlist'
@@ -56,9 +57,15 @@ import {
   computeSonglistHasMore,
   dedupeSonglistItems,
   formatSonglistCardMeta,
-  getSonglistGridNeighbors,
   getSonglistItemKey,
 } from './tvSearchSonglistLogic'
+import { estimateGridContainerWidth } from './tvGridLayoutLogic'
+import TVSearchSingerList from './components/TVSearchSingerList'
+import TVSearchSonglistGrid from './components/TVSearchSonglistGrid'
+import TVSearchQrOverlay from './components/TVSearchQrOverlay'
+
+const measuredSearchSonglistPanelByWinW = new Map<number, number>()
+const SEARCH_SONGLIST_PANEL_CHROME = tvTokens.pagePadX * 2 + tvSize(420) + tvSize(24) + tvSize(30) * 2 + 2
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
@@ -148,8 +155,19 @@ function TVSearch({
   const [songlistLoading, setSonglistLoading] = useState(false)
   const [songlistLoadingMore, setSonglistLoadingMore] = useState(false)
   const [songlistError, setSonglistError] = useState('')
-  const [songlistPanelWidth, setSonglistPanelWidth] = useState(0)
-  const songlistPanelWidthRef = useRef(0)
+  const { width: windowWidth } = useWindowDimensions()
+  const estimateInitialSonglistPanelW = useCallback((winW: number) => (
+    measuredSearchSonglistPanelByWinW.get(Math.round(winW)) ?? estimateGridContainerWidth(winW, SEARCH_SONGLIST_PANEL_CHROME)
+  ), [])
+  const [songlistPanelWidth, setSonglistPanelWidth] = useState(() => estimateInitialSonglistPanelW(windowWidth))
+  const songlistPanelWidthRef = useRef(songlistPanelWidth)
+  useEffect(() => {
+    const nextW = estimateInitialSonglistPanelW(windowWidth)
+    if (nextW > 0 && Math.abs(nextW - songlistPanelWidthRef.current) >= 4) {
+      songlistPanelWidthRef.current = nextW
+      setSonglistPanelWidth(nextW)
+    }
+  }, [estimateInitialSonglistPanelW, windowWidth])
   const songlistSearchSeqRef = useRef(0)
   const lastSonglistQueryRef = useRef('')
   const activeSonglistQueryRef = useRef<{ keyword: string, source: typeof searchMusicState.source }>({ keyword: '', source: 'all' })
@@ -636,12 +654,15 @@ function TVSearch({
   )
   const handleSonglistContainerLayout = useCallback((event: { nativeEvent: { layout: { width: number } } }) => {
     const nextWidth = Math.floor(event.nativeEvent.layout.width)
+    if (nextWidth > 0) {
+      measuredSearchSonglistPanelByWinW.set(Math.round(windowWidth), nextWidth)
+    }
     if (nextWidth > 0 && Math.abs(nextWidth - songlistPanelWidthRef.current) >= 4) {
       songlistPanelWidthRef.current = nextWidth
       setSonglistPanelWidth(nextWidth)
       requestAnimationFrame(() => { queueFocusRefresh() })
     }
-  }, [queueFocusRefresh])
+  }, [queueFocusRefresh, windowWidth])
 
   const syncPageInfo = useCallback((targetSource: typeof source) => {
     const listInfo = searchMusicState.listInfos[targetSource]
@@ -1114,7 +1135,11 @@ function TVSearch({
       {
         label: '❤ 收藏到我的收藏',
         tone: 'primary',
-        onPress: () => { void addListMusics(LIST_IDS.LOVE, [item], 'top') },
+        onPress: () => {
+          void addListMusics(LIST_IDS.LOVE, [item], 'top').then(() => {
+            showTVToast('已收藏到「我的收藏」', { tone: 'love' })
+          })
+        },
       },
     ]
     if (primarySinger) {
@@ -1355,7 +1380,11 @@ function TVSearch({
         {
           label: followed ? '取消关注' : '♥ 关注歌手',
           tone: followed ? 'danger' : 'dark',
-          onPress: () => { void toggleFollowSinger(singer) },
+          onPress: () => {
+            void toggleFollowSinger(singer).then(() => {
+              showTVToast(followed ? `已取消关注 ${singer.name}` : `已关注 ${singer.name}`, { tone: followed ? 'default' : 'love' })
+            })
+          },
         },
         { label: '取消', tone: 'dark' },
       ],
@@ -1786,7 +1815,11 @@ function TVSearch({
                 showsVerticalScrollIndicator={false}
                 removeClippedSubviews={false}
                 contentContainerStyle={styles.resultContent}
-                ListEmptyComponent={!loading && !error ? <TVText variant="meta">{tvText.emptySearchHint}</TVText> : null}
+                ListEmptyComponent={loading ? (
+                  <TVRowListSkeleton count={5} rowHeight={tvSize(66)} showAvatar />
+                ) : !error ? (
+                  <TVText variant="meta">{tvText.emptySearchHint}</TVText>
+                ) : null}
                 ListFooterComponent={hasMore ? <View style={styles.footer}><TVButton ref={loadMoreFocus.ref as any} label={loadingMore ? tvText.loading : tvText.loadMore} tone="dark" onTVFocusChange={focused => { if (focused && !pendingLoadMoreTargetRef.current) listRef.current?.scrollToEnd({ animated: true }) }} onPress={() => { void handleLoadMore() }} nextFocusUp={results.length ? (getResultHandle(getResultKey(results[results.length - 1])) ?? undefined) : loadMoreHandle} nextFocusLeft={searchButtonHandle ?? loadMoreHandle} nextFocusRight={loadMoreHandle} nextFocusDown={loadMoreHandle} /></View> : null}
                 renderItem={({ item, index }) => {
                   const itemKey = getResultKey(item)
@@ -1799,237 +1832,70 @@ function TVSearch({
               />
             </>
           ) : searchMode === 'singer' ? (
-            <>
-              {singerError ? <TVText variant="caption" color={palette.warnText} style={styles.error}>{singerError}</TVText> : null}
-              <FlatList
-                ref={singerListRef}
-                data={singerResults}
-                keyExtractor={getSingerKey}
-                getItemLayout={(_, index) => ({ length: SINGER_ITEM_SIZE, offset: SINGER_ITEM_SIZE * index, index })}
-                showsVerticalScrollIndicator={false}
-                removeClippedSubviews={false}
-                contentContainerStyle={styles.resultContent}
-                ListEmptyComponent={!singerLoading && !singerError ? <TVText variant="meta">{text.trim() ? '未找到匹配歌手，可换个关键词试试' : '输入歌手名（支持首字母/全拼/扫码输歌），搜到的歌手可直接关注并同步到音乐馆「我的关注」'}</TVText> : null}
-                ListFooterComponent={singerHasMore ? <View style={styles.footer}><TVButton ref={bindSingerLoadMoreRef as any} label={singerLoadingMore ? tvText.loading : '加载更多歌手'} tone="dark" onTVFocusChange={focused => { if (focused && !pendingSingerLoadMoreTargetRef.current) singerListRef.current?.scrollToEnd({ animated: true }) }} onPress={() => { void handleLoadMoreSingers() }} nextFocusUp={singerResults.length ? (getSingerRowHandle(getSingerKey(singerResults[singerResults.length - 1])) ?? undefined) : singerLoadMoreHandle} nextFocusLeft={searchButtonHandle ?? singerLoadMoreHandle} nextFocusRight={singerLoadMoreHandle} nextFocusDown={singerLoadMoreHandle} /></View> : null}
-                renderItem={({ item, index }) => {
-                  const key = getSingerKey(item)
-                  const prevKey = singerResults[index - 1] ? getSingerKey(singerResults[index - 1]) : null
-                  const nextKey = singerResults[index + 1] ? getSingerKey(singerResults[index + 1]) : null
-                  const selfMainHandle = getSingerRowHandle(key) ?? undefined
-                  const selfFollowHandle = getSingerFollowHandle(key) ?? undefined
-                  const isLast = index === singerResults.length - 1
-                  const followed = isTVSingerFollowed(followedSingers, item)
-                  const metaParts: string[] = [getSourceName(item.source) ?? item.source.toUpperCase()]
-                  if (item.musicCount) metaParts.push(`${item.musicCount} 首歌曲`)
-                  if (item.albumCount) metaParts.push(`${item.albumCount} 张专辑`)
-                  if (metaParts.length === 1) metaParts.push('点击查看歌曲、专辑与详情')
-
-                  return (
-                    <View style={styles.singerRowWrap}>
-                      <Focusable
-                        ref={bindSingerRowRef(key, index === 0) as any}
-                        style={[
-                          styles.singerMainCard,
-                          { backgroundColor: palette.rowBg, borderColor: palette.isLight ? palette.line : 'transparent' },
-                        ]}
-                        focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
-                        onTVFocusChange={focused => { if (focused) handleSingerFocus(index) }}
-                        onPress={() => { openSingerDetail(item) }}
-                        onLongPress={() => { handleOpenSingerMenu(item) }}
-                        nextFocusLeft={searchButtonHandle ?? selfMainHandle}
-                        nextFocusRight={selfFollowHandle ?? selfMainHandle}
-                        nextFocusUp={index === 0 ? (modeSingerHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfMainHandle) : (getSingerRowHandle(prevKey) ?? undefined)}
-                        nextFocusDown={isLast ? (singerHasMore ? singerLoadMoreHandle : selfMainHandle) : (getSingerRowHandle(nextKey) ?? undefined)}
-                      >
-                        {focused => (
-                          <>
-                            <View style={[styles.singerAvatarBox, { backgroundColor: palette.coverSurface, borderColor: focused ? palette.focusSurfaceBorder : palette.border }]}>
-                              {item.avatar
-                                ? <TVImage url={item.avatar} style={styles.singerAvatarImg as ImageStyle} resizeMode="cover" />
-                                : <TVText variant="cardTitle" color={focused ? palette.focusSurfaceAccent : palette.accentText}>{item.name.slice(0, 1)}</TVText>}
-                            </View>
-                            <View style={styles.singerInfoCol}>
-                              <TVText variant="cardTitle" color={focused ? palette.focusSurfaceText : palette.text} numberOfLines={1}>
-                                {item.name}
-                              </TVText>
-                              <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.singerMetaText} numberOfLines={1}>
-                                {metaParts.join(' · ')}
-                              </TVText>
-                            </View>
-                          </>
-                        )}
-                      </Focusable>
-
-                      <Focusable
-                        ref={bindSingerFollowRef(key) as any}
-                        style={[
-                          styles.singerFollowBtn,
-                          followed
-                            ? { backgroundColor: palette.dangerBg, borderColor: palette.dangerBorder }
-                            : { backgroundColor: palette.pillBg, borderColor: palette.border },
-                        ]}
-                        focusStyle={[
-                          styles.chipFocused,
-                          {
-                            backgroundColor: followed ? palette.focusDangerBg : palette.focusBg,
-                            borderColor: palette.focusBorder,
-                          },
-                        ]}
-                        onTVFocusChange={focused => { if (focused) handleSingerFocus(index) }}
-                        onPress={() => { void toggleFollowSinger(item) }}
-                        nextFocusLeft={selfMainHandle ?? selfFollowHandle}
-                        nextFocusRight={selfFollowHandle}
-                        nextFocusUp={index === 0 ? (modeSingerHandle ?? activeSourceHandle ?? selfFollowHandle) : (getSingerFollowHandle(prevKey) ?? getSingerRowHandle(prevKey) ?? undefined)}
-                        nextFocusDown={isLast ? (singerHasMore ? singerLoadMoreHandle : selfFollowHandle) : (getSingerFollowHandle(nextKey) ?? getSingerRowHandle(nextKey) ?? undefined)}
-                      >
-                        {focused => (
-                          <TVText
-                            variant="caption"
-                            color={focused ? (followed ? '#FFFFFF' : palette.focusText) : (followed ? palette.dangerText : palette.accentText)}
-                            style={[styles.singerFollowText, focused ? styles.sourceTabTextFocused : null]}
-                            numberOfLines={1}
-                          >
-                            {followed ? '♥ 已关注' : '+ 关注'}
-                          </TVText>
-                        )}
-                      </Focusable>
-                    </View>
-                  )
-                }}
-              />
-            </>
+            <TVSearchSingerList
+              palette={palette}
+              listRef={singerListRef}
+              singers={singerResults}
+              followedSingers={followedSingers}
+              itemSize={SINGER_ITEM_SIZE}
+              loading={singerLoading}
+              loadingMore={singerLoadingMore}
+              error={singerError}
+              hasMore={singerHasMore}
+              hasQuery={Boolean(text.trim())}
+              pendingLoadMoreRef={pendingSingerLoadMoreTargetRef}
+              modeSingerHandle={modeSingerHandle}
+              activeSourceHandle={activeSourceHandle}
+              searchButtonHandle={searchButtonHandle}
+              loadMoreHandle={singerLoadMoreHandle}
+              getSingerKey={getSingerKey}
+              getSingerRowHandle={getSingerRowHandle}
+              getSingerFollowHandle={getSingerFollowHandle}
+              bindSingerRowRef={bindSingerRowRef}
+              bindSingerFollowRef={bindSingerFollowRef}
+              bindLoadMoreRef={bindSingerLoadMoreRef}
+              onFocusItem={handleSingerFocus}
+              onPressSinger={openSingerDetail}
+              onLongPressSinger={handleOpenSingerMenu}
+              onToggleFollow={singer => {
+                const wasFollowed = isTVSingerFollowed(followedSingers, singer)
+                void toggleFollowSinger(singer).then(() => {
+                  showTVToast(wasFollowed ? `已取消关注 ${singer.name}` : `已关注 ${singer.name}`, { tone: wasFollowed ? 'default' : 'love' })
+                })
+              }}
+              onLoadMore={() => { void handleLoadMoreSingers() }}
+            />
           ) : (
-            <View style={styles.songlistContainer} onLayout={handleSonglistContainerLayout}>
-              {songlistError ? <TVText variant="caption" color={palette.warnText} style={styles.error}>{songlistError}</TVText> : null}
-              <FlatList
-                ref={songlistListRef}
-                data={songlistRows}
-                keyExtractor={(row, rowIdx) => `sl_row_${rowIdx}_${row[0] ? getSonglistKey(row[0]) : 'empty'}`}
-                getItemLayout={(_, rowIndex) => ({
-                  length: songlistGridLayout.rowStride,
-                  offset: songlistGridLayout.rowStride * rowIndex,
-                  index: rowIndex,
-                })}
-                showsVerticalScrollIndicator={false}
-                removeClippedSubviews={false}
-                contentContainerStyle={styles.songlistContent}
-                ListEmptyComponent={!songlistLoading && !songlistError ? <TVText variant="meta">{text.trim() ? '未找到匹配歌单，可换个关键词或切换音源试试' : '输入歌单主题或歌手名（如「周杰伦」「健身」「车载」），发现全网精选歌单'}</TVText> : null}
-                ListFooterComponent={songlistHasMore ? (
-                  <View style={styles.footer}>
-                    <TVButton
-                      ref={bindSonglistLoadMoreRef as any}
-                      label={songlistLoadingMore ? tvText.loading : '加载更多歌单'}
-                      tone="dark"
-                      onTVFocusChange={focused => { if (focused && !pendingSonglistLoadMoreTargetRef.current) songlistListRef.current?.scrollToEnd({ animated: true }) }}
-                      onPress={() => { void handleLoadMoreSonglists() }}
-                      nextFocusUp={songlistResults.length ? (getSonglistCardHandle(getSonglistKey(songlistResults[songlistResults.length - 1])) ?? modeSonglistHandle ?? songlistLoadMoreHandle) : songlistLoadMoreHandle}
-                      nextFocusLeft={searchButtonHandle ?? songlistLoadMoreHandle}
-                      nextFocusRight={songlistLoadMoreHandle}
-                      nextFocusDown={songlistLoadMoreHandle}
-                    />
-                  </View>
-                ) : null}
-                renderItem={({ item: rowItems, index: rowIndex }) => (
-                  <View style={[styles.songlistRow, { gap: songlistGridLayout.gap, height: songlistGridLayout.rowStride, paddingBottom: songlistGridLayout.rowGap }]}>
-                    {rowItems.map((item, colIndex) => {
-                      const flatIndex = rowIndex * songlistGridLayout.columns + colIndex
-                      const key = getSonglistKey(item)
-                      const selfHandle = getSonglistCardHandle(key) ?? undefined
-                      const neighbors = getSonglistGridNeighbors(rowIndex, colIndex, songlistResults.length, songlistGridLayout.columns)
-                      const prevColHandle = neighbors.prevColIndex != null ? (getSonglistCardHandle(getSonglistKey(songlistResults[neighbors.prevColIndex])) ?? undefined) : undefined
-                      const nextColHandle = neighbors.nextColIndex != null ? (getSonglistCardHandle(getSonglistKey(songlistResults[neighbors.nextColIndex])) ?? undefined) : undefined
-                      const upHandle = neighbors.upIndex != null ? (getSonglistCardHandle(getSonglistKey(songlistResults[neighbors.upIndex])) ?? undefined) : undefined
-                      const downHandle = neighbors.downIndex != null ? (getSonglistCardHandle(getSonglistKey(songlistResults[neighbors.downIndex])) ?? undefined) : undefined
-                      const sourceLabel = getSourceName(item.source)
-                      const metaLine = formatSonglistCardMeta(item, sourceLabel)
-
-                      return (
-                        <Focusable
-                          key={key}
-                          ref={bindSonglistCardRef(key, flatIndex === 0) as any}
-                          style={[
-                            styles.songlistCard,
-                            {
-                              width: songlistGridLayout.cardWidth,
-                              height: songlistGridLayout.cardHeight,
-                              padding: songlistGridLayout.cardPad,
-                              backgroundColor: palette.rowBg,
-                              borderColor: palette.isLight ? palette.line : palette.border,
-                            },
-                          ]}
-                          focusStyle={[
-                            styles.songlistCardFocused,
-                            {
-                              backgroundColor: palette.focusSurfaceBg,
-                              borderColor: palette.focusRing,
-                            },
-                          ]}
-                          onTVFocusChange={focused => { if (focused) handleSonglistRowFocus(rowIndex) }}
-                          onPress={() => { openSonglistDetail(item) }}
-                          onLongPress={() => { handleOpenSonglistMenu(item) }}
-                          nextFocusLeft={neighbors.isFirstCol ? (searchButtonHandle ?? selfHandle) : (prevColHandle ?? selfHandle)}
-                          nextFocusRight={nextColHandle ?? selfHandle}
-                          nextFocusUp={neighbors.isFirstRow ? (modeSonglistHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfHandle) : (upHandle ?? modeSonglistHandle ?? selfHandle)}
-                          nextFocusDown={neighbors.isLastRow ? (songlistHasMore ? songlistLoadMoreHandle : selfHandle) : (downHandle ?? (songlistHasMore ? songlistLoadMoreHandle : selfHandle))}
-                        >
-                          {focused => (
-                            <>
-                              <View
-                                style={[
-                                  styles.songlistArt,
-                                  {
-                                    height: songlistGridLayout.coverHeight,
-                                    backgroundColor: palette.coverSurface,
-                                    borderColor: focused ? palette.focusRing : palette.border,
-                                  },
-                                ]}
-                              >
-                                {item.img
-                                  ? <TVImage url={item.img} style={styles.songlistArtImg as ImageStyle} resizeMode="cover" />
-                                  : <TVText style={styles.songlistArtGlyph}>♪</TVText>}
-                                {!focused ? <View pointerEvents="none" style={styles.songlistArtOverlay} /> : null}
-                                <View pointerEvents="none" style={styles.songlistSourceBadge}>
-                                  <TVText variant="caption" color="#FFFFFF" style={styles.songlistSourceBadgeText}>{sourceLabel}</TVText>
-                                </View>
-                              </View>
-                              <TVText
-                                variant="body"
-                                color={focused ? palette.focusSurfaceText : palette.text}
-                                style={[styles.songlistCardTitle, focused ? styles.songlistCardTitleFocused : null]}
-                                numberOfLines={1}
-                              >
-                                {item.name}
-                              </TVText>
-                              <TVText
-                                variant="caption"
-                                color={focused ? palette.focusSurfaceSubtext : palette.subtext}
-                                style={styles.songlistCardMeta}
-                                numberOfLines={1}
-                              >
-                                {metaLine}
-                              </TVText>
-                            </>
-                          )}
-                        </Focusable>
-                      )
-                    })}
-                  </View>
-                )}
-              />
-            </View>
+            <TVSearchSonglistGrid
+              palette={palette}
+              listRef={songlistListRef}
+              rows={songlistRows}
+              flatItems={songlistResults}
+              gridLayout={songlistGridLayout}
+              loading={songlistLoading}
+              loadingMore={songlistLoadingMore}
+              error={songlistError}
+              hasMore={songlistHasMore}
+              hasQuery={Boolean(text.trim())}
+              pendingLoadMoreRef={pendingSonglistLoadMoreTargetRef}
+              modeSonglistHandle={modeSonglistHandle}
+              activeSourceHandle={activeSourceHandle}
+              searchButtonHandle={searchButtonHandle}
+              loadMoreHandle={songlistLoadMoreHandle}
+              getSonglistKey={getSonglistKey}
+              getSonglistCardHandle={getSonglistCardHandle}
+              bindSonglistCardRef={bindSonglistCardRef}
+              bindLoadMoreRef={bindSonglistLoadMoreRef}
+              onContainerLayout={handleSonglistContainerLayout}
+              onRowFocus={handleSonglistRowFocus}
+              onPressItem={openSonglistDetail}
+              onLongPressItem={handleOpenSonglistMenu}
+              onLoadMore={() => { void handleLoadMoreSonglists() }}
+            />
           )}
         </TVGlassPanel>
       </View>
-      {qrImage ? (
-        <Pressable focusable={false} onPress={handleCloseQr} style={styles.qrOverlay}>
-          <View style={styles.qrCard}>
-            <Image source={{ uri: qrImage }} style={styles.qrBigImage} />
-          </View>
-          <TVText variant="body" color="#F7F8FB" style={styles.qrOverlayHint}>手机扫码打开页面，在「远程搜歌」输入中文歌名即可推到电视搜索</TVText>
-          <TVText variant="caption" color="rgba(247,248,251,0.72)" style={styles.qrUrlText} numberOfLines={2}>{qrUrl}</TVText>
-          <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕关闭二维码</TVText>
-        </Pressable>
-      ) : null}
+      <TVSearchQrOverlay qrImage={qrImage} qrUrl={qrUrl} onClose={handleCloseQr} />
     </>
   )
 
@@ -2080,137 +1946,6 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
   sourceTabText: { fontWeight: '700' },
   sourceTabTextActive: { fontWeight: '800' },
   sourceTabTextFocused: { fontWeight: '900' },
-  singerRowWrap: {
-    height: SINGER_ITEM_SIZE,
-    paddingBottom: tvSize(10),
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: tvSize(12),
-  },
-  singerMainCard: {
-    flex: 1,
-    height: tvSize(78),
-    borderRadius: tvSize(18),
-    paddingHorizontal: tvSize(16),
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: tvSize(14),
-    borderWidth: 2,
-  },
-  singerAvatarBox: {
-    width: tvSize(54),
-    height: tvSize(54),
-    borderRadius: tvSize(27),
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    flexShrink: 0,
-  },
-  singerAvatarImg: {
-    width: '100%',
-    height: '100%',
-  },
-  singerInfoCol: {
-    flex: 1,
-    minWidth: 0,
-    gap: tvSize(4),
-  },
-  singerMetaText: {
-    fontSize: tvFont(14),
-  },
-  singerFollowBtn: {
-    minWidth: tvSize(112),
-    height: tvSize(44),
-    borderRadius: 999,
-    paddingHorizontal: tvSize(16),
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    flexShrink: 0,
-  },
-  singerFollowText: {
-    fontWeight: '800',
-  },
-  songlistContainer: {
-    flex: 1,
-    minHeight: 0,
-  },
-  songlistContent: {
-    paddingHorizontal: tvSize(4),
-    paddingTop: tvSize(6),
-    paddingBottom: tvSize(20),
-  },
-  songlistRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  songlistCard: {
-    borderRadius: tvTokens.radiusLg,
-    borderWidth: 2,
-    overflow: 'hidden',
-  },
-  songlistCardFocused: {
-    transform: [{ scale: 1.025 }],
-  },
-  songlistArt: {
-    width: '100%',
-    borderRadius: tvSize(12),
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-  },
-  songlistArtImg: {
-    width: '100%',
-    height: '100%',
-  },
-  songlistArtOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.10)',
-  },
-  songlistArtGlyph: {
-    fontSize: tvFont(44),
-    fontWeight: '900',
-    color: 'rgba(255,255,255,0.72)',
-  },
-  songlistSourceBadge: {
-    position: 'absolute',
-    top: tvSize(6),
-    left: tvSize(6),
-    paddingHorizontal: tvSize(7),
-    paddingVertical: tvSize(2),
-    borderRadius: 999,
-    backgroundColor: 'rgba(8,10,18,0.72)',
-  },
-  songlistSourceBadgeText: {
-    fontSize: tvFont(11),
-    fontWeight: '800',
-    letterSpacing: 0.4,
-  },
-  songlistCardTitle: {
-    marginTop: tvSize(8),
-    fontSize: tvFont(16),
-    lineHeight: tvFont(21),
-    fontWeight: '700',
-  },
-  songlistCardTitleFocused: {
-    fontWeight: '900',
-  },
-  songlistCardMeta: {
-    marginTop: tvSize(3),
-    fontSize: tvFont(13),
-    lineHeight: tvFont(17),
-  },
-  qrOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2,3,8,0.92)', alignItems: 'center', justifyContent: 'center', zIndex: 900, elevation: 24, gap: tvSize(18), paddingHorizontal: tvSize(80) },
-  qrCard: { backgroundColor: '#FFFFFF', borderRadius: tvSize(24), padding: tvSize(28), elevation: 26 },
-  qrBigImage: { width: tvSize(420), height: tvSize(420) },
-  qrOverlayHint: { textAlign: 'center' },
-  qrUrlText: { textAlign: 'center', marginTop: tvSize(6) },
 }
 
 export default memo(TVSearch)

@@ -38,6 +38,12 @@ export type TVDetailPayload =
     source?: LX.OnlineSource
     userlist: LX.List.UserListInfo
   }
+  | {
+    type: 'recent'
+    id: 'tv_recent_plays'
+    title: string
+    subtitle?: string
+  }
 
 export interface TVSingerPayload {
   /** 已知歌手 ID（tx: singer_mid，wy: 数字 ID 字符串）；缺省时按 name 实时检索 */

@@ -24,8 +24,11 @@ src/
     tvBackManager.ts          ★ 返回键唯一分发器（z 级路由，见 §3）
     TVDialog.tsx             全局弹窗（打开时接管按键，setTVDialogActive；初始焦点见 tvDialogState.ts）
     tvDialogState.ts         弹窗连环关闭仲裁 + 初始按钮焦点解析（纯逻辑，有单测）
+    TVToast.tsx              全局轻量 Toast 轻提示（不抢焦点 pointerEvents="none"，多宿主覆盖层）
+    TVSkeleton.tsx           海报行/海报墙/列表行呼吸骨架屏（100% useNativeDriver: true）
+    TVEqualizerBars.tsx      三柱微动音波动画组件（供顶栏迷你胶囊与推荐 Hero 卡复用）
     TVTouchBackButton.tsx    触屏辅助返回胶囊（平板/车机模式，不入 TV 焦点引擎）
-    TVAppleScaffold          屏幕脚手架：模糊背景 + 渐变压暗（支持 dark/light 主题）
+    TVAppleScaffold          屏幕脚手架：模糊背景 + 渐变压暗 + TVDialogHost + TVToastHost（支持 dark/light 主题）
     TVKeepScreenOn           播放保活（跟随 isPlay 持有 FLAG_KEEP_SCREEN_ON）
   config/
     setting.ts               设置加载/写入（数组配置合并走 settingMerge.ts）
@@ -36,6 +39,9 @@ src/
     tvPreferences.ts         偏好开关清单 + 播放页音源名解析 + 冷启动音源恢复 + 后台播放 + 全屏歌词字号档位（有单测）
     fullscreenLyricScale.ts  全屏歌词 5 档字号度量与步进纯逻辑（紧凑/标准/大号/特大/巨幕，特大/巨幕切 3 行，有单测）
     tvSearchSonglistLogic.ts 搜索页歌单海报墙 3 列自适应布局/封面归一化/网格邻居纯逻辑（有单测）
+    tvGridLayoutLogic.ts     跨分辨率（720p/1080p/4K/超宽/车机）响应网格列数与卡宽预算纯逻辑（有单测）
+    tvPlaybackMetaLogic.ts   动态音质徽标（HR/SQ/HQ）与最近播放合并/清洗纯逻辑（有单测）
+    components/              TV 页面拆分出的独立视图子组件（搜索歌手列表/歌单海报墙/扫码搜歌弹层）
     update.ts                应用内更新（检查/下载/安装，见 §9）
     updateUrlChain.ts        下载镜像候选链（纯逻辑，有单测）
     lyricFilter.ts           歌词行展示过滤（纯逻辑，有单测）
@@ -50,14 +56,17 @@ src/
     searchSuggestLogic.ts    热搜/联想解析与本地+联网融合纯逻辑（有单测）
     tvSearchHistory.ts       TV 搜索历史串行读写与双向事件同步
     tvSearchHistoryLogic.ts  搜索历史规范化/去重/截断纯逻辑（有单测）
+    tvPlaybackMeta.ts        实际拉取音质状态追踪 + 最近播放记录串行持久化（最多 60 首）
     tvLan.ts                 手机互联会话全局单例（见 §8）
     tvPresetUserApi.ts       预置音源加载与失败兜底（见 §7）
     userApiWatchdog.ts       音源初始化 12s 超时看门狗与删源回退纯逻辑（见 §7）
   navigation/                RNN 屏幕注册（registerScreens）与跳转（navigation.ts）
   store/                     各状态域（setting/player/list/userApi）
 android/
-  .../MainActivity.java       ★ 遥控按键全量截获（见 §3）
-  .../utils/UtilsModule.java  原生桥（debugLog/取主色/安装 APK 等）
+  .../MainActivity.java       ★ 遥控按键全量截获（见 §3）+ 原生 60fps 开机动画挂载
+  .../TVSplashOverlayView.java  原生 60fps 矢量开机动画《声波折叠 · 光影归位》（暗/亮双主题纯视觉静音，4K 锐利）
+  .../TVSplashPrefs.java        开机动画开关与深浅主题 SharedPreferences 0ms 同步桥
+  .../utils/UtilsModule.java  原生桥（debugLog/取主色/安装 APK/开机动画同步与预览等）
   .../utils/LanImportServer.java  局域网手机导入服务（NanoHTTPD，见 §8）
   app/src/main/assets/
     lan_input.html             手机扫码打开的导入页
@@ -223,8 +232,8 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 1. 确认 dev 上该版本的改动老板已实测通过（版本标记自动，无需额外提交）
 2. 先 `git fetch` 并把本地 master 对齐 `origin/master`（上一次发版后 CI 机器人会直接向 master 提交更新清单），再 merge dev --no-ff（message 带「老板实测通过」）→ tag → push（推送断连用 代理 7897/直连 交替重试）；推完比对远端 sha，确认真的推上去了
 3. API 建 Release（notes 中文，make_latest=true）→ 等 CI 绿 → 确认 5 APK + 清单已自动更新
-4. 旧 Release 只保留最近 3 个（滚动删）
-5. 清理 GitHub Actions 历史运行记录：除保留的最近 3 个正式发版（`master` release）对应的构建记录外，其余 `dev` 测试构建与已淘汰版本的旧 Actions Run 全部删除
+4. **永久保留历史 Release 与 Tag（2026-12-07 老板明确规范）**：发版时**不再删除任何旧版 Release 与 Git Tag**，全部长期保留以便用户和开发者追溯升级记录
+5. 清理 GitHub Actions 历史运行记录时，**不要误删正式发版（`master` release）的构建记录**；中间 `dev` 测试构建可按需清理
 
 注意：每次向 master 推送都会触发 CI 重新构建，并覆盖上传当前版本 Release 里的 APK（纯文档改动也会）。
 
@@ -243,6 +252,8 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 | 图标缓存 | 换图标后启动器缓存顽固，需断电重启电视 |
 | workflow 凭证守护 | 写 .yml 用编辑工具（不用 bash 拼接），防 `${{ }}` 被改写 |
 | 弹窗确认键变成取消 / 连环弹窗被吞 | TVDialog 必须先执行 `btn.onPress` 后通知 `onDismiss`（遥控与 Pressable 鼠标路径同步），且宿主 `onDismiss` 需通过 `resolveDismissedDialogRequest(prev, closing)` 判等，避免 `btn.onPress` 同步弹出的二级弹窗被旧 `onDismiss` 清成 null |
+| 弹窗按 OK 后松键穿透底屏重开弹窗（v1.9.33） | `TVDialog` 在 `KEY_ACTION_DOWN` 立即执行按钮并关闭弹窗，60ms 后松手 `KEY_ACTION_UP` 若回到 `TVRemoteFocusController`，底层带 `onLongPress` 的按钮会在 `UP` 补发短按把刚关的弹窗立刻重新弹开 → `TVRemoteFocusController` 必须维护 `selectDownOwnedRef` 归属守卫（仅消费同一次自己接管过 DOWN 的 UP，弹窗激活时同步清零） |
+| Sony 电视按「退出应用」反而重启无法退出（Issue #29） | 旧版 `Home.tsx` 走 `BackHandler.exitApp()` 仅结束 Activity 却不销毁 `MusicService`（且 `stopWithApp` 默认 `false`），或 `finishAndRemoveTask()` 后过早硬杀进程被 AMS 误判崩溃拉起 → 必须先销毁播放器 + 开启 `stopWithApp: true` + 原生硬兜底 `stopService(MusicService)` & `NotificationManager.cancelAll()` + 停局域网服务，再 `finishAndRemoveTask()`，并等 `MainActivity.onDestroy()` 完成后延时 150ms 再结束空进程（1200ms 安全阀兜底） |
 | 全屏弹层挡住按键 | 弹层打开期间焦点控制器让路，底下按钮的长按/OK 到不了 → 弹层内自带长按判定（repeat 连发立即触发 + 550ms 兜底计时器） |
 | 音源脚本不上报初始化结果 | 异步抛错或不发 `inited` 会导致永久「加载中」→ v1.9.26 起 `loadScript` 自动挂载 12s 看门狗（超时销毁线程并走失败/预置源兜底） |
 | `/api/logs` 手拼 JSON 遇换行崩盘 | `LanImportServer` 必须用 `JSONArray` 序列化运行日志，避免含 `\n` 的错误/堆栈弄坏整个手机日志控制台 |
@@ -252,7 +263,7 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 | `FlatList` 点击「加载更多」焦点跳回首行 | 追加新页后 `ListFooterComponent` 被顶出视口或卸载，原生回退把焦点推到第 1 首并触发回顶滚动 → `Detail.tsx` / `Search.tsx` 补齐 `getItemLayout` + `pendingLoadMoreTargetRef` 屏蔽窗口 + 异步轮询 `focusTVTargetByRef` 将焦点精准落在新页首条（如第 31 首） |
 | 电视输入法弹出时按键被 `MainActivity` 抢走 | `MainActivity.dispatchKeyEvent` 在 TV 构建下截获方向/OK/返回键 → 呼出系统 IME 期间通过 `UtilsModule.setImePassthrough(true)` 放行给系统，且在 `keyboardDidHide`、`onBlur`、`onSubmitEditing`、页面失焦/卸载及 `Activity.onStop()` 全部兜底复位 `false`，杜绝按键死锁 |
 | 自定义音源在播放页显示 `USER_API_xxx` | `getSourceName(apiSource)` 找不到自定义源 ID 时会直接 `toUpperCase()` → 必须经 `resolvePlayerSourceLabel` 查 `userApiList` 真实名称，兜底平台缩写（KW/KG/TX/WY/MG），绝不裸露内部 ID |
-| Android 弹层 `elevation` 倒挂把二级 `TVDialog` 压在底下 | RN Paper (`newArchEnabled=false`) 上硬件 `elevation` 优先级高于 `zIndex`，`TVAppleScaffold` 内容区必须标 `collapsable={false}`，且全端弹层 `elevation` 必须严格与 `zIndex` 单调一致：`TVSourceManagerModal(16)` < `qrOverlay(24/26)` < `coverWrap(28)` < `fsLyricsRoot(32)` < `touchBack(34)` < `TVPlayerQueueDrawer(36)` < `TVDialog(48)` < `TVPactModal(60)` |
+| Android 弹层 `elevation` 倒挂把二级 `TVDialog` 压在底下 | RN Paper (`newArchEnabled=false`) 上硬件 `elevation` 优先级高于 `zIndex`，`TVAppleScaffold` 内容区必须标 `collapsable={false}`，且全端弹层 `elevation` 必须严格与 `zIndex` 单调一致：`TVSourceManagerModal(16)` < `qrOverlay(24/26)` < `coverWrap(28)` < `fsLyricsRoot(32)` < `touchBack(34)` < `TVPlayerQueueDrawer(36)` < `TVDialog(48)` < `TVToastHost(54)` < `TVPactModal(60)` |
 | 静态 PNG `<Image>` 只写 `left: 0, right: 0` 在大屏左侧裂出 32dp 竖缝（Issue #25） | RN Android 会把 `require('*.png')` 的固有 `{ width, height }` 合并在 `props.style` 前方，Yoga 下显式固有 `width` 压过 `left: 0 + right: 0`，导致 `TVFadeOverlay` 上下压暗渐变被锁死在左侧 32dp 条带 → 必须显式写 `width: '100%'`、确保渐变 PNG 逐行水平绝对均匀（无横向抖动噪点），并为 `TVAppleScaffold` 根节点加 `overflow: 'hidden'` |
 | KG 歌单搜索封面含 `{size}` 模板占位符 | `kg/songList.js` 的 `search` 返回 `item.imgurl` 含 `{size}` 导致 TV 端封面加载失败 → SDK 与 `tvSearchSonglistLogic.ts` 双重归一化替换为 `400` |
 | React Native 0.73 未实现 `URL.hostname` | `Libraries/Blob/URL.js` 里访问 `new URL(u).hostname` 直接抛 `URL.hostname is not implemented` → 运行时禁止使用 `URL.hostname`，统一走 `songlistImportLogic.ts` 纯正则解析 |
@@ -270,4 +281,4 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 
 ---
 
-*最后更新：2026-12-05（v1.9.32·266：一次性落地三个新 Issue 并升级更新弹窗体验——① Issue #25 深色模式左侧 32dp 竖缝根治：`TVFadeOverlay` 显式 `width: '100%'` 覆盖 RN 静态资源固有宽度、重生成水平绝对均匀 4×512 渐变 PNG、`TVAppleScaffold` 加 `overflow: 'hidden'`；② Issue #26 歌单搜索（方案 B1）：搜索页升级「歌曲 / 歌手 / 歌单」三模并行检索，右侧面板以自适应 3 列海报墙呈现（含 KG `{size}` 封面修复、分源翻页回焦、OK 进详情、长按 OK 播放全部/收藏到我的歌单）；③ Issue #27 全屏歌词字号调节（方案 B）：新增 5 档 `tv.fullscreenLyricSize`（紧凑/标准/大号/特大/巨幕，基准上提、特大/巨幕自动切 3 行窗口防裁切），全屏歌词内按 `↓`/菜单键呼出底部毛玻璃快捷调节条（4 秒自动淡出、返回键先收条再退全屏）并与偏好页 5 档分段条双向同步；④ 更新弹窗升级为宽版双栏布局：按条均分 360 字/6 行预算防长句挤掉后续条目，右侧内嵌原生离线二维码直达 GitHub Releases/项目主页，设置页更新卡长按 OK 亦可随时扫码访问项目）*
+*最后更新：2026-12-07（v1.9.33·276：全站视觉质感、交互体验与工程瘦身八项旗舰升级 + 开机动画与 Sony 电视真退出加固——① 新增 Android 原生 60fps 矢量开机动画《声波折叠 · 光影归位》（`TVSplashOverlayView.java` + `TVSplashPrefs.java` + `MainActivity.java` + `values[-night]-v31/styles.xml`）：纯视觉静音、4K 矢量超清仅增 ~10KB，0ms 冷启动严格自动跟随「全局界面主题」（深色/浅色/跟随系统），并消除 Android 12+ 系统默认居中大图标 0.5s 闪屏（改以纯色同款画布零延迟无缝衔接声波光丝），偏好页零冗余设置项；② 彻底修复 TV 退出应用为真·结束进程并加固防重启（Issue #29：`Home.tsx` / `tvBackManager.ts` 统一走 `@/core/common` `exitApp`：停播销毁 TrackPlayer + 开启 `stopWithApp: true` + 原生硬兜底 `stopService(MusicService)` & 清空通知 + 停局域网服务 + 800ms 兜底超时 + `finishAndRemoveTask()` + 等 `MainActivity.onDestroy()` 完成后延时 150ms 再结束空进程 + 1200ms 安全阀兜底，杜绝后台残留与 Sony 电视退出后被系统误判重启）；③ 播放页「一键收藏红心」+ 全档位动态音质徽标（`Hi-Res / SQ / HQ / 128K / 本地`，修复默认 128K 不显示、换源 `toggleMusicInfo` 与本地曲目漏记音质、音源初始化后未重算及大屏字号偏小问题）+ 听歌模式底缘 2dp 微光进度线 + 全屏歌词顶部极淡「歌名 · 歌手」小标题与 8 秒底部提示淡出；④ 全局轻量 `TVToast`（`elevation=54` 不抢焦点）；⑤ 顶栏常驻「迷你正在播放胶囊」+ 方案 A 0ms 零延迟即时切页（85ms 原生微淡入 + 音乐馆重联网请求延后 160ms 配合缓存秒出）；⑥ 跨分辨率响应网格布局 `tvGridLayoutLogic.ts` 根治歌单/音乐馆/搜索歌单墙首帧闪烁；⑦ 「推荐」首页大厅重塑（Hero 进度线与音波 + 4 张真实封面快捷卡 + 12dp 出血槽去裁切 + 「换源 / 换一批」全链路焦点直达 + 热门榜单精选 + 偏好页开关与 4 槽位 10 目标自定义）；⑧ 根治弹窗按 OK 松键穿透重开 Bug（`selectDownOwnedRef` 归属守卫）、网格弹窗底部独立拉长「取消」按钮、最近播放/全详情页长按 OK 加入我的歌单、全站骨架屏、红心渐变封面与 9 个遗留组件清理）*

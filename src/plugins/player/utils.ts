@@ -249,8 +249,8 @@ export const onStateChange = async(listener: (state: PlayStatus) => void) => {
 // export const playState = callback => TrackPlayer.addEventListener('playback-state', callback)
 
 export const updateOptions = async(options = {
-  // Whether the player should stop running when the app is closed on Android
-  // stopWithApp: true,
+  // 移除任务栈 / 主动退出应用时同步停止前台播放服务（Issue #29：防 Sony 电视退不掉/重启；按 Home 退后台不触发 onTaskRemoved，不影响后台继续播放开关）
+  stopWithApp: true,
 
   // An array of media controls capabilities
   // Can contain CAPABILITY_PLAY, CAPABILITY_PAUSE, CAPABILITY_STOP, CAPABILITY_SEEK_TO,
