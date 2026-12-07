@@ -1,38 +1,38 @@
 {
-  "version": "1.9.32",
-  "tagName": "v1.9.32",
-  "releaseUrl": "https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.32",
-  "body": "## 主要更新\n\n- **新增歌单搜索（3 列海报墙）**：支持全网与五平台搜歌单、OK 看详情、长按播全部或收藏（#26）\n- **全屏歌词 5 档字号调节**：按 `↓` 或菜单键呼出毛玻璃条随时调大，特大/巨幕自动切 3 行（#27）\n- **修复深色模式左侧竖缝**：大屏边缘渐变铺满全宽，彻底消除割裂竖缝（#25）\n- **更新弹窗新增 GitHub 二维码**：摘要展示更多要点，手机扫码直达 Releases 与项目主页\n\n## 安装包说明\n\n| 文件名 | 适用设备 |\n|---|---|\n| `ZL-Musicos-v1.9.32-arm64-v8a.apk` | 主流 64 位 Android TV / 电视盒子（推荐） |\n| `ZL-Musicos-v1.9.32-armeabi-v7a.apk` | 32 位系统的 Android TV / 电视盒子（如 TCL Q10K 等 32 位系统电视请装此包） |\n| `ZL-Musicos-v1.9.32-x86_64.apk` | 64 位电脑 Android 模拟器 / x86_64 设备 |\n| `ZL-Musicos-v1.9.32-x86.apk` | 32 位 x86 模拟器 / 旧设备 |\n| `ZL-Musicos-v1.9.32-universal.apk` | 全架构通用包（不确定设备架构时直接安装此包） |",
+  "version": "1.9.33",
+  "tagName": "v1.9.33",
+  "releaseUrl": "https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.33",
+  "body": "## 主要更新\n\n- **全新矢量开机动画 & 彻底退出**：60fps 声波折叠开机动画自动跟随深浅主题，消除 Android 12+ 图标闪屏；修复 Sony 等电视按退出反而重启的问题（#29）\n- **播放页旗舰升级**：新增一键红心收藏、全档位动态音质徽标（`Hi-Res / SQ / HQ / 128K`）、听歌底缘进度线与全屏顶部曲目标题\n- **首页大厅重塑与快捷定制**：真实封面快捷卡（偏好支持开关与 4 槽位 10 目标自定义）、热门榜单精选与换源/换一批直达导航\n- **丝滑切页与零闪烁体验**：顶栏常驻正在播放胶囊、0ms 瞬切无割裂、跨分辨率海报墙零闪烁、全站骨架屏与轻量 Toast 提示\n- **操作与弹窗修复**：最近播放与全详情页长按加入我的歌单；修复弹窗按 OK 松键穿透重开与取消按钮错位问题\n\n## 安装包说明\n\n| 文件名 | 适用设备 |\n|---|---|\n| `ZL-Musicos-v1.9.33-arm64-v8a.apk` | 主流 64 位 Android TV / 电视盒子（推荐） |\n| `ZL-Musicos-v1.9.33-armeabi-v7a.apk` | 32 位系统的 Android TV / 电视盒子（如 TCL Q10K 等 32 位系统电视请装此包） |\n| `ZL-Musicos-v1.9.33-x86_64.apk` | 64 位电脑 Android 模拟器 / x86_64 设备 |\n| `ZL-Musicos-v1.9.33-x86.apk` | 32 位 x86 模拟器 / 旧设备 |\n| `ZL-Musicos-v1.9.33-universal.apk` | 全架构通用包（不确定设备架构时直接安装此包） |",
   "assets": [
     {
       "abi": "arm64-v8a",
-      "name": "ZL-Musicos-v1.9.32-arm64-v8a.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.32/ZL-Musicos-v1.9.32-arm64-v8a.apk",
-      "size": 14494928
+      "name": "ZL-Musicos-v1.9.33-arm64-v8a.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.33/ZL-Musicos-v1.9.33-arm64-v8a.apk",
+      "size": 14546193
     },
     {
       "abi": "armeabi-v7a",
-      "name": "ZL-Musicos-v1.9.32-armeabi-v7a.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.32/ZL-Musicos-v1.9.32-armeabi-v7a.apk",
-      "size": 13488019
+      "name": "ZL-Musicos-v1.9.33-armeabi-v7a.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.33/ZL-Musicos-v1.9.33-armeabi-v7a.apk",
+      "size": 13539295
     },
     {
       "abi": "universal",
-      "name": "ZL-Musicos-v1.9.32-universal.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.32/ZL-Musicos-v1.9.32-universal.apk",
-      "size": 29473231
+      "name": "ZL-Musicos-v1.9.33-universal.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.33/ZL-Musicos-v1.9.33-universal.apk",
+      "size": 29524520
     },
     {
       "abi": "x86",
-      "name": "ZL-Musicos-v1.9.32-x86.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.32/ZL-Musicos-v1.9.32-x86.apk",
-      "size": 14819100
+      "name": "ZL-Musicos-v1.9.33-x86.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.33/ZL-Musicos-v1.9.33-x86.apk",
+      "size": 14870373
     },
     {
       "abi": "x86_64",
-      "name": "ZL-Musicos-v1.9.32-x86_64.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.32/ZL-Musicos-v1.9.32-x86_64.apk",
-      "size": 14819100
+      "name": "ZL-Musicos-v1.9.33-x86_64.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.33/ZL-Musicos-v1.9.33-x86_64.apk",
+      "size": 14870373
     }
   ]
 }
