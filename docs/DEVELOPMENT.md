@@ -232,8 +232,8 @@ NanoHTTPD，随机端口 + token 鉴权，`/api/` 前缀即 API。手机扫码�
 1. 确认 dev 上该版本的改动老板已实测通过（版本标记自动，无需额外提交）
 2. 先 `git fetch` 并把本地 master 对齐 `origin/master`（上一次发版后 CI 机器人会直接向 master 提交更新清单），再 merge dev --no-ff（message 带「老板实测通过」）→ tag → push（推送断连用 代理 7897/直连 交替重试）；推完比对远端 sha，确认真的推上去了
 3. API 建 Release（notes 中文，make_latest=true）→ 等 CI 绿 → 确认 5 APK + 清单已自动更新
-4. **永久保留历史 Release 与 Tag（2026-12-07 老板明确规范）**：发版时**不再删除任何旧版 Release 与 Git Tag**，全部长期保留以便用户和开发者追溯升级记录
-5. 清理 GitHub Actions 历史运行记录时，**不要误删正式发版（`master` release）的构建记录**；中间 `dev` 测试构建可按需清理
+4. **永久保留全部历史 Release 与 Tag（老板明确铁律）**：每次发版认真写好 Git Tag 与 GitHub Release 更新说明，且**永久保留所有历史 Tags 与 Releases，绝对不可删除任何旧版本**，方便随时查看升级记录
+5. **严格清理 GitHub Actions 运行记录（老板明确铁律）**：发版完成后，**删除 Actions 中除正式发版（`master` 正式 release）之外的全部记录**——新旧历史均只保留正式发版对应的 `master` 构建记录，所有 `dev` 测试构建及非发版/取消/失败记录全部清空
 
 注意：每次向 master 推送都会触发 CI 重新构建，并覆盖上传当前版本 Release 里的 APK（纯文档改动也会）。
 
