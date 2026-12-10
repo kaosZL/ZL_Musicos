@@ -136,6 +136,7 @@ const PreferenceSwitchRow = memo(({
 function TVPreferences({
   componentId,
   embedded,
+  tabActive = true,
   topTabRef,
   onPrimaryFocusNodeChange,
   onRegisterScrollTop,
@@ -260,19 +261,20 @@ function TVPreferences({
   const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
   primaryFocusCbRef.current = onPrimaryFocusNodeChange
   useEffect(() => {
+    if (!tabActive) return
     primaryFocusCbRef.current?.(themePillRefs.current[themeMode] ?? themePillRefs.current.dark)
-  }, [themeMode])
+  }, [tabActive, themeMode])
   useEffect(() => {
     return () => { primaryFocusCbRef.current?.(null) }
   }, [])
   useEffect(() => {
-    if (!onRegisterScrollTop) return
+    if (!onRegisterScrollTop || !tabActive) return
     onRegisterScrollTop(() => {
       scrollYRef.current = 0
       scrollRef.current?.scrollTo({ y: 0, animated: true })
     })
     return () => { onRegisterScrollTop(null) }
-  }, [onRegisterScrollTop])
+  }, [onRegisterScrollTop, tabActive])
 
   const handleToggle = useCallback((item: TVPreferenceItem, next: boolean) => {
     if (item.key === 'tv.themeMode' || item.key === 'tv.startupTab' || item.key === 'tv.fullscreenLyricSize' || item.key === 'tv.homeQuickSlots') return

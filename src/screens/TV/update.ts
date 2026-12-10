@@ -94,6 +94,10 @@ let pendingUpdateAction: PendingTVUpdateAction | null = null
 
 export const isTVUpdateDownloading = () => downloadJobId !== null
 
+export const clearDownloadedTVUpdatePath = () => {
+  downloadedApkPath = null
+}
+
 export const setPendingTVUpdateAction = (action: PendingTVUpdateAction | null) => {
   pendingUpdateAction = action
 }

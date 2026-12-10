@@ -14,6 +14,8 @@ export interface TVTabPanelProps {
   componentId: string
   /** 宿主主壳嵌入模式：不再渲染独立 TVAppleScaffold / TVTopTabs，也不各自抢注返回键与媒体键 */
   embedded?: boolean
+  /** 宿主保活激活态（v1.9.34）：当前是否为可见 Tab（默认 true，独立全屏打开时恒为 true） */
+  tabActive?: boolean
   /** 宿主顶栏当前激活 Tab 的 Focusable ref，用于内容首排 nextFocusUp 直达顶栏 */
   topTabRef?: MutableRefObject<TVTabFocusNode>
   /** 向宿主上报当前 Tab 内容区的首选入口焦点（供顶栏 ↓ / 顶栏 OK / 冷启动 / 快捷跳转落焦） */

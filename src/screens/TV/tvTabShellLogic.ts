@@ -2,13 +2,21 @@ import type { TVStartupTab } from './tvPreferences'
 
 /**
  * 顶栏横向移动聚焦自动切页延迟（毫秒）：
- * - 方案 A（v1.9.33 老板拍板）：0ms 零延迟即时切页，顶栏焦点与下方页面内容同步切换，彻底消除割裂感；
- * - 配合 TV_TAB_NETWORK_DEFER_MS 将重联网页面的首次接口请求延后 160ms，快速掠过中间 Tab 时自动取消请求不卡顿。
+ * - 已访问过并处于保活缓存的 Tab：0ms 一帧切换（纯原生 View 显隐，零重建开销）；
+ * - 尚未访问过的重页面首次挂载：留 110ms 掠过合并窗口，连续快按 ←/→ 跨多栏时不白挂载中间 Tab。
  */
 export const TV_TAB_FOCUS_DEBOUNCE_MS = 0
 
+/** 首次挂载未访问 Tab 时的掠过合并窗口（毫秒）；按 OK / ↓ 立即 0ms 冲刷 */
+export const TV_TAB_UNVISITED_MOUNT_DELAY_MS = 110
+
 /** 重联网页面（如音乐馆）在顶栏瞬切挂载后的首次在线请求延后窗口（毫秒） */
 export const TV_TAB_NETWORK_DEFER_MS = 160
+
+/** 根据目标 Tab 是否已保活挂载，决定顶栏聚焦自动切换的延迟毫秒数 */
+export const resolveTVTabSwitchDelayMs = (alreadyMounted: boolean): number => (
+  alreadyMounted ? TV_TAB_FOCUS_DEBOUNCE_MS : TV_TAB_UNVISITED_MOUNT_DELAY_MS
+)
 
 export type TVShellBackAction =
   | { type: 'focusTopBar' }
