@@ -175,3 +175,64 @@ test('纵向移动保留跨列兜底：靠右顶栏按「下」仍可进入靠�
   ok(leftHeroBtn.focused(), '焦点应落到下方靠左按钮')
   cleanup(scope, [rightTopTab.id, leftHeroBtn.id])
 })
+
+test('O(1) 显式邻居快路径：即使同屏存在永不回调 measureInWindow 的半挂载视图，顶栏切换仍零延迟直达', async() => {
+  const scope = 'engine-t11'
+  setActiveTVFocusScope(scope)
+  let measureCalls = 0
+  const makeTrackedTab = () => {
+    const ref = {
+      __tag: nextTag++,
+      measureInWindow(cb: (a: number, b: number, c: number, d: number) => void) {
+        measureCalls++
+        cb(0, 0, 100, 46)
+      },
+      focus() { },
+    } as any
+    const id = registerTVFocusTarget(scope, ref, false)
+    const states: boolean[] = []
+    subscribeTVTargetFocusState(id, focused => { states.push(focused) })
+    return { id, ref, focused: () => states[states.length - 1] === true }
+  }
+  const tabA = makeTrackedTab()
+  const tabB = makeTrackedTab()
+  // 模拟一个正在挂载/卸载、measureInWindow 永远不回调的脏节点
+  const hangingRef = { __tag: nextTag++, measureInWindow() { /* never resolves */ }, focus() { } } as any
+  const hangingId = registerTVFocusTarget(scope, hangingRef, false)
+
+  updateTVFocusTarget(tabA.id, { nextFocusRight: tabB.ref.__tag })
+  updateTVFocusTarget(tabB.id, { nextFocusLeft: tabA.ref.__tag, nextFocusRight: tabB.ref.__tag })
+
+  const t0 = Date.now()
+  ok(await focusTVTargetByRef(tabA.ref))
+  ok(await moveTVFocus('right'))
+  ok(tabB.focused(), '应通过显式句柄零延迟直达 tabB')
+  eq(await moveTVFocus('right'), false, '边缘自锁应零延迟截停')
+  ok(await moveTVFocus('left'))
+  ok(tabA.focused(), '应通过显式句柄零延迟返回 tabA')
+  const elapsed = Date.now() - t0
+  eq(measureCalls, 0, '显式快路径不应触发任何 measureInWindow 跨桥测量')
+  ok(elapsed < 100, `显式切换不应被脏节点拖慢（耗时 ${elapsed}ms）`)
+  cleanup(scope, [tabA.id, tabB.id, hangingId])
+})
+
+test('保活隐藏子树（active=false）：不参与焦点移动与兜底，重新激活后立即恢复可聚焦', async() => {
+  const scope = 'engine-t12'
+  setActiveTVFocusScope(scope)
+  const topTab = makeTarget(scope, 100, 20, 96, 46)
+  const hiddenCard = makeTarget(scope, 100, 160, 180, 120)
+  const visibleCard = makeTarget(scope, 100, 220, 180, 120)
+
+  updateTVFocusTarget(hiddenCard.id, { active: false })
+  await focusTVTargetByRef(topTab.ref)
+  ok(await moveTVFocus('down'))
+  ok(visibleCard.focused() && !hiddenCard.focused(), '隐藏保活 Tab 内的卡片不得抢焦点')
+
+  // 切回隐藏 Tab、隐藏旧 Tab
+  updateTVFocusTarget(visibleCard.id, { active: false })
+  updateTVFocusTarget(hiddenCard.id, { active: true })
+  await focusTVTargetByRef(topTab.ref)
+  ok(await moveTVFocus('down'))
+  ok(hiddenCard.focused() && !visibleCard.focused(), '重新激活后的保活 Tab 卡片应立刻恢复可聚焦')
+  cleanup(scope, [topTab.id, hiddenCard.id, visibleCard.id])
+})

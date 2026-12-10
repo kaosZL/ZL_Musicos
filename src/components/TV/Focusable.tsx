@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Pressable, type NativeSyntheticEvent, type PressableProps, type StyleProp, type TargetedEvent, type ViewStyle } from 'react-native'
 import { tvColors, tvTokens } from '@/theme/tv'
-import { notifyTVTargetFocused, registerTVFocusTarget, subscribeTVTargetFocusState, TVFocusScopeContext, unregisterTVFocusTarget, updateTVFocusTarget } from './tvFocusManager'
+import { notifyTVTargetFocused, registerTVFocusTarget, subscribeTVTargetFocusState, TVFocusActiveContext, TVFocusScopeContext, unregisterTVFocusTarget, updateTVFocusTarget } from './tvFocusManager'
 
 export interface FocusableProps extends Omit<PressableProps, 'children'> {
   children?: ReactNode | ((focused: boolean) => ReactNode)
@@ -43,6 +43,11 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
   const nativeRef = useRef<ComponentRef<typeof Pressable> | null>(null)
   const targetIdRef = useRef<number | null>(null)
   const focusScopeId = useContext(TVFocusScopeContext)
+  const isFocusSubtreeActive = useContext(TVFocusActiveContext)
+  const isFocusSubtreeActiveRef = useRef(isFocusSubtreeActive)
+  isFocusSubtreeActiveRef.current = isFocusSubtreeActive
+  const initialPreferredRef = useRef(Boolean(hasTVPreferredFocus) || Boolean(tvPreferredFallback))
+  initialPreferredRef.current = Boolean(hasTVPreferredFocus) || Boolean(tvPreferredFallback)
   const focusedRef = useRef(false)
   const focusChangeRef = useRef(onTVFocusChange)
   const longPressFiredRef = useRef(false)
@@ -101,7 +106,13 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
     // 旧版性在 update effect 里重复调度，导致【任何父组件重渲染】都会把焦点抢回
     // preferred 项——设置页睡眠定时的每秒重渲染让焦点在音源列表前两项间来回跳
     // （09-22 老板实测）。初始焦点只该在挂载时发生一次，不随重渲染发生。
-    const id = registerTVFocusTarget(focusScopeId, node, Boolean(hasTVPreferredFocus) || Boolean(tvPreferredFallback))
+    const id = registerTVFocusTarget(
+      focusScopeId,
+      node,
+      initialPreferredRef.current,
+      undefined,
+      isFocusSubtreeActiveRef.current,
+    )
     targetIdRef.current = id
     const unsubscribe = subscribeTVTargetFocusState(id, setTVFocused)
 
@@ -119,6 +130,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       scopeId: focusScopeId,
       ref: nativeRef.current,
       preferred: Boolean(hasTVPreferredFocus) || Boolean(tvPreferredFallback),
+      active: isFocusSubtreeActive,
       nextFocusUp,
       nextFocusDown,
       nextFocusLeft,
@@ -126,19 +138,19 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       onPress: onPress ? triggerTVPress : undefined,
       onLongPress: onLongPress ? handleLongPress : undefined,
     })
-  }, [focusScopeId, hasTVPreferredFocus, tvPreferredFallback, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp, onPress, triggerTVPress, onLongPress, handleLongPress])
+  }, [focusScopeId, hasTVPreferredFocus, tvPreferredFallback, isFocusSubtreeActive, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp, onPress, triggerTVPress, onLongPress, handleLongPress])
 
   // RN 0.73 的 PressableProps 类型未收录 TV 焦点属性（hasTVPreferredFocus / nextFocus*，
   // 运行时有效——原生 View 层支持），这里整体断言绕过类型缺口
-  const tvFocusProps = { hasTVPreferredFocus, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp } as unknown as PressableProps
+  const tvFocusProps = { hasTVPreferredFocus: isFocusSubtreeActive ? hasTVPreferredFocus : false, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp } as unknown as PressableProps
 
-  const isFocused = focused || !!forceFocused
+  const isFocused = (focused || !!forceFocused) && isFocusSubtreeActive
 
   return (
     <Pressable
       ref={nativeRef}
-      focusable
-      accessible
+      focusable={isFocusSubtreeActive}
+      accessible={isFocusSubtreeActive}
       accessibilityRole="button"
       {...tvFocusProps}
       onPress={onPress ? triggerTVPress : undefined}

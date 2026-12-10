@@ -1,4 +1,4 @@
-import { memo, type PropsWithChildren } from 'react'
+import { memo, useMemo, type PropsWithChildren } from 'react'
 import { ImageBackground, View, type ViewStyle } from 'react-native'
 import { defaultHeaders } from '@/components/common/Image'
 import { tvTokens } from '@/theme/tv'
@@ -22,12 +22,16 @@ const TVAppleScaffold = ({ image, immersive, themeMode, style, contentStyle, chi
   const isLight = themeMode ? themeMode === 'light' : palette.isLight
   const ambientInset = isUhd ? s(78) : s(150)
   const blurRadius = isUhd ? (immersive ? 32 : 26) : (immersive ? 58 : 48)
+  const ambientSource = useMemo(
+    () => (image ? { uri: image, headers: defaultHeaders } : null),
+    [image],
+  )
 
   return (
     <View style={[styles.root, isLight ? styles.rootLight : styles.rootDark, style]}>
-      {image ? (
+      {ambientSource ? (
         <ImageBackground
-          source={{ uri: image, headers: defaultHeaders }}
+          source={ambientSource}
           blurRadius={blurRadius}
           resizeMode="cover"
           style={[

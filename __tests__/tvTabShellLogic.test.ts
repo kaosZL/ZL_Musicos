@@ -2,7 +2,9 @@ import { test, eq } from './harness'
 import {
   TV_TAB_FOCUS_DEBOUNCE_MS,
   TV_TAB_NETWORK_DEFER_MS,
+  TV_TAB_UNVISITED_MOUNT_DELAY_MS,
   resolveTVShellBackAction,
+  resolveTVTabSwitchDelayMs,
   resolveTVTopBarDownAction,
   resolveTVTopBarPressAction,
 } from '../src/screens/TV/tvTabShellLogic'
@@ -38,9 +40,12 @@ test('方案 C 主壳三段式返回键：内容区回顶栏 → 非主 Tab 顶�
   })
 })
 
-test('方案 C 顶栏交互：方案 A 0ms 瞬切 + 160ms 联网延后，点击当前 Tab 进内容、快按 OK/↓ 立刻落焦内容', () => {
+test('方案 C 顶栏交互：保活已访问 Tab 0ms 瞬切、未访问重页 110ms 掠过合并 + 160ms 联网延后，快按 OK/↓ 立刻落焦内容', () => {
   eq(TV_TAB_FOCUS_DEBOUNCE_MS, 0)
+  eq(TV_TAB_UNVISITED_MOUNT_DELAY_MS, 110)
   eq(TV_TAB_NETWORK_DEFER_MS, 160)
+  eq(resolveTVTabSwitchDelayMs(true), 0)
+  eq(resolveTVTabSwitchDelayMs(false), 110)
 
   // 已在当前 Tab 上按 OK → 直接将焦点送进内容区首焦点
   eq(resolveTVTopBarPressAction({ activeTab: 'mylist', pressedTabId: 'mylist' }), {

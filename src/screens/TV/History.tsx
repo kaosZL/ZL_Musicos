@@ -129,6 +129,7 @@ export const setPendingMusicHallTarget = (target: { tab: MusicHallTab, singerFil
 function TVHistory({
   componentId,
   embedded,
+  tabActive = true,
   topTabRef,
   onPrimaryFocusNodeChange,
   onRegisterScrollTop,
@@ -274,8 +275,18 @@ function TVHistory({
 
   useTVNavigationBack(embedded ? undefined : componentId)
 
+  // 保活重入时消费首页快捷入口写入的目标子页（如「关注歌手」→ 歌手 + 我的关注）
+  useEffect(() => {
+    if (!tabActive || !pendingHallTarget) return
+    const next = pendingHallTarget
+    pendingHallTarget = null
+    setHallTab(next.tab)
+    if (next.singerFilter) setSingerFilter(next.singerFilter)
+  }, [tabActive])
+
   useEffect(() => {
     mountedRef.current = true
+    if (!tabActive) return
     const reportPrimary = () => {
       const node = (
         hallTab === 'singer'
@@ -290,26 +301,29 @@ function TVHistory({
     const timer = setTimeout(() => {
       reportPrimary()
       queueFocusRefresh()
-    }, 220)
+    }, 180)
     return () => {
-      mountedRef.current = false
       clearTimeout(timer)
-      if (singerFocusTimerRef.current) clearTimeout(singerFocusTimerRef.current)
     }
-  }, [hallTab, queueFocusRefresh, tabRankFocus.ref, tabSingerFocus.ref, tabSonglistFocus.ref])
+  }, [hallTab, queueFocusRefresh, tabActive, tabRankFocus.ref, tabSingerFocus.ref, tabSonglistFocus.ref])
 
   useEffect(() => {
-    return () => { primaryFocusCbRef.current?.(null) }
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (singerFocusTimerRef.current) clearTimeout(singerFocusTimerRef.current)
+      primaryFocusCbRef.current?.(null)
+    }
   }, [])
 
   useEffect(() => {
-    if (!onRegisterScrollTop) return
+    if (!onRegisterScrollTop || !tabActive) return
     onRegisterScrollTop(() => {
       scrollYRef.current = 0
       contentScrollRef.current?.scrollTo({ y: 0, animated: true })
     })
     return () => { onRegisterScrollTop(null) }
-  }, [onRegisterScrollTop])
+  }, [onRegisterScrollTop, tabActive])
 
   useEffect(() => subscribeFollowedSingers(setFollowedSingers), [])
 

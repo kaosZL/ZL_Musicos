@@ -46,6 +46,7 @@ const MYLIST_GRID_CHROME = tvTokens.pagePadX * 2 + PANEL_PADDING * 2 + 2
 function TVMyList({
   componentId,
   embedded,
+  tabActive = true,
   topTabRef,
   onPrimaryFocusNodeChange,
   onRegisterScrollTop,
@@ -229,17 +230,27 @@ function TVMyList({
 
   const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
   primaryFocusCbRef.current = onPrimaryFocusNodeChange
+  const tabActiveRef = useRef(tabActive)
+  tabActiveRef.current = tabActive
+  useEffect(() => {
+    if (!tabActive) return
+    const report = () => {
+      const node = firstCardFocus.ref.current as FocusNode
+      if (node) primaryFocusCbRef.current?.(node)
+    }
+    requestAnimationFrame(report)
+  }, [firstCardFocus.ref, tabActive])
   useEffect(() => {
     return () => { primaryFocusCbRef.current?.(null) }
   }, [])
   useEffect(() => {
-    if (!onRegisterScrollTop) return
+    if (!onRegisterScrollTop || !tabActive) return
     onRegisterScrollTop(() => {
       scrollYRef.current = 0
       contentScrollRef.current?.scrollTo({ y: 0, animated: true })
     })
     return () => { onRegisterScrollTop(null) }
-  }, [onRegisterScrollTop])
+  }, [onRegisterScrollTop, tabActive])
 
   // 性能关键：ref 回调必须保持稳定引用，并且只在「节点真的换了」时才触发刷新。
   // 若每次渲染都新建箭头函数，React 会在每次提交时先以 null、再以节点调用它，
@@ -258,7 +269,7 @@ function TVMyList({
         const needSyncFirst = syncFirst && firstCardFocus.ref.current !== node
         if (needSyncFirst) {
           firstCardFocus.ref.current = node as any
-          primaryFocusCbRef.current?.(node)
+          if (tabActiveRef.current) primaryFocusCbRef.current?.(node)
         }
         const freshNode = notifiedCardNodes.current[key] !== node
         if (freshNode) notifiedCardNodes.current[key] = node

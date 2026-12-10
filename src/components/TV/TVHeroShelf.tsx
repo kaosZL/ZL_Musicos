@@ -1,8 +1,9 @@
-import { memo, type PropsWithChildren } from 'react'
+import { memo, useMemo, type PropsWithChildren } from 'react'
 import { ImageBackground, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image, { defaultHeaders } from '@/components/common/Image'
 import TVText from './TVText'
 import TVEqualizerBars from './TVEqualizerBars'
+import { useProgress } from '@/store/player/hook'
 import { useTVScale } from './useTVScale'
 import { tvFont, tvSize, tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
@@ -15,14 +16,34 @@ interface Props {
   /** 正在播放态：展示微动音波与底部实时进度细线 */
   isPlaying?: boolean
   progressPercent?: number
+  /** 独立叶子订阅播放进度（v1.9.34）：避免把 useProgress 放进 TVHome 根节点导致全页每秒重渲染 */
+  liveProgress?: boolean
+  /** 当宿主处于保活隐藏态时暂停订阅进度，彻底零空转 */
+  liveProgressActive?: boolean
   style?: ViewStyle | ViewStyle[]
 }
 
-const TVHeroShelf = ({ kicker, title, subtitle, image, isPlaying = false, progressPercent, style, children }: PropsWithChildren<Props>) => {
+const TVHeroLiveProgressBar = memo(({ active, trackBg, fillBg }: { active: boolean, trackBg: string, fillBg: string }) => {
+  const progress = useProgress(active)
+  const percent = Math.max(0, Math.min(progress.progress * 100, 100))
+  return (
+    <View pointerEvents="none" style={[styles.progressTrack, { backgroundColor: trackBg }]}>
+      <View style={[styles.progressFill, { width: `${percent}%`, backgroundColor: fillBg }]} />
+    </View>
+  )
+})
+
+const TVHeroShelf = ({ kicker, title, subtitle, image, isPlaying = false, progressPercent, liveProgress = false, liveProgressActive = true, style, children }: PropsWithChildren<Props>) => {
   const palette = useTVTheme()
   const { isUhd } = useTVScale()
-  const showProgress = typeof progressPercent === 'number' && Number.isFinite(progressPercent)
-  const clampedProgress = showProgress ? Math.max(0, Math.min(progressPercent, 100)) : 0
+  const showStaticProgress = !liveProgress && typeof progressPercent === 'number' && Number.isFinite(progressPercent)
+  const showProgressChrome = liveProgress || showStaticProgress
+  const clampedProgress = showStaticProgress ? Math.max(0, Math.min(progressPercent, 100)) : 0
+  const ambientSource = useMemo(
+    () => (image ? { uri: image, headers: defaultHeaders } : null),
+    [image],
+  )
+  const trackBg = palette.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.10)'
   return (
     <View
       style={[
@@ -35,9 +56,9 @@ const TVHeroShelf = ({ kicker, title, subtitle, image, isPlaying = false, progre
       ]}
     >
       {/* 歌曲封面磨砂沉浸底色：深色与浅色模式共享实时封面漫射质感，修复浅色模式卡片死白无沉浸感的问题 */}
-      {image ? (
+      {ambientSource ? (
         <ImageBackground
-          source={{ uri: image, headers: defaultHeaders }}
+          source={ambientSource}
           blurRadius={isUhd ? 22 : 36}
           resizeMode="cover"
           style={[styles.ambientBg, palette.isLight ? styles.ambientBgLight : styles.ambientBgDark]}
@@ -51,7 +72,7 @@ const TVHeroShelf = ({ kicker, title, subtitle, image, isPlaying = false, progre
       <View style={styles.copy}>
         {kicker ? (
           <View style={styles.kickerRow}>
-            {showProgress ? (
+            {showProgressChrome ? (
               <TVEqualizerBars playing={isPlaying} color={palette.accent} height={tvSize(13)} />
             ) : null}
             <TVText variant="caption" color={palette.accentText} style={styles.kicker}>{kicker}</TVText>
@@ -64,12 +85,14 @@ const TVHeroShelf = ({ kicker, title, subtitle, image, isPlaying = false, progre
       <View style={[styles.coverWrap, { backgroundColor: palette.coverSurface, borderColor: palette.isLight ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.16)' }]}>
         {image ? <Image url={image} resizeMode="cover" style={styles.cover as ImageStyle} /> : <TVText variant="pageTitle" color={palette.accentText} style={styles.placeholder}>♪</TVText>}
       </View>
-      {showProgress ? (
+      {liveProgress ? (
+        <TVHeroLiveProgressBar active={liveProgressActive} trackBg={trackBg} fillBg={palette.accent} />
+      ) : showStaticProgress ? (
         <View
           pointerEvents="none"
           style={[
             styles.progressTrack,
-            { backgroundColor: palette.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.10)' },
+            { backgroundColor: trackBg },
           ]}
         >
           <View

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren } from 'react'
 import { Animated, Easing, ScrollView, View, findNodeHandle, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image from '@/components/common/Image'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
@@ -17,7 +17,7 @@ import { exitApp, setComponentId, updateSetting } from '@/core/common'
 import { COMPONENT_IDS, LIST_IDS } from '@/config/constant'
 import { togglePlay } from '@/core/player/player'
 import { getListMusics } from '@/core/list'
-import { useIsPlay, usePlayerMusicInfo, useProgress } from '@/store/player/hook'
+import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
 import { useMyList } from '@/store/list/hook'
 import { useSettingValue } from '@/store/setting/hook'
 import settingState from '@/store/setting/state'
@@ -46,6 +46,7 @@ import { getData, saveData } from '@/plugins/storage'
 import { isTVDialogVisible, showTVDialog } from '@/components/TV/TVDialog'
 import TVPactModal, { isTVPactModalVisible } from '@/components/TV/TVPactModal'
 import {
+  TVFocusActiveContext,
   focusTVTargetByRef,
   getActiveTVTargetRef,
   isActiveTVFocusScope,
@@ -70,8 +71,8 @@ import {
   type TVStartupTab,
 } from './tvPreferences'
 import {
-  TV_TAB_FOCUS_DEBOUNCE_MS,
   resolveTVShellBackAction,
+  resolveTVTabSwitchDelayMs,
   resolveTVTopBarDownAction,
   resolveTVTopBarPressAction,
 } from './tvTabShellLogic'
@@ -94,12 +95,22 @@ const STARTUP_UPDATE_DELAY_MS = 10_000
 let startupUpdateCheckedThisSession = false
 let startupTabConsumedThisSession = false
 
+const TVTabKeepAlive = memo(({ active, children }: PropsWithChildren<{ active: boolean }>) => (
+  <TVFocusActiveContext.Provider value={active}>
+    <View
+      style={active ? styles.tabPaneActive : styles.tabPaneHidden}
+      pointerEvents={active ? 'auto' : 'none'}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+    >
+      {children}
+    </View>
+  </TVFocusActiveContext.Provider>
+))
+
 function TVHome({ componentId }: { componentId: string }) {
   const palette = useTVTheme()
   const musicInfo = usePlayerMusicInfo()
   const isPlay = useIsPlay()
-  const progress = useProgress()
-  const heroProgressPercent = Math.max(0, Math.min(progress.progress * 100, 100))
   const isPlayRef = useRef(isPlay)
   isPlayRef.current = isPlay
   const pactAccepted = useSettingValue('tv.pactAccepted')
@@ -118,7 +129,7 @@ function TVHome({ componentId }: { componentId: string }) {
     [allUserLists],
   )
 
-  // ── 方案 C 单容器 6-Tab 主壳状态 ───────────────────────────────────────────
+  // ── 方案 C 单容器 6-Tab 保活主壳状态（懒挂载 + 保活缓存，回切已访问 Tab 零重建 1 帧瞬显） ──
   const [activeTab, setActiveTab] = useState<TVStartupTab>(() => {
     const decision = resolveStartupTabAction({
       pactAccepted: settingState.setting['tv.pactAccepted'],
@@ -131,6 +142,16 @@ function TVHome({ componentId }: { componentId: string }) {
     }
     return 'home'
   })
+  const [mountedTabs, setMountedTabs] = useState<Record<TVStartupTab, boolean>>(() => ({
+    home: activeTab === 'home',
+    new: activeTab === 'new',
+    mylist: activeTab === 'mylist',
+    search: activeTab === 'search',
+    preferences: activeTab === 'preferences',
+    settings: activeTab === 'settings',
+  }))
+  const mountedTabsRef = useRef(mountedTabs)
+  mountedTabsRef.current = mountedTabs
   const activeTabRef = useRef<TVStartupTab>(activeTab)
   activeTabRef.current = activeTab
 
@@ -267,6 +288,11 @@ function TVHome({ componentId }: { componentId: string }) {
     }
     contentPrimaryNodeRef.current = null
     setContentPrimaryHandle(undefined)
+    if (!mountedTabsRef.current[nextTab]) {
+      const updated = { ...mountedTabsRef.current, [nextTab]: true }
+      mountedTabsRef.current = updated
+      setMountedTabs(updated)
+    }
     activeTabRef.current = nextTab
     setActiveTab(nextTab)
   }, [clearFocusRetryTimer, clearTabSwitchTimer, focusContentPrimary])
@@ -312,6 +338,7 @@ function TVHome({ componentId }: { componentId: string }) {
       const node = playFocus.ref.current as FocusNode
       if (node) handlePrimaryFocusNodeChange(node)
     }
+    reportHomePrimary()
     requestAnimationFrame(reportHomePrimary)
     const timer = setTimeout(() => {
       reportHomePrimary()
@@ -400,13 +427,15 @@ function TVHome({ componentId }: { componentId: string }) {
     if (activeTab === 'home') queueFocusRefresh()
   }, [activeTab, queueFocusRefresh, quickSlotIds, showHomeQuickCards])
 
-  // 顶栏横向聚焦即时切页（方案 A：0ms 跟手切换，焦点稳留顶栏不掉焦；联网页重请求由子页延后 160ms）
+  // 顶栏横向聚焦切页：已保活挂载的 Tab 0ms 一帧切换；首次未访问的重 Tab 留 110ms 掠过合并，
+  // 连续快按 ←/→ 跨多栏时不白挂载中间 Tab，手快按 OK / ↓ 依然 0ms 立即冲刷切入
   const handleTopTabFocus = useCallback((tabId: string) => {
     const target = tabId as TVStartupTab
     focusedTabIdRef.current = target
     clearTabSwitchTimer()
     if (target === activeTabRef.current) return
-    if (TV_TAB_FOCUS_DEBOUNCE_MS <= 0) {
+    const delayMs = resolveTVTabSwitchDelayMs(Boolean(mountedTabsRef.current[target]))
+    if (delayMs <= 0) {
       if (!mountedRef.current) return
       if (!isActiveTVFocusScope(componentId) || isTVDialogActive() || isTVPactModalVisible()) return
       switchActiveTab(target, { focusContent: false })
@@ -417,7 +446,7 @@ function TVHome({ componentId }: { componentId: string }) {
       if (!mountedRef.current || focusedTabIdRef.current !== target) return
       if (!isActiveTVFocusScope(componentId) || isTVDialogActive() || isTVPactModalVisible()) return
       switchActiveTab(target, { focusContent: false })
-    }, TV_TAB_FOCUS_DEBOUNCE_MS)
+    }, delayMs)
   }, [clearTabSwitchTimer, componentId, switchActiveTab])
 
   const handleTopTabBlur = useCallback((tabId: string) => {
@@ -1079,7 +1108,7 @@ function TVHome({ componentId }: { componentId: string }) {
         <TVTopTabs
           items={tabs}
           activeId={activeTab}
-          nextFocusDown={contentPrimaryHandle ?? playHandle}
+          nextFocusDown={contentPrimaryHandle ?? (activeTab === 'home' ? playHandle : undefined)}
           activeTabRef={activeTabFocus as any}
           tabRefsMap={tabRefsMap as any}
           onActiveTabReady={queueFocusRefresh}
@@ -1092,7 +1121,8 @@ function TVHome({ componentId }: { componentId: string }) {
         />
 
         <Animated.View style={[styles.tabStage, { opacity: tabFadeOpacity }]}>
-        {activeTab === 'home' ? (
+        {mountedTabs.home ? (
+          <TVTabKeepAlive active={activeTab === 'home'}>
           <ScrollView
             ref={contentScrollRef}
             style={styles.homeScroll}
@@ -1109,7 +1139,8 @@ function TVHome({ componentId }: { componentId: string }) {
                 subtitle={heroSubtitle}
                 image={musicInfo.pic}
                 isPlaying={isPlay}
-                progressPercent={musicInfo.id ? heroProgressPercent : undefined}
+                liveProgress={Boolean(musicInfo.id)}
+                liveProgressActive={activeTab === 'home' && Boolean(musicInfo.id)}
               >
                 <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '查看详情' : tvText.viewSonglists} tone="dark" onTVFocusChange={handleHeroFocusChange} onPress={() => {
                   if (musicInfo.id) { pushTVPlayerScreen(componentId); return }
@@ -1405,58 +1436,74 @@ function TVHome({ componentId }: { componentId: string }) {
             </View>
             <View style={styles.bottomSpace} />
           </ScrollView>
+          </TVTabKeepAlive>
         ) : null}
 
-        {activeTab === 'new' ? (
-          <TVHistory
-            componentId={componentId}
-            embedded
-            topTabRef={activeTabFocus}
-            onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-            onRegisterScrollTop={handleRegisterScrollTop}
-          />
+        {mountedTabs.new ? (
+          <TVTabKeepAlive active={activeTab === 'new'}>
+            <TVHistory
+              componentId={componentId}
+              embedded
+              tabActive={activeTab === 'new'}
+              topTabRef={activeTabFocus}
+              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+              onRegisterScrollTop={handleRegisterScrollTop}
+            />
+          </TVTabKeepAlive>
         ) : null}
 
-        {activeTab === 'mylist' ? (
-          <TVMyList
-            componentId={componentId}
-            embedded
-            topTabRef={activeTabFocus}
-            onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-            onRegisterScrollTop={handleRegisterScrollTop}
-          />
+        {mountedTabs.mylist ? (
+          <TVTabKeepAlive active={activeTab === 'mylist'}>
+            <TVMyList
+              componentId={componentId}
+              embedded
+              tabActive={activeTab === 'mylist'}
+              topTabRef={activeTabFocus}
+              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+              onRegisterScrollTop={handleRegisterScrollTop}
+            />
+          </TVTabKeepAlive>
         ) : null}
 
-        {activeTab === 'search' ? (
-          <TVSearch
-            componentId={componentId}
-            embedded
-            topTabRef={activeTabFocus}
-            onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-            onRegisterScrollTop={handleRegisterScrollTop}
-            pendingSearchKeyword={pendingSearchKeyword}
-            onPendingSearchKeywordConsumed={handlePendingSearchConsumed}
-          />
+        {mountedTabs.search ? (
+          <TVTabKeepAlive active={activeTab === 'search'}>
+            <TVSearch
+              componentId={componentId}
+              embedded
+              tabActive={activeTab === 'search'}
+              topTabRef={activeTabFocus}
+              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+              onRegisterScrollTop={handleRegisterScrollTop}
+              pendingSearchKeyword={pendingSearchKeyword}
+              onPendingSearchKeywordConsumed={handlePendingSearchConsumed}
+            />
+          </TVTabKeepAlive>
         ) : null}
 
-        {activeTab === 'preferences' ? (
-          <TVPreferences
-            componentId={componentId}
-            embedded
-            topTabRef={activeTabFocus}
-            onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-            onRegisterScrollTop={handleRegisterScrollTop}
-          />
+        {mountedTabs.preferences ? (
+          <TVTabKeepAlive active={activeTab === 'preferences'}>
+            <TVPreferences
+              componentId={componentId}
+              embedded
+              tabActive={activeTab === 'preferences'}
+              topTabRef={activeTabFocus}
+              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+              onRegisterScrollTop={handleRegisterScrollTop}
+            />
+          </TVTabKeepAlive>
         ) : null}
 
-        {activeTab === 'settings' ? (
-          <TVSettings
-            componentId={componentId}
-            embedded
-            topTabRef={activeTabFocus}
-            onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-            onRegisterScrollTop={handleRegisterScrollTop}
-          />
+        {mountedTabs.settings ? (
+          <TVTabKeepAlive active={activeTab === 'settings'}>
+            <TVSettings
+              componentId={componentId}
+              embedded
+              tabActive={activeTab === 'settings'}
+              topTabRef={activeTabFocus}
+              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+              onRegisterScrollTop={handleRegisterScrollTop}
+            />
+          </TVTabKeepAlive>
         ) : null}
         </Animated.View>
 
@@ -1475,6 +1522,8 @@ function TVHome({ componentId }: { componentId: string }) {
 const styles: Record<string, ViewStyle | TextStyle | any> = {
   screenRoot: { flex: 1 },
   tabStage: { flex: 1 },
+  tabPaneActive: { flex: 1 },
+  tabPaneHidden: { display: 'none' },
   // 12dp 安全出血槽：与顶栏左/右边保持 0dp 对齐，同时彻底杜绝卡片获焦微放大时左右边缘被 ScrollView 裁切
   homeScroll: {
     marginHorizontal: -tvSize(12),

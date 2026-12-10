@@ -98,6 +98,7 @@ function TVSearch({
   componentId,
   initialKeyword,
   embedded,
+  tabActive = true,
   topTabRef,
   onPrimaryFocusNodeChange,
   onRegisterScrollTop,
@@ -195,9 +196,12 @@ function TVSearch({
     const node = embedded ? topTabRef?.current : activeTabFocus.current
     return node ? findNodeHandle(node) : null
   }
+  const tabActiveRef = useRef(tabActive)
+  tabActiveRef.current = tabActive
   const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
   primaryFocusCbRef.current = onPrimaryFocusNodeChange
   const reportPrimaryFocus = useCallback(() => {
+    if (!tabActiveRef.current) return
     const node = (
       searchSystemIme
         ? (inputBoxFocus.ref.current ?? searchButtonFocus.ref.current)
@@ -237,9 +241,13 @@ function TVSearch({
   const qrOpenSeqRef = useRef(0)
 
   useEffect(() => {
+    if (!tabActive) {
+      searchScopeIds.delete(componentId)
+      return
+    }
     searchScopeIds.add(componentId)
     return () => { searchScopeIds.delete(componentId) }
-  }, [componentId])
+  }, [componentId, tabActive])
 
   useEffect(() => subscribeFollowedSingers(setFollowedSingers), [])
 
@@ -278,11 +286,8 @@ function TVSearch({
 
   useEffect(() => {
     mountedRef.current = true
-    requestAnimationFrame(reportPrimaryFocus)
-    const primaryTimer = setTimeout(reportPrimaryFocus, 200)
     return () => {
       mountedRef.current = false
-      clearTimeout(primaryTimer)
       primaryFocusCbRef.current?.(null)
       qrOpenSeqRef.current += 1
       qrOpeningRef.current = false
@@ -291,17 +296,30 @@ function TVSearch({
       if (singerLoadMoreFocusTimerRef.current) clearTimeout(singerLoadMoreFocusTimerRef.current)
       if (songlistLoadMoreFocusTimerRef.current) clearTimeout(songlistLoadMoreFocusTimerRef.current)
     }
-  }, [releaseImePassthrough, reportPrimaryFocus])
+  }, [releaseImePassthrough])
 
   useEffect(() => {
-    if (!onRegisterScrollTop) return
+    if (!tabActive) {
+      releaseImePassthrough()
+      inputRef.current?.blur()
+      handleCloseQr()
+      return
+    }
+    reportPrimaryFocus()
+    requestAnimationFrame(reportPrimaryFocus)
+    const primaryTimer = setTimeout(reportPrimaryFocus, 180)
+    return () => { clearTimeout(primaryTimer) }
+  }, [handleCloseQr, releaseImePassthrough, reportPrimaryFocus, tabActive])
+
+  useEffect(() => {
+    if (!onRegisterScrollTop || !tabActive) return
     onRegisterScrollTop(() => {
       listRef.current?.scrollToOffset({ offset: 0, animated: true })
       singerListRef.current?.scrollToOffset({ offset: 0, animated: true })
       songlistListRef.current?.scrollToOffset({ offset: 0, animated: true })
     })
     return () => { onRegisterScrollTop(null) }
-  }, [onRegisterScrollTop])
+  }, [onRegisterScrollTop, tabActive])
 
   useEffect(() => {
     if (!searchSystemIme) {

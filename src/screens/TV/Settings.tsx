@@ -6,11 +6,12 @@ import TVText from '@/components/TV/TVText'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import TVSourceManagerModal, { type TVSourceManagerItem } from '@/components/TV/TVSourceManagerModal'
 import { showTVDialog, isTVDialogVisible, type TVDialogButtonConfig } from '@/components/TV/TVDialog'
+import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { useSettingValue } from '@/store/setting/hook'
-import { usePlayerMusicInfo } from '@/store/player/hook'
+import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
 import { useStatus, useUserApiList } from '@/store/userApi/hook'
 import apiSourceInfo from '@/utils/musicSdk/api-source-info'
 import { resolveFallbackApiSource, setApiSource } from '@/core/apiSource'
@@ -33,6 +34,15 @@ import { createTVTabs, getSourceName } from './utils'
 import type { TVTabPanelProps } from './tvTabShell'
 import { TV_CURRENT_VERSION, checkTVUpdate, consumePendingTVUpdateAction, downloadTVUpdate, getDownloadedTVUpdatePath, hasPendingTVUpdateAction, installTVUpdate, type PendingTVUpdateAction, type TVUpdateInfo } from './update'
 import { GITHUB_PROJECT_URL, buildTVUpdateDialogMessage, resolveTVUpdateQrUrl } from './updateUrlChain'
+import { clearTVCache, getTVCacheSummary, type TVCacheClearMode } from '@/core/tvCache'
+import {
+  TV_AUDIO_CACHE_LIMIT_OPTIONS,
+  buildTVCacheClearToast,
+  buildTVCacheSubtitle,
+  formatTVAudioCacheLimitLabel,
+  formatTVCacheBytes,
+  type TVCacheSummary,
+} from './tvCacheLogic'
 
 interface SourceItem {
   id: string
@@ -90,6 +100,7 @@ const getMaxSupportedQuality = (): LX.Quality | null => {
 function TVSettings({
   componentId,
   embedded,
+  tabActive = true,
   topTabRef,
   onPrimaryFocusNodeChange,
   onRegisterScrollTop,
@@ -97,13 +108,20 @@ function TVSettings({
   const palette = useTVTheme()
   const apiSource = useSettingValue('common.apiSource')
   const playQuality = useSettingValue('player.playQuality')
+  const audioCacheLimit = useSettingValue('player.cacheSize')
   const removedSources = useSettingValue('common.tvRemovedSources')
   const alertsMigrated = useSettingValue('common.tvUpdateAlertsOffMigrated')
   const musicInfo = usePlayerMusicInfo()
+  const isPlay = useIsPlay()
+  const isPlayRef = useRef(isPlay)
+  isPlayRef.current = isPlay
   const userApiList = useUserApiList()
   const apiStatus = useStatus()
   const [openedForUpdate] = useState(() => hasPendingTVUpdateAction())
   const [importMessage, setImportMessage] = useState('')
+  const [cacheSummary, setCacheSummary] = useState<TVCacheSummary | null>(null)
+  const [cacheClearing, setCacheClearing] = useState(false)
+  const cacheBusyRef = useRef(false)
   const [updateStatus, setUpdateStatus] = useState<TVUpdateStatus>('idle')
   const [updateInfo, setUpdateInfo] = useState<TVUpdateInfo | null>(null)
   const [updateProgress, setUpdateProgress] = useState({ total: 0, current: 0 })
@@ -115,6 +133,7 @@ function TVSettings({
   const sourceRowFocus = useTVFocusRef()
   const qualityRowFocus = useTVFocusRef()
   const lanRowFocus = useTVFocusRef()
+  const cacheRowFocus = useTVFocusRef()
   const updateRowFocus = useTVFocusRef()
   const [sourceModalVisible, setSourceModalVisible] = useState(false)
   const [qrImage, setQrImage] = useState('')
@@ -139,36 +158,56 @@ function TVSettings({
   const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
   primaryFocusCbRef.current = onPrimaryFocusNodeChange
 
+  const refreshCacheSummary = useCallback(async() => {
+    try {
+      const next = await getTVCacheSummary()
+      if (mountedRef.current) setCacheSummary(next)
+    } catch { /* ignore */ }
+  }, [])
+
   useEffect(() => {
     mountedRef.current = true
-    settingsScopeIds.add(componentId)
-    const reportPrimary = () => {
-      const target = (openedForUpdate ? updateRowFocus.ref.current : sourceRowFocus.ref.current) as FocusNode
-      if (target) primaryFocusCbRef.current?.(target)
-    }
-    requestAnimationFrame(reportPrimary)
-    // 首帧挂载后补刷一次焦点句柄，保证四行 nextFocusUp/Down/Left/Right 锁边全部就位
-    const refreshTimer = setTimeout(() => {
-      reportPrimary()
-      settingsFocusRefresh()
-    }, 200)
     return () => {
       mountedRef.current = false
       settingsScopeIds.delete(componentId)
       primaryFocusCbRef.current?.(null)
-      clearTimeout(refreshTimer)
       if (focusUpdateTimerRef.current) clearTimeout(focusUpdateTimerRef.current)
     }
-  }, [componentId, openedForUpdate, settingsFocusRefresh, sourceRowFocus.ref, updateRowFocus.ref])
+  }, [componentId])
 
   useEffect(() => {
-    if (!onRegisterScrollTop) return
+    if (!tabActive) {
+      settingsScopeIds.delete(componentId)
+      setSourceModalVisible(false)
+      setLanRunning(false)
+      return
+    }
+    settingsScopeIds.add(componentId)
+    void refreshCacheSummary()
+    const reportPrimary = () => {
+      const target = (openedForUpdate ? updateRowFocus.ref.current : sourceRowFocus.ref.current) as FocusNode
+      if (target) primaryFocusCbRef.current?.(target)
+    }
+    reportPrimary()
+    requestAnimationFrame(reportPrimary)
+    // 首帧挂载后补刷一次焦点句柄，保证五行 nextFocusUp/Down/Left/Right 锁边全部就位
+    const refreshTimer = setTimeout(() => {
+      reportPrimary()
+      settingsFocusRefresh()
+    }, 180)
+    return () => {
+      clearTimeout(refreshTimer)
+    }
+  }, [componentId, openedForUpdate, refreshCacheSummary, settingsFocusRefresh, sourceRowFocus.ref, tabActive, updateRowFocus.ref])
+
+  useEffect(() => {
+    if (!onRegisterScrollTop || !tabActive) return
     onRegisterScrollTop(() => {
       scrollYRef.current = 0
       scrollRef.current?.scrollTo({ y: 0, animated: true })
     })
     return () => { onRegisterScrollTop(null) }
-  }, [onRegisterScrollTop])
+  }, [onRegisterScrollTop, tabActive])
 
   useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({ playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) } }, componentId, { enabled: !embedded })
@@ -235,9 +274,8 @@ function TVSettings({
     }
   }, [updateProgressText, updateStatus])
 
-  // 视口感知最小滚动：1080p 下 4 行一屏全装下（纯 no-op）；小屏或文案展开时
-  // 保证「整张卡片（标题 + 说明 + 右侧胶囊）」一起完整入屏，彻底杜绝文字被顶走裁切
-  const revealSettingRow = useCallback((rowKey: 'source' | 'quality' | 'lan' | 'update') => {
+  // 视口感知最小滚动：小屏或文案展开时保证「整张卡片（标题 + 说明 + 右侧胶囊）」一起完整入屏，杜绝裁切
+  const revealSettingRow = useCallback((rowKey: 'source' | 'quality' | 'lan' | 'cache' | 'update') => {
     const scroller = scrollRef.current
     if (!scroller) return
     if (rowKey === 'source') {
@@ -434,6 +472,7 @@ function TVSettings({
   }
 
   useEffect(() => {
+    if (!tabActive) return
     const initialPending = consumePendingTVUpdateAction()
     if (initialPending) applyPendingUpdateRef.current(initialPending)
     const onPendingUpdate = () => {
@@ -443,7 +482,7 @@ function TVSettings({
     }
     global.app_event.on('tvPendingUpdateReady', onPendingUpdate)
     return () => { global.app_event.off('tvPendingUpdateReady', onPendingUpdate) }
-  }, [componentId])
+  }, [componentId, tabActive])
 
   // 手机互联会话状态（v1.9.25 全局单例化：二维码只是展示窗口，会话独立于本组件存活）
   const [tvLanSession, setTvLanSessionState] = useState({ running: false, url: '', phoneConnected: false })
@@ -750,10 +789,108 @@ function TVSettings({
   const updateStatusLine = updateMessage || (updateInfo ? tvText.installConfirmTip : '')
   const updateHighlight = updateStatus === 'available' || updateStatus === 'downloaded'
 
+  const handleRunClearCache = useCallback(async(mode: TVCacheClearMode) => {
+    if (cacheBusyRef.current) return
+    cacheBusyRef.current = true
+    setCacheClearing(true)
+    try {
+      const result = await clearTVCache(mode)
+      if (!mountedRef.current) return
+      setCacheSummary(result.after)
+      if (result.blockedByUpdateDownload) {
+        showTVToast('正在下载应用更新包，请等待下载完成后再清理缓存', { tone: 'warn' })
+        return
+      }
+      if (updateStatusRef.current === 'downloaded') {
+        updateStatusRef.current = updateInfo ? 'available' : 'idle'
+        setUpdateStatus(updateStatusRef.current)
+        setUpdateMessage(updateInfo ? tvText.updateAvailable : '')
+      }
+      showTVToast(buildTVCacheClearToast({
+        freedBytes: result.freedBytes,
+        clearedMetaCount: result.clearedMetaCount,
+        remainingAudioBytes: result.after.audioBytes,
+        isPlaying: isPlayRef.current,
+      }))
+    } catch {
+      if (mountedRef.current) showTVToast('清理缓存失败，请稍后重试', { tone: 'warn' })
+    } finally {
+      cacheBusyRef.current = false
+      if (mountedRef.current) setCacheClearing(false)
+    }
+  }, [updateInfo])
+
+  const showAudioCacheLimitPicker = useCallback(() => {
+    const currentLimit = String(audioCacheLimit || '1024').trim()
+    showTVDialog({
+      title: '音频缓存上限',
+      message: '限制已播放歌曲占用的本地磁盘空间，超出后自动淘汰最早缓存；修改后在下次启动应用时生效。',
+      buttons: [
+        ...TV_AUDIO_CACHE_LIMIT_OPTIONS.map(opt => {
+          const isCurrent = currentLimit === opt.value
+          return {
+            label: `${isCurrent ? '● ' : ''}${opt.label}（${opt.desc}）`,
+            tone: (isCurrent ? 'primary' : 'dark') as 'primary' | 'dark',
+            autoFocus: isCurrent,
+            onPress: () => {
+              updateSetting({ 'player.cacheSize': opt.value })
+              showTVToast(`音频缓存上限已设为 ${formatTVAudioCacheLimitLabel(opt.value)}（重启生效）`)
+            },
+          }
+        }),
+        { label: '取消', tone: 'dark', fullWidth: true },
+      ],
+    })
+  }, [audioCacheLimit])
+
+  const showCacheManagerDialog = useCallback(() => {
+    if (cacheBusyRef.current) return
+    void refreshCacheSummary()
+    const summary = cacheSummary
+    const limitLabel = formatTVAudioCacheLimitLabel(audioCacheLimit)
+    const metaCount = summary ? (summary.musicUrlCount + summary.lyricCount + summary.otherSourceCount) : 0
+    const detailLines = summary
+      ? [
+          `音频播放缓存：${formatTVCacheBytes(summary.audioBytes)}（当前上限 ${limitLabel}）`,
+          `图片、历史安装包与临时文件：${formatTVCacheBytes(summary.appBytes)}`,
+          `播放链接与原始歌词缓存：${metaCount} 条`,
+          '说明：清理缓存绝不会删除我的歌单、我的收藏、最近播放、关注歌手、搜索历史或自定义音源。',
+        ].join('\n')
+      : '正在统计缓存占用……\n说明：清理缓存绝不会删除我的歌单、收藏、最近播放、关注歌手或自定义音源。'
+    showTVDialog({
+      title: '缓存与存储',
+      message: detailLines,
+      buttons: [
+        {
+          label: '立即清理全部缓存',
+          tone: 'primary',
+          autoFocus: true,
+          onPress: () => { void handleRunClearCache('all') },
+        },
+        {
+          label: '仅清理音频与图片缓存',
+          tone: 'dark',
+          onPress: () => { void handleRunClearCache('media') },
+        },
+        {
+          label: `调整音频缓存上限（${limitLabel}）`,
+          tone: 'dark',
+          onPress: showAudioCacheLimitPicker,
+        },
+        { label: '取消', tone: 'dark' },
+      ],
+    })
+  }, [audioCacheLimit, cacheSummary, handleRunClearCache, refreshCacheSummary, showAudioCacheLimitPicker])
+
   const sourceRowHandle = sourceRowFocus.getNodeHandle() ?? undefined
   const qualityRowHandle = qualityRowFocus.getNodeHandle() ?? undefined
   const lanRowHandle = lanRowFocus.getNodeHandle() ?? undefined
+  const cacheRowHandle = cacheRowFocus.getNodeHandle() ?? undefined
   const updateRowHandle = updateRowFocus.getNodeHandle() ?? undefined
+  const cacheSubtitle = buildTVCacheSubtitle(cacheSummary, audioCacheLimit)
+  const cachePillLabel = cacheClearing
+    ? '清理中…'
+    : (cacheSummary && cacheSummary.totalBytes > 0 ? `${formatTVCacheBytes(cacheSummary.totalBytes)} ›` : '清理缓存 ›')
 
   const contentBody = (
     <>
@@ -768,7 +905,7 @@ function TVSettings({
       >
         <View style={styles.header}>
           <TVText variant="pageTitle" style={styles.title}>{tvText.settings}</TVText>
-          <TVText variant="body" color={palette.subtext} style={styles.subtitle}>音源管理、音质选择、手机互联与应用更新 · 按 OK 立即操作</TVText>
+          <TVText variant="body" color={palette.subtext} style={styles.subtitle}>音源管理、音质选择、手机互联、缓存清理与应用更新 · 按 OK 立即操作</TVText>
         </View>
 
         <View onLayout={event => { panelTopRef.current = event.nativeEvent.layout.y }}>
@@ -899,7 +1036,7 @@ function TVSettings({
                   }}
                   onLongPress={tvLanSession.running ? handleStopLanSession : undefined}
                   nextFocusUp={qualityRowHandle}
-                  nextFocusDown={updateRowHandle}
+                  nextFocusDown={cacheRowHandle ?? updateRowHandle}
                   nextFocusLeft={lanRowHandle}
                   nextFocusRight={lanRowHandle}
                 >
@@ -952,6 +1089,52 @@ function TVSettings({
                 </Focusable>
               </View>
 
+              <View onLayout={event => { rowBoxRef.current.cache = { y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height } }}>
+                <Focusable
+                  ref={cacheRowFocus.ref as any}
+                  style={[styles.row, { backgroundColor: palette.cardBg, borderColor: palette.border }]}
+                  focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
+                  onTVFocusChange={focused => { if (focused) revealSettingRow('cache') }}
+                  onPress={showCacheManagerDialog}
+                  nextFocusUp={lanRowHandle}
+                  nextFocusDown={updateRowHandle}
+                  nextFocusLeft={cacheRowHandle}
+                  nextFocusRight={cacheRowHandle}
+                >
+                  {focused => (
+                    <>
+                      <View style={styles.rowBody}>
+                        <TVText variant="cardTitle" color={focused ? palette.focusSurfaceText : palette.text} numberOfLines={1}>
+                          缓存与存储
+                        </TVText>
+                        <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.rowDesc} numberOfLines={2}>
+                          {cacheSubtitle}
+                        </TVText>
+                      </View>
+                      <View
+                        style={[
+                          styles.actionPill,
+                          focused
+                            ? { backgroundColor: palette.focusSurfacePillBg, borderColor: palette.focusSurfacePillBorder }
+                            : { backgroundColor: palette.pillBg, borderColor: palette.border },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.actionPillText,
+                            { color: focused ? palette.focusSurfacePillText : palette.accentText },
+                            focused ? styles.actionPillTextBold : null,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {cachePillLabel}
+                        </Text>
+                      </View>
+                    </>
+                  )}
+                </Focusable>
+              </View>
+
               <View onLayout={event => { rowBoxRef.current.update = { y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height } }}>
                 <Focusable
                   ref={updateRowFocus.ref as any}
@@ -965,7 +1148,7 @@ function TVSettings({
                   onTVFocusChange={focused => { if (focused) revealSettingRow('update') }}
                   onPress={() => { void handleUpdatePress() }}
                   onLongPress={handleOpenProjectQr}
-                  nextFocusUp={lanRowHandle}
+                  nextFocusUp={cacheRowHandle ?? lanRowHandle}
                   nextFocusDown={updateRowHandle}
                   nextFocusLeft={updateRowHandle}
                   nextFocusRight={updateRowHandle}
