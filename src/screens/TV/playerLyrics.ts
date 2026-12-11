@@ -19,6 +19,10 @@ export interface DisplayLyricRow {
   translation: string
   active: boolean
   distance: number
+  /** 相对当前高亮行的有符号可视槽位偏移（负=已唱，0=当前，正=即将唱） */
+  relativeOffset: number
+  /** 在原始 lyricLines 中的索引（兜底行为 -1），供整列平滑滚动判断推进方向 */
+  sourceIndex: number
   timeMs?: number
   nextTimeMs?: number
 }
@@ -29,7 +33,15 @@ export const buildLyricWindow = (
   fallbackText: string,
   neighbors = 2,
 ): DisplayLyricRow[] => {
-  const fallback: DisplayLyricRow[] = [{ key: 'fallback', text: fallbackText, translation: '', active: true, distance: 0 }]
+  const fallback: DisplayLyricRow[] = [{
+    key: 'fallback',
+    text: fallbackText,
+    translation: '',
+    active: true,
+    distance: 0,
+    relativeOffset: 0,
+    sourceIndex: -1,
+  }]
 
   if (activeIndex < 0 || activeIndex >= lyricLines.length || !lyricLines.length) return fallback
 
@@ -67,18 +79,28 @@ export const buildLyricWindow = (
     ...nextLines,
   ].filter(Boolean) as Array<{ item: LyricSourceLine, index: number }>
 
-  const rows = lines.map(({ item, index }) => {
+  const deduped = lines.map(({ item, index }) => {
     const nextRaw = lyricLines[index + 1]
     return {
       key: `${index}_${item.text}`,
       text: item.text.trim(),
       translation: item.extendedLyrics.find(isDisplayLyric)?.trim() ?? '',
       active: index === activeDisplayLine?.index,
-      distance: Math.min(Math.abs(index - activeIndex), 3),
+      sourceIndex: index,
       timeMs: typeof item.time === 'number' ? item.time : undefined,
       nextTimeMs: typeof nextRaw?.time === 'number' ? nextRaw.time : undefined,
     }
   }).filter((item, index, list) => item.text && list.findIndex(target => target.key === item.key) === index)
 
-  return rows.length ? rows : fallback
+  if (!deduped.length) return fallback
+  const activeSlotIdx = deduped.findIndex(row => row.active)
+  const pivot = activeSlotIdx >= 0 ? activeSlotIdx : 0
+  return deduped.map((row, slotIdx) => {
+    const relativeOffset = slotIdx - pivot
+    return {
+      ...row,
+      relativeOffset,
+      distance: Math.min(Math.abs(relativeOffset), 3),
+    }
+  })
 }

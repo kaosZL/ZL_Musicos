@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Animated, Easing, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { getPosition } from '@/plugins/player'
+import { getTVLyricPalette } from '@/screens/TV/playerLyricStyle'
 import { computeWordProgress, type LyricWordToken } from '@/screens/TV/playerWordLyrics'
 
 interface Props {
@@ -20,11 +21,13 @@ interface Props {
 
 const FRAME_INTERVAL_MS = 40 // ~25fps 局部刷新，仅重绘当前高亮这一行歌词
 
+const APPLE_EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1)
+
 /**
- * Coda / Apple Music 风格逐字扫光高亮歌词行（独立 memo 隔离刷新，绝不触发整个播放页重渲染）：
+ * Apple Music / 网易云 TV 极简高质感逐字扫光高亮歌词行（独立 memo 隔离刷新，绝不触发整个播放页重渲染）：
  * - 严格跟踪真实播放毫秒（不把前奏/元数据提前行强行抬升到 lineStartMs），前奏期间静默等待开唱，绝不每秒闪回；
  * - 支持中途进页、切全屏、暂停保位与向后拖动进度条重跑扫光；
- * - 已唱字纯白/纯黑锐利高亮；正在唱字使用实测宽度左→右像素裁剪遮罩（clip 防省略号）+ 轻盈微浮。
+ * - 700 Crisp Bold 字重避开安卓 TV 900 伪加粗发胖，96% 柔白 / 深靛墨黑 + 封面流光柔晕 + 轻盈微浮。
  */
 const TVKaraokeLyricLine = ({
   lineKey,
@@ -70,8 +73,8 @@ const TVKaraokeLyricLine = ({
     enterAnim.setValue(0)
     const anim = Animated.timing(enterAnim, {
       toValue: 1,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
+      duration: 360,
+      easing: APPLE_EASE_OUT,
       useNativeDriver: true,
     })
     anim.start()
@@ -150,25 +153,30 @@ const TVKaraokeLyricLine = ({
     setTokenWidths(prev => (Math.abs((prev[idx] ?? 0) - w) > 0.5 ? { ...prev, [idx]: w } : prev))
   }, [])
 
-  const enterTranslateY = enterAnim.interpolate({ inputRange: [0, 1], outputRange: [6, 0] })
-  const enterOpacity = enterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] })
+  // 整列上推位移已由外层 TVLyricStage 统一驱动；本行专注做通透聚焦淡入（全屏居中额外叠加轻盈缩放绽放）
+  const enterOpacity = enterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] })
+  const enterScale = enterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] })
+  const enterTransform = centered ? [{ scale: enterScale }] : undefined
 
+  const palette = getTVLyricPalette(isLight)
   const baseTextStyle: TextStyle = {
     fontSize,
     lineHeight,
-    fontWeight: '900',
-    letterSpacing: 0,
+    fontWeight: '700',
+    letterSpacing: 0.4,
     includeFontPadding: false,
   }
-  const unsungColor = isLight ? 'rgba(15,23,42,0.28)' : 'rgba(247,248,251,0.34)'
-  const sungColor = isLight ? '#0B0F19' : '#FFFFFF'
-  const sungShadowStyle: TextStyle = isLight
-    ? { textShadowColor: glowColor ?? 'rgba(37,99,235,0.16)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 0 } }
-    : { textShadowColor: glowColor ?? 'rgba(138,173,255,0.52)', textShadowRadius: 18, textShadowOffset: { width: 0, height: 0 } }
+  const unsungColor = palette.unsungText
+  const sungColor = palette.activeText
+  const sungShadowStyle: TextStyle = {
+    textShadowColor: glowColor ?? palette.fallbackGlow,
+    textShadowRadius: centered ? palette.fullscreenGlowRadius : palette.splitGlowRadius,
+    textShadowOffset: { width: 0, height: palette.glowOffsetY },
+  }
 
   if (!tokens.length) {
     return (
-      <Animated.View style={{ opacity: enterOpacity, transform: [{ translateY: enterTranslateY }] }}>
+      <Animated.View style={{ opacity: enterOpacity, transform: enterTransform }}>
         <Text
           style={[baseTextStyle, sungShadowStyle, { color: sungColor, textAlign: centered ? 'center' : 'left' }]}
           numberOfLines={2}
@@ -180,14 +188,14 @@ const TVKaraokeLyricLine = ({
   }
 
   const progresses = computeWordProgress(tokens, elapsedMs)
-  const maxWrapHeight = Math.ceil(lineHeight * 2 + 8)
+  const maxWrapHeight = Math.ceil(lineHeight * 2 + 12)
 
   return (
     <Animated.View
       style={[
         styles.wrap,
         centered ? styles.wrapCentered : null,
-        { maxHeight: maxWrapHeight, opacity: enterOpacity, transform: [{ translateY: enterTranslateY }] },
+        { maxHeight: maxWrapHeight, opacity: enterOpacity, transform: enterTransform },
       ]}
     >
       {tokens.map((token, idx) => {
@@ -213,7 +221,7 @@ const TVKaraokeLyricLine = ({
             </View>
           )
         }
-        const floatY = -Math.round(Math.sin(p * Math.PI) * 2.5 * 10) / 10
+        const floatY = -Math.round(Math.sin(p * Math.PI) * 2.2 * 10) / 10
         const clipWidth = measuredW > 0 ? Math.max(1, measuredW * p) : 0
         return (
           <View
@@ -249,6 +257,8 @@ const styles: Record<string, ViewStyle> = {
     alignItems: 'flex-end',
     justifyContent: 'flex-start',
     overflow: 'hidden',
+    paddingTop: 3,
+    marginTop: -3,
   },
   wrapCentered: {
     justifyContent: 'center',
