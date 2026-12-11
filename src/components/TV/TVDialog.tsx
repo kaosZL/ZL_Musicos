@@ -132,6 +132,20 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
   onDismissRef.current = onDismiss
   // 弹窗真正可见的时间戳，用于启动后的短暂「忽略 select」防抖窗口
   const visibleAtRef = useRef(0)
+  // 网格按钮与长正文遥控器滚屏状态（修复多选项弹窗焦点越出视口 & 更新日志无法遥控翻页）
+  const gridScrollRef = useRef<ScrollView>(null)
+  const gridViewportHRef = useRef(0)
+  const gridScrollYRef = useRef(0)
+  const gridRowLayoutsRef = useRef<Record<number, { y: number, height: number }>>({})
+  const messageScrollRef = useRef<ScrollView>(null)
+  const msgViewportHRef = useRef(0)
+  const msgContentHRef = useRef(0)
+  const msgScrollYRef = useRef(0)
+  const [msgCanScroll, setMsgCanScroll] = useState(false)
+
+  const syncMsgCanScroll = () => {
+    setMsgCanScroll(msgContentHRef.current > msgViewportHRef.current + 6)
+  }
 
   const qrUrl = qrCode?.url?.trim() ?? ''
   useEffect(() => {
@@ -159,6 +173,15 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
     setFocusedIdx(initialIdx)
     focusedIdxRef.current = initialIdx
     visibleAtRef.current = Date.now()
+    gridScrollYRef.current = 0
+    gridRowLayoutsRef.current = {}
+    msgScrollYRef.current = 0
+    msgContentHRef.current = 0
+    setMsgCanScroll(false)
+    requestAnimationFrame(() => {
+      gridScrollRef.current?.scrollTo({ y: 0, animated: false })
+      messageScrollRef.current?.scrollTo({ y: 0, animated: false })
+    })
 
     const unsub = onTVRemoteEvent(({ eventType, eventKeyAction, repeatCount }) => {
       // 首次版权/许可协议弹窗层（zIndex 更高）显示期间完全让路，避免底层弹窗同帧吃掉同一记 OK/方向键
@@ -174,6 +197,21 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
       // 双保险：开启后的 ~350ms 内忽略 select，保证长按手势的收尾事件不会误触弹窗按钮。
       if (eventType === 'select' && Date.now() - visibleAtRef.current < 350) return
       if (eventType === 'left' || eventType === 'right' || eventType === 'up' || eventType === 'down') {
+        // 单钮 / 横排双钮弹窗中，↑ / ↓ 专用于滚动超长正文（如版本更新说明、错误详情）
+        if (
+          (eventType === 'up' || eventType === 'down') &&
+          (layoutRef.current.mode === 'single' || layoutRef.current.mode === 'row') &&
+          msgContentHRef.current > msgViewportHRef.current + 6
+        ) {
+          const maxY = Math.max(0, msgContentHRef.current - msgViewportHRef.current)
+          const step = tvSize(120)
+          const nextY = Math.max(0, Math.min(maxY, msgScrollYRef.current + (eventType === 'down' ? step : -step)))
+          if (Math.abs(nextY - msgScrollYRef.current) > 1) {
+            msgScrollYRef.current = nextY
+            messageScrollRef.current?.scrollTo({ y: nextY, animated: true })
+          }
+          return
+        }
         const next = resolveNextDialogButtonIndex(
           focusedIdxRef.current,
           eventType,
@@ -214,6 +252,41 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
       unregisterBack()
     }
   }, [visible, resetKey])
+
+  // 多选项 2 列网格中焦点变化时自动把目标行滚进可见视口（解除 5+ 歌单/10+ 选项的视口裁切死角）
+  useEffect(() => {
+    if (!visible || layout.mode !== 'grid') return
+    const allRows = buildDialogGridRows(buttons.length, buttons)
+    const lastRow = allRows[allRows.length - 1]
+    const hasPinnedFooter = Boolean(
+      lastRow?.fullWidth &&
+      lastRow.indices.length === 1 &&
+      buttons[lastRow.indices[0]]?.fullWidth,
+    )
+    const bodyRows = hasPinnedFooter ? allRows.slice(0, -1) : allRows
+    const rowIdx = bodyRows.findIndex(row => row.indices.includes(focusedIdx))
+    if (rowIdx < 0) return
+
+    const scroller = gridScrollRef.current
+    const viewport = gridViewportHRef.current
+    if (!scroller || viewport <= 0) return
+
+    const measured = gridRowLayoutsRef.current[rowIdx]
+    const rowTop = measured ? measured.y : rowIdx * tvSize(62)
+    const rowHeight = measured ? measured.height : tvSize(52)
+    const rowBottom = rowTop + rowHeight
+    const margin = tvSize(10)
+    const curY = gridScrollYRef.current
+    if (rowBottom > curY + viewport - margin) {
+      const targetY = Math.max(0, rowBottom - viewport + margin)
+      gridScrollYRef.current = targetY
+      scroller.scrollTo({ y: targetY, animated: true })
+    } else if (rowTop < curY + margin) {
+      const targetY = Math.max(0, rowTop - margin)
+      gridScrollYRef.current = targetY
+      scroller.scrollTo({ y: targetY, animated: true })
+    }
+  }, [buttons, focusedIdx, layout.mode, visible])
 
   if (!visible) return null
 
@@ -299,12 +372,25 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
     return (
       <>
         <ScrollView
+          ref={gridScrollRef}
           style={styles.gridScroll}
           contentContainerStyle={styles.gridWrap}
           showsVerticalScrollIndicator={false}
+          onLayout={e => { gridViewportHRef.current = e.nativeEvent.layout.height }}
+          onScroll={e => { gridScrollYRef.current = e.nativeEvent.contentOffset.y }}
+          scrollEventThrottle={16}
         >
           {bodyRows.map((row, rowIdx) => (
-            <View key={`row_${rowIdx}`} style={styles.gridRow}>
+            <View
+              key={`row_${rowIdx}`}
+              style={styles.gridRow}
+              onLayout={e => {
+                gridRowLayoutsRef.current[rowIdx] = {
+                  y: e.nativeEvent.layout.y,
+                  height: e.nativeEvent.layout.height,
+                }
+              }}
+            >
               {row.indices.map(btnIdx => renderButton(
                 buttons[btnIdx],
                 btnIdx,
@@ -330,12 +416,30 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
           <View style={hasQrPanel ? styles.headerCopyCol : undefined}>
             <TVText variant="cardTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
             {message ? (
-              <ScrollView
-                style={hasQrPanel ? styles.messageScrollQr : styles.messageScroll}
-                showsVerticalScrollIndicator={false}
-              >
-                <TVText variant="caption" color={palette.subtext} style={styles.message}>{message}</TVText>
-              </ScrollView>
+              <>
+                <ScrollView
+                  ref={messageScrollRef}
+                  style={hasQrPanel ? styles.messageScrollQr : styles.messageScroll}
+                  showsVerticalScrollIndicator={msgCanScroll}
+                  onLayout={e => {
+                    msgViewportHRef.current = e.nativeEvent.layout.height
+                    syncMsgCanScroll()
+                  }}
+                  onContentSizeChange={(_, h) => {
+                    msgContentHRef.current = h
+                    syncMsgCanScroll()
+                  }}
+                  onScroll={e => { msgScrollYRef.current = e.nativeEvent.contentOffset.y }}
+                  scrollEventThrottle={16}
+                >
+                  <TVText variant="caption" color={palette.subtext} style={styles.message}>{message}</TVText>
+                </ScrollView>
+                {msgCanScroll && (layout.mode === 'single' || layout.mode === 'row') ? (
+                  <TVText variant="caption" color={palette.dimText} style={styles.msgScrollHint}>
+                    按 ↑ / ↓ 键滚动查看完整内容
+                  </TVText>
+                ) : null}
+              </>
             ) : null}
           </View>
           {hasQrPanel ? (
@@ -447,6 +551,10 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   message: {
     fontSize: tvFont(15),
     lineHeight: tvFont(22),
+  },
+  msgScrollHint: {
+    fontSize: tvFont(12),
+    marginTop: tvSize(4),
   },
   qrPanel: {
     width: tvSize(218),

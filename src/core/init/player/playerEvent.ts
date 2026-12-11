@@ -5,6 +5,8 @@ import { isActive } from '@/utils/tools'
 import BackgroundTimer from 'react-native-background-timer'
 import playerState from '@/store/player/state'
 import { setNowPlayTime } from '@/core/player/progress'
+import { getCachedIsTV } from '@/utils/tvMode'
+import { showTVToast } from '@/components/TV/TVToast'
 
 
 export default () => {
@@ -107,6 +109,9 @@ export default () => {
 
     if (isActive()) {
       setStatusText(global.i18n.t('player__error'))
+      if (getCachedIsTV()) {
+        showTVToast(`${playerState.musicInfo.name || '当前歌曲'} 播放出错，5 秒后自动切下一首`, { tone: 'warn', durationMs: 2600 })
+      }
       setTimeout(addDelayNextTimeout)
     } else {
       console.warn('error skip to next')

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Animated, Easing, ImageBackground, Pressable, ScrollView, useWindowDimensions, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import { Animated, Easing, ImageBackground, Pressable, useWindowDimensions, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image, { defaultHeaders } from '@/components/common/Image'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVText from '@/components/TV/TVText'
@@ -9,7 +9,8 @@ import TVNowPlayingDock from '@/components/TV/TVNowPlayingDock'
 import TVFadeOverlay from '@/components/TV/TVFadeOverlay'
 import TVTouchBackButton from '@/components/TV/TVTouchBackButton'
 import TVAuroraBackdrop from '@/components/TV/TVAuroraBackdrop'
-import TVKaraokeLyricLine from '@/components/TV/TVKaraokeLyricLine'
+import TVLyricStage, { type TVLyricStageMetrics } from '@/components/TV/TVLyricStage'
+import TVPlaybackStatusPill from '@/components/TV/TVPlaybackStatusPill'
 import TVPlayerQueueDrawer from '@/components/TV/TVPlayerQueueDrawer'
 import TVDialog from '@/components/TV/TVDialog'
 import { showTVToast } from '@/components/TV/TVToast'
@@ -26,6 +27,7 @@ import { playList, playNext, playPrev, togglePlay } from '@/core/player/player'
 import { addListMusics, getListMusics, removeListMusics } from '@/core/list'
 import { getPlayQuality } from '@/core/music/utils'
 import { useTVPlayedQuality } from '@/core/tvPlaybackMeta'
+import { useTVLyricStatus } from '@/core/tvLyricStatus'
 import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
@@ -40,6 +42,7 @@ import { getFullscreenLyricMetrics, resolveTVFullscreenLyricSize, stepTVFullscre
 import { inferLocalFileQuality, resolveTVQualityBadge } from './tvPlaybackMetaLogic'
 import { isDisplayLyric } from './lyricFilter'
 import { buildLyricWindow } from './playerLyrics'
+import { resolveTVFallbackLyricText } from './playerLyricStyle'
 import { buildAuroraPalette } from './playerAurora'
 import { parseLxLyric, resolveLineWordTokens } from './playerWordLyrics'
 import { buildPlayerLayout } from './playerLayout'
@@ -265,8 +268,16 @@ function TVPlayer({ componentId }: { componentId: string }) {
 
   useTVNavigationBack(componentId)
 
+  const lyricStatus = useTVLyricStatus(musicInfo.id)
   const activeLyricIndex = lyricPlay.line >= 0 && lyricPlay.line < lyricLines.length ? lyricPlay.line : -1
-  const fallbackLyric = isDisplayLyric(lyricPlay.text) ? lyricPlay.text.trim() : (musicInfo.id ? tvText.loading : tvText.chooseSongFirst)
+  const fallbackLyric = useMemo(() => resolveTVFallbackLyricText({
+    hasTrack: Boolean(musicInfo.id),
+    activeLineText: lyricPlay.text,
+    hasDisplayableActiveLine: isDisplayLyric(lyricPlay.text),
+    lyricStatus,
+    hasLoadedLyricLines: lyricLines.length > 0,
+    chooseSongFirstText: tvText.chooseSongFirst,
+  }), [lyricLines.length, lyricPlay.text, lyricStatus, musicInfo.id])
   const displayLyrics = useMemo(
     () => buildLyricWindow(lyricLines, activeLyricIndex, fallbackLyric),
     [activeLyricIndex, fallbackLyric, lyricLines],
@@ -292,6 +303,35 @@ function TVPlayer({ componentId }: { componentId: string }) {
       text: activeDisplayRow.text,
     }).tokens
   }, [activeDisplayRow, parsedWordLines])
+
+  const splitLyricStageMetrics = useMemo<TVLyricStageMetrics>(() => ({
+    activeFontSize: appleLayout.lyricTextActive.fontSize,
+    activeLineHeight: appleLayout.lyricTextActive.lineHeight,
+    nearFontSize: appleLayout.lyricTextNear.fontSize,
+    nearLineHeight: appleLayout.lyricTextNear.lineHeight,
+    farFontSize: appleLayout.lyricTextFar.fontSize,
+    farLineHeight: appleLayout.lyricTextFar.lineHeight,
+    translationFontSize: appleLayout.translation.fontSize,
+    translationLineHeight: Math.round(appleLayout.translation.fontSize * 1.38),
+    activeRowMarginV: 11,
+    inactiveRowMarginV: 4,
+    paddingRight: appleLayout.lyricContent.paddingRight,
+    translationMarginTop: 6,
+  }), [appleLayout])
+
+  const fsLyricStageMetrics = useMemo<TVLyricStageMetrics>(() => ({
+    activeFontSize: fsLyricMetrics.activeFontSize,
+    activeLineHeight: fsLyricMetrics.activeLineHeight,
+    nearFontSize: fsLyricMetrics.dimFontSize,
+    nearLineHeight: fsLyricMetrics.dimLineHeight,
+    farFontSize: Math.round(fsLyricMetrics.dimFontSize * 0.88),
+    farLineHeight: Math.round(fsLyricMetrics.dimLineHeight * 0.88),
+    translationFontSize: fsLyricMetrics.translationFontSize,
+    translationLineHeight: fsLyricMetrics.translationLineHeight,
+    rowGap: fsLyricMetrics.rowGap,
+    paddingVertical: tvSize(44),
+    translationMarginTop: tvSize(10),
+  }), [fsLyricMetrics])
 
   const handleTogglePlay = useCallback(() => {
     if (!musicInfo.id) return
@@ -429,9 +469,17 @@ function TVPlayer({ componentId }: { componentId: string }) {
               <View style={[styles.coverGlow, isLightTheme ? styles.coverGlowLight : null, appleLayout.coverGlow]} />
               <View style={[styles.coverWrap, isLightTheme ? styles.coverWrapLight : null, appleLayout.coverWrap]}>
                 <View style={[styles.cover, isLightTheme ? styles.coverLight : null, appleLayout.cover]}>
-                  {musicInfo.pic ? <Image url={musicInfo.pic} resizeMode="cover" style={styles.coverImage as ImageStyle} /> : <TVText variant="pageTitle" color={isLightTheme ? '#111827' : undefined}>zl</TVText>}
+                  {musicInfo.pic ? (
+                    <Image
+                      url={musicInfo.pic}
+                      resizeMode="cover"
+                      style={styles.coverImage as ImageStyle}
+                      fallback={<TVText variant="pageTitle" color={isLightTheme ? '#111827' : '#E2E8F0'}>♪</TVText>}
+                    />
+                  ) : <TVText variant="pageTitle" color={isLightTheme ? '#111827' : '#E2E8F0'}>♪</TVText>}
                 </View>
               </View>
+              <TVPlaybackStatusPill isLight={isLightTheme} style={styles.coverStatusPill} />
             </View>
             <View style={[styles.songIdentity, appleLayout.songIdentity]}>
               <TVText variant="pageTitle" style={[styles.songTitle, isLightTheme ? styles.songTitleLight : null, appleLayout.songTitle]} numberOfLines={2}>{musicInfo.name || tvText.welcome}</TVText>
@@ -468,43 +516,19 @@ function TVPlayer({ componentId }: { componentId: string }) {
               nextFocusLeft={showControls ? prevFocus.getNodeHandle() ?? lyricSelfHandle : lyricSelfHandle}
               nextFocusRight={showControls ? nextFocus.getNodeHandle() ?? lyricSelfHandle : lyricSelfHandle}
             >
-              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.lyricContent, appleLayout.lyricContent]} scrollEnabled={false}>
-                {displayLyrics.map(item => (
-                  <View key={item.key} style={[styles.lyricRow, isLightTheme ? styles.lyricRowLight : null, item.active ? styles.lyricRowActive : null]}>
-                    {!fullscreenLyrics && item.active && activeWordTokens.length > 0 && typeof item.timeMs === 'number' ? (
-                      <TVKaraokeLyricLine
-                        lineKey={item.key}
-                        text={item.text}
-                        tokens={activeWordTokens}
-                        lineStartMs={item.timeMs}
-                        nowPlayTimeSec={progress.nowPlayTime}
-                        isPlay={isPlay}
-                        playbackRate={playbackRate}
-                        isLight={isLightTheme}
-                        fontSize={appleLayout.lyricTextActive.fontSize}
-                        lineHeight={appleLayout.lyricTextActive.lineHeight}
-                        glowColor={auroraPalette.lyricGlow}
-                      />
-                    ) : (
-                      <TVText
-                        variant={item.active ? 'pageTitle' : 'sectionTitle'}
-                        style={[
-                          styles.lyricText,
-                          item.active
-                            ? [styles.lyricTextActive, isLightTheme ? styles.lyricTextActiveLight : null, appleLayout.lyricTextActive]
-                            : item.distance > 1
-                              ? [styles.lyricTextFar, isLightTheme ? styles.lyricTextFarLight : null, appleLayout.lyricTextFar]
-                              : [styles.lyricTextNear, isLightTheme ? styles.lyricTextNearLight : null, appleLayout.lyricTextNear],
-                        ]}
-                        numberOfLines={2}
-                      >
-                        {item.text}
-                      </TVText>
-                    )}
-                    {item.active && item.translation ? <TVText variant="body" style={[styles.translation, isLightTheme ? styles.translationLight : null, appleLayout.translation]} numberOfLines={1}>{item.translation}</TVText> : null}
-                  </View>
-                ))}
-              </ScrollView>
+              <TVLyricStage
+                mode="split"
+                trackId={musicInfo.id ?? ''}
+                rows={displayLyrics}
+                activeWordTokens={activeWordTokens}
+                enableKaraoke={!fullscreenLyrics}
+                nowPlayTimeSec={progress.nowPlayTime}
+                isPlay={isPlay}
+                playbackRate={playbackRate}
+                isLight={isLightTheme}
+                glowColor={auroraPalette.lyricGlow}
+                metrics={splitLyricStageMetrics}
+              />
             </Focusable>
           </View>
         </Animated.View>
@@ -558,76 +582,22 @@ function TVPlayer({ componentId }: { componentId: string }) {
                 ) : null}
               </View>
             ) : null}
-            <ScrollView
-              scrollEnabled={false}
-              pointerEvents="none"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={[styles.fsLyricsContent, { gap: fsLyricMetrics.rowGap }]}
-            >
-              {fsDisplayLyrics.map(item => (
-                item.active && activeWordTokens.length > 0 && typeof item.timeMs === 'number' ? (
-                  <View key={item.key} style={styles.fsKaraokeRow}>
-                    <TVKaraokeLyricLine
-                      lineKey={`fs_${item.key}`}
-                      text={item.text}
-                      tokens={activeWordTokens}
-                      lineStartMs={item.timeMs}
-                      nowPlayTimeSec={progress.nowPlayTime}
-                      isPlay={isPlay}
-                      playbackRate={playbackRate}
-                      isLight={isLightTheme}
-                      fontSize={fsLyricMetrics.activeFontSize}
-                      lineHeight={fsLyricMetrics.activeLineHeight}
-                      centered
-                      glowColor={auroraPalette.lyricGlow}
-                    />
-                    {item.translation ? (
-                      <TVText
-                        variant="body"
-                        style={[
-                          styles.fsTranslation,
-                          isLightTheme ? styles.translationLight : null,
-                          { fontSize: fsLyricMetrics.translationFontSize, lineHeight: fsLyricMetrics.translationLineHeight },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {item.translation}
-                      </TVText>
-                    ) : null}
-                  </View>
-                ) : (
-                  <View key={item.key} style={item.active ? styles.fsKaraokeRow : undefined}>
-                    <TVText
-                      variant={item.active ? 'pageTitle' : 'body'}
-                      style={[
-                        item.active
-                          ? (isLightTheme ? styles.fsLyricActiveLight : [styles.fsLyricActive, { textShadowColor: auroraPalette.lyricGlow }])
-                          : (isLightTheme ? styles.fsLyricDimLight : styles.fsLyricDim),
-                        item.active
-                          ? { fontSize: fsLyricMetrics.activeFontSize, lineHeight: fsLyricMetrics.activeLineHeight }
-                          : { fontSize: fsLyricMetrics.dimFontSize, lineHeight: fsLyricMetrics.dimLineHeight },
-                      ]}
-                      numberOfLines={2}
-                    >
-                      {item.text}
-                    </TVText>
-                    {item.active && item.translation ? (
-                      <TVText
-                        variant="body"
-                        style={[
-                          styles.fsTranslation,
-                          isLightTheme ? styles.translationLight : null,
-                          { fontSize: fsLyricMetrics.translationFontSize, lineHeight: fsLyricMetrics.translationLineHeight },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {item.translation}
-                      </TVText>
-                    ) : null}
-                  </View>
-                )
-              ))}
-            </ScrollView>
+            <View pointerEvents="none" style={styles.fsStatusHost}>
+              <TVPlaybackStatusPill isLight={isLightTheme} compact />
+            </View>
+            <TVLyricStage
+              mode="fullscreen"
+              trackId={musicInfo.id ?? ''}
+              rows={fsDisplayLyrics}
+              activeWordTokens={activeWordTokens}
+              enableKaraoke
+              nowPlayTimeSec={progress.nowPlayTime}
+              isPlay={isPlay}
+              playbackRate={playbackRate}
+              isLight={isLightTheme}
+              glowColor={auroraPalette.lyricGlow}
+              metrics={fsLyricStageMetrics}
+            />
             {fsToolbarVisible ? (
               <View style={styles.fsToolbarHost}>
                 <Pressable
@@ -968,6 +938,12 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   },
   cover: { flex: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: tvColors.surfaceWarm },
   coverImage: { width: '100%', height: '100%' },
+  coverStatusPill: {
+    position: 'absolute',
+    left: tvSize(12),
+    bottom: tvSize(12),
+    zIndex: 6,
+  },
   statusPill: {
     position: 'absolute',
     left: 22,
@@ -1094,23 +1070,18 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   },
   lyricStage: { flex: 1, justifyContent: 'center', minHeight: 0, paddingTop: 0, paddingLeft: 0 },
   lyricStageFocused: { backgroundColor: 'transparent', borderWidth: 0, shadowOpacity: 0, elevation: 0, transform: [{ scale: 1 }] },
-  lyricContent: { flexGrow: 1, justifyContent: 'center', paddingTop: 0, paddingBottom: 0 },
-  lyricRow: { marginVertical: 3, opacity: 0.42 },
-  // 浅色主题非当前行不再叠加容器 opacity，直接由文字 rgba 控对比度，避免双重衰减导致远行歌词几乎不可见
-  lyricRowLight: { opacity: 1 },
-  lyricRowActive: { opacity: 1, marginVertical: 11 },
-  lyricText: { textAlign: 'left' },
   fsLyricsRoot: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 40, elevation: 32, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: tvSize(56) },
   fsTopHeader: { position: 'absolute', top: tvSize(24), left: tvSize(128), right: tvSize(128), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: tvSize(8), zIndex: 42 },
   fsTopHeaderText: { fontSize: tvFont(16), fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   fsQualityBadge: { opacity: 0.85 },
-  fsLyricsContent: { flexGrow: 1, justifyContent: 'center', gap: tvSize(18), paddingVertical: tvSize(44) },
-  fsKaraokeRow: { alignItems: 'center', paddingVertical: tvSize(4) },
-  fsTranslation: { marginTop: tvSize(10), color: tvColors.primaryHigh, textAlign: 'center' },
-  fsLyricActive: { fontSize: tvSize(52), lineHeight: tvSize(66), fontWeight: '900', color: '#F5F5F7', textAlign: 'center', textShadowRadius: 24, textShadowOffset: { width: 0, height: 0 } },
-  fsLyricActiveLight: { fontSize: tvSize(52), lineHeight: tvSize(66), fontWeight: '900', color: '#0B0F19', textAlign: 'center' },
-  fsLyricDim: { fontSize: tvSize(30), lineHeight: tvSize(42), color: 'rgba(247,248,251,0.34)', textAlign: 'center' },
-  fsLyricDimLight: { fontSize: tvSize(30), lineHeight: tvSize(42), color: 'rgba(17,24,39,0.42)', textAlign: 'center' },
+  fsStatusHost: {
+    position: 'absolute',
+    top: tvSize(58),
+    left: tvSize(80),
+    right: tvSize(80),
+    alignItems: 'center',
+    zIndex: 42,
+  },
   fsLyricHintWrap: { position: 'absolute', left: tvSize(40), right: tvSize(40), bottom: tvSize(24), alignItems: 'center' },
   fsLyricHintText: { textAlign: 'center' },
   fsToolbarHost: { position: 'absolute', left: 0, right: 0, bottom: tvSize(22), alignItems: 'center', gap: tvSize(8), zIndex: 45 },
@@ -1209,14 +1180,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     fontSize: tvFont(15),
     fontWeight: '800',
   },
-  lyricTextActive: { color: tvColors.lyricActive, letterSpacing: 0, textShadowColor: 'rgba(0,0,0,0.50)', textShadowRadius: 24 },
-  lyricTextActiveLight: { color: '#0B0F19', textShadowColor: 'transparent', textShadowRadius: 0 },
-  lyricTextNear: { color: 'rgba(247,248,251,0.31)' },
-  lyricTextNearLight: { color: 'rgba(17,24,39,0.56)' },
-  lyricTextFar: { color: 'rgba(247,248,251,0.16)' },
-  lyricTextFarLight: { color: 'rgba(17,24,39,0.34)' },
-  translation: { marginTop: 6, color: tvColors.primaryHigh },
-  translationLight: { color: '#1D4ED8' },
   touchBack: { position: 'absolute', left: tvSize(28), top: tvSize(24), zIndex: 55, elevation: 34 },
   // 进度条内缩（v1.9.25 实测反馈「进度条溢出」）：dock 横向留白，
   // 进度条/时间行不再贴边更不出屏

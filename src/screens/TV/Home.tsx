@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ComponentType, type PropsWithChildren } from 'react'
 import { Animated, Easing, ScrollView, View, findNodeHandle, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image from '@/components/common/Image'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
@@ -43,6 +43,7 @@ import {
 import { createTVTabs, getSourceName } from './utils'
 import { dot, tvText } from './labels'
 import { getData, saveData } from '@/plugins/storage'
+import { getCachedTVBoardSource, setCachedTVBoardSource } from '@/core/tvBootCache'
 import { isTVDialogVisible, showTVDialog } from '@/components/TV/TVDialog'
 import TVPactModal, { isTVPactModalVisible } from '@/components/TV/TVPactModal'
 import {
@@ -54,11 +55,6 @@ import {
   isTVTargetRefFocused,
 } from '@/components/TV/tvFocusManager'
 import { registerTVBack } from '@/components/TV/tvBackManager'
-import TVHistory, { setPendingMusicHallTarget } from './History'
-import TVMyList from './MyList'
-import TVSearch from './Search'
-import TVPreferences from './Preferences'
-import TVSettings, { isTVSettingsScreenActive } from './Settings'
 import { checkTVUpdate, isTVUpdateDownloading, setPendingTVUpdateAction } from './update'
 import { buildTVUpdateDialogMessage, resolveTVUpdateQrUrl, shouldShowAutoUpdatePrompt } from './updateUrlChain'
 import {
@@ -77,12 +73,45 @@ import {
   resolveTVTopBarPressAction,
 } from './tvTabShellLogic'
 import {
+  isTVSettingsScreenActive,
   registerTVMainTabHost,
   requestTVMainTab,
+  setPendingMusicHallTarget,
   type TVMainTabRequestOptions,
   type TVTabFocusNode,
+  type TVTabPanelProps,
 } from './tvTabShell'
 import pkg from '../../../package.json'
+
+type LazyTabComponent = ComponentType<TVTabPanelProps>
+const lazyTabCache: Partial<Record<Exclude<TVStartupTab, 'home'>, LazyTabComponent>> = {}
+
+const getLazyTabPanel = (tab: Exclude<TVStartupTab, 'home'>): LazyTabComponent => {
+  const cached = lazyTabCache[tab]
+  if (cached) return cached
+  /* eslint-disable @typescript-eslint/no-var-requires */
+  let loaded: LazyTabComponent
+  switch (tab) {
+    case 'new':
+      loaded = (require('./History') as { default: LazyTabComponent }).default
+      break
+    case 'mylist':
+      loaded = (require('./MyList') as { default: LazyTabComponent }).default
+      break
+    case 'search':
+      loaded = (require('./Search') as { default: LazyTabComponent }).default
+      break
+    case 'preferences':
+      loaded = (require('./Preferences') as { default: LazyTabComponent }).default
+      break
+    case 'settings':
+      loaded = (require('./Settings') as { default: LazyTabComponent }).default
+      break
+  }
+  /* eslint-enable @typescript-eslint/no-var-requires */
+  lazyTabCache[tab] = loaded
+  return loaded
+}
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
@@ -664,11 +693,25 @@ function TVHome({ componentId }: { componentId: string }) {
   }, [])
 
   // 排行榜推荐源跟随排行榜页选择（09-22 老板需求）：
-  // 持久化键 tv_board_source（History 页写入），未选过时回退 sources[0]（酷我）
-  const [boardSource, setBoardSource] = useState<LX.OnlineSource | null>(null)
+  // 启动期已在 app.ts 单次 multiGet 预热至内存缓存，首帧同步命中彻底消除先发 'kw' 再重刷的双请求抖动
+  const [boardSource, setBoardSource] = useState<LX.OnlineSource | null>(() => {
+    const cached = getCachedTVBoardSource()
+    return cached && songlistState.sources.includes(cached) ? cached : null
+  })
   const readBoardSource = useCallback(() => {
+    const cached = getCachedTVBoardSource()
+    if (cached !== undefined) {
+      if (cached && songlistState.sources.includes(cached)) {
+        setBoardSource(prev => {
+          if (prev && prev !== cached) setSonglistPage(1)
+          return cached
+        })
+      }
+      return
+    }
     void getData<LX.OnlineSource>('tv_board_source').then(saved => {
       if (saved && songlistState.sources.includes(saved)) {
+        setCachedTVBoardSource(saved)
         setBoardSource(prev => {
           if (prev && prev !== saved) setSonglistPage(1)
           return saved
@@ -676,16 +719,22 @@ function TVHome({ componentId }: { componentId: string }) {
       }
     }).catch(() => { })
   }, [])
-  useEffect(() => { readBoardSource() }, [readBoardSource])
   useEffect(() => {
     if (activeTab === 'home') readBoardSource()
   }, [activeTab, readBoardSource])
   const songlistSource = boardSource ?? songlistState.sources[0]
   const sortId = songlistSource ? songlistState.sortList[songlistSource]?.[0]?.id : ''
 
+  const [songlistsError, setSonglistsError] = useState(false)
+  const [hotBoardsError, setHotBoardsError] = useState(false)
+  const [songlistRetryNonce, setSonglistRetryNonce] = useState(0)
+  const [boardsRetryNonce, setBoardsRetryNonce] = useState(0)
+  const pendingRefreshToastRef = useRef(false)
+
   useEffect(() => {
     let mounted = true
     setSonglistsLoading(true)
+    setSonglistsError(false)
     const load = async() => {
       try {
         if (!songlistSource || !sortId) {
@@ -699,28 +748,41 @@ function TVHome({ componentId }: { componentId: string }) {
           return
         }
         setSonglists(songlistResult.list.slice(0, 12))
+        if (pendingRefreshToastRef.current) {
+          pendingRefreshToastRef.current = false
+          showTVToast('已为你换一批推荐歌单')
+        }
       } catch {
         if (!mounted) return
         setSonglists([])
+        setSonglistsError(true)
+        if (pendingRefreshToastRef.current) {
+          pendingRefreshToastRef.current = false
+          showTVToast('推荐歌单加载失败，请重试', { tone: 'warn' })
+        }
       } finally {
         if (mounted) setSonglistsLoading(false)
       }
     }
     void load()
     return () => { mounted = false }
-  }, [songlistPage, songlistSource, sortId])
+  }, [songlistPage, songlistRetryNonce, songlistSource, sortId])
 
   // 首页底部「热门榜单精选」：跟随当前推荐音源拉取官方榜 + 官方封面/热歌预览
   useEffect(() => {
     let mounted = true
     if (!songlistSource) return
     setHotBoardsLoading(true)
+    setHotBoardsError(false)
     setBoardMetas(getCachedBoardMetas(songlistSource))
     void getBoardsList(songlistSource).then(list => {
       if (!mounted) return
       setHotBoards(list.slice(0, 8))
     }).catch(() => {
-      if (mounted) setHotBoards([])
+      if (mounted) {
+        setHotBoards([])
+        setHotBoardsError(true)
+      }
     }).finally(() => {
       if (mounted) setHotBoardsLoading(false)
     })
@@ -728,22 +790,24 @@ function TVHome({ componentId }: { componentId: string }) {
       if (mounted && metas) setBoardMetas(metas)
     }).catch(() => { })
     return () => { mounted = false }
-  }, [songlistSource])
+  }, [boardsRetryNonce, songlistSource])
 
   const handleCycleHomeSource = useCallback(() => {
     const sources = songlistState.sources
     if (!sources.length) return
     const curIdx = sources.indexOf(songlistSource)
     const nextSource = sources[(curIdx + 1) % sources.length]
+    pendingRefreshToastRef.current = false
     setBoardSource(nextSource)
     setSonglistPage(1)
+    setCachedTVBoardSource(nextSource)
     void saveData('tv_board_source', nextSource).catch(() => { })
     showTVToast(`推荐源已切换为 ${getSourceName(nextSource)}`)
   }, [songlistSource])
 
   const handleRefreshHomeSonglists = useCallback(() => {
+    pendingRefreshToastRef.current = true
     setSonglistPage(prev => (prev >= 4 ? 1 : prev + 1))
-    showTVToast('已为你换一批推荐歌单')
   }, [])
 
   // 性能关键：ref 回调必须保持稳定引用，并且只在「节点真的换了」时才触发刷新。
@@ -1142,7 +1206,7 @@ function TVHome({ componentId }: { componentId: string }) {
                 liveProgress={Boolean(musicInfo.id)}
                 liveProgressActive={activeTab === 'home' && Boolean(musicInfo.id)}
               >
-                <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '查看详情' : tvText.viewSonglists} tone="dark" onTVFocusChange={handleHeroFocusChange} onPress={() => {
+                <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '进入播放页' : tvText.viewSonglists} tone="dark" onTVFocusChange={handleHeroFocusChange} onPress={() => {
                   if (musicInfo.id) { pushTVPlayerScreen(componentId); return }
                   switchActiveTab('mylist', { focusContent: true })
                 }} nextFocusUp={getActiveTabHandle() ?? playHandle} nextFocusLeft={playHandle} nextFocusRight={queueHandle ?? searchHandle ?? playHandle} nextFocusDown={(showHomeQuickCards ? quick0Handle : undefined) ?? switchSourceHandle ?? firstSonglistHandle ?? firstBoardHandle ?? playHandle} />
@@ -1354,6 +1418,18 @@ function TVHome({ componentId }: { componentId: string }) {
               >
                 {songlistsLoading && !songlists.length ? (
                   <TVPosterShelfSkeleton count={5} />
+                ) : songlistsError && !songlists.length ? (
+                  <View style={styles.shelfRetryRow}>
+                    <TVText variant="caption" color={palette.subtext}>推荐歌单加载失败，网络波动或音源暂时不可用</TVText>
+                    <TVButton
+                      label="↻ 重新加载"
+                      tone="dark"
+                      onTVFocusChange={handleSonglistFocusChange}
+                      onPress={() => { setSonglistRetryNonce(n => n + 1) }}
+                      nextFocusUp={switchSourceHandle ?? refreshBatchHandle ?? activeQuickUpHandle}
+                      nextFocusDown={firstBoardHandle}
+                    />
+                  </View>
                 ) : (
                   songlists.map((item, index) => {
                     const key = `songlist_${item.source}_${item.id}`
@@ -1399,6 +1475,17 @@ function TVHome({ componentId }: { componentId: string }) {
               >
                 {hotBoardsLoading && !hotBoards.length ? (
                   <TVPosterShelfSkeleton count={5} />
+                ) : hotBoardsError && !hotBoards.length ? (
+                  <View style={styles.shelfRetryRow}>
+                    <TVText variant="caption" color={palette.subtext}>热门榜单加载失败，请稍后重试</TVText>
+                    <TVButton
+                      label="↻ 重新加载"
+                      tone="dark"
+                      onTVFocusChange={handleBoardFocusChange}
+                      onPress={() => { setBoardsRetryNonce(n => n + 1) }}
+                      nextFocusUp={firstSonglistHandle ?? switchSourceHandle ?? activeQuickUpHandle}
+                    />
+                  </View>
                 ) : (
                   hotBoards.map((board, index) => {
                     const key = `home_board_${songlistSource}_${board.id}`
@@ -1439,72 +1526,87 @@ function TVHome({ componentId }: { componentId: string }) {
           </TVTabKeepAlive>
         ) : null}
 
-        {mountedTabs.new ? (
-          <TVTabKeepAlive active={activeTab === 'new'}>
-            <TVHistory
-              componentId={componentId}
-              embedded
-              tabActive={activeTab === 'new'}
-              topTabRef={activeTabFocus}
-              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-              onRegisterScrollTop={handleRegisterScrollTop}
-            />
-          </TVTabKeepAlive>
-        ) : null}
+        {mountedTabs.new ? (() => {
+          const Panel = getLazyTabPanel('new')
+          return (
+            <TVTabKeepAlive active={activeTab === 'new'}>
+              <Panel
+                componentId={componentId}
+                embedded
+                tabActive={activeTab === 'new'}
+                topTabRef={activeTabFocus}
+                onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+                onRegisterScrollTop={handleRegisterScrollTop}
+              />
+            </TVTabKeepAlive>
+          )
+        })() : null}
 
-        {mountedTabs.mylist ? (
-          <TVTabKeepAlive active={activeTab === 'mylist'}>
-            <TVMyList
-              componentId={componentId}
-              embedded
-              tabActive={activeTab === 'mylist'}
-              topTabRef={activeTabFocus}
-              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-              onRegisterScrollTop={handleRegisterScrollTop}
-            />
-          </TVTabKeepAlive>
-        ) : null}
+        {mountedTabs.mylist ? (() => {
+          const Panel = getLazyTabPanel('mylist')
+          return (
+            <TVTabKeepAlive active={activeTab === 'mylist'}>
+              <Panel
+                componentId={componentId}
+                embedded
+                tabActive={activeTab === 'mylist'}
+                topTabRef={activeTabFocus}
+                onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+                onRegisterScrollTop={handleRegisterScrollTop}
+              />
+            </TVTabKeepAlive>
+          )
+        })() : null}
 
-        {mountedTabs.search ? (
-          <TVTabKeepAlive active={activeTab === 'search'}>
-            <TVSearch
-              componentId={componentId}
-              embedded
-              tabActive={activeTab === 'search'}
-              topTabRef={activeTabFocus}
-              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-              onRegisterScrollTop={handleRegisterScrollTop}
-              pendingSearchKeyword={pendingSearchKeyword}
-              onPendingSearchKeywordConsumed={handlePendingSearchConsumed}
-            />
-          </TVTabKeepAlive>
-        ) : null}
+        {mountedTabs.search ? (() => {
+          const Panel = getLazyTabPanel('search')
+          return (
+            <TVTabKeepAlive active={activeTab === 'search'}>
+              <Panel
+                componentId={componentId}
+                embedded
+                tabActive={activeTab === 'search'}
+                topTabRef={activeTabFocus}
+                onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+                onRegisterScrollTop={handleRegisterScrollTop}
+                pendingSearchKeyword={pendingSearchKeyword}
+                onPendingSearchKeywordConsumed={handlePendingSearchConsumed}
+              />
+            </TVTabKeepAlive>
+          )
+        })() : null}
 
-        {mountedTabs.preferences ? (
-          <TVTabKeepAlive active={activeTab === 'preferences'}>
-            <TVPreferences
-              componentId={componentId}
-              embedded
-              tabActive={activeTab === 'preferences'}
-              topTabRef={activeTabFocus}
-              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-              onRegisterScrollTop={handleRegisterScrollTop}
-            />
-          </TVTabKeepAlive>
-        ) : null}
+        {mountedTabs.preferences ? (() => {
+          const Panel = getLazyTabPanel('preferences')
+          return (
+            <TVTabKeepAlive active={activeTab === 'preferences'}>
+              <Panel
+                componentId={componentId}
+                embedded
+                tabActive={activeTab === 'preferences'}
+                topTabRef={activeTabFocus}
+                onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+                onRegisterScrollTop={handleRegisterScrollTop}
+              />
+            </TVTabKeepAlive>
+          )
+        })() : null}
 
-        {mountedTabs.settings ? (
-          <TVTabKeepAlive active={activeTab === 'settings'}>
-            <TVSettings
-              componentId={componentId}
-              embedded
-              tabActive={activeTab === 'settings'}
-              topTabRef={activeTabFocus}
-              onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
-              onRegisterScrollTop={handleRegisterScrollTop}
-            />
-          </TVTabKeepAlive>
-        ) : null}
+        {mountedTabs.settings ? (() => {
+          const Panel = getLazyTabPanel('settings')
+          return (
+            <TVTabKeepAlive active={activeTab === 'settings'}>
+              <Panel
+                componentId={componentId}
+                embedded
+                tabActive={activeTab === 'settings'}
+                topTabRef={activeTabFocus}
+                onPrimaryFocusNodeChange={handlePrimaryFocusNodeChange}
+                onRegisterScrollTop={handleRegisterScrollTop}
+              />
+            </TVTabKeepAlive>
+          )
+        })() : null}
         </Animated.View>
 
         {/* 版本构建标记（仅在推荐主页展示，避免遮挡其他页右下角控件） */}
@@ -1530,6 +1632,13 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
   },
   homeScrollContent: {
     paddingHorizontal: tvSize(12),
+  },
+  shelfRetryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tvSize(16),
+    paddingVertical: tvSize(18),
+    paddingHorizontal: tvSize(4),
   },
   quickRow: {
     flexDirection: 'row',

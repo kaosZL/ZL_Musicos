@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { getCachedIsTV } from '@/utils/tvMode'
 import { onTVRemoteEvent, debugLog } from '@/utils/nativeModules/utils'
-import { activeTargetHasLongPress, clearActiveTVFocusScope, focusPreferredTVTarget, isActiveTVFocusScope, isTVDialogActive, longPressActiveTVTarget, moveTVFocus, pressActiveTVTarget, setActiveTVFocusScope } from './tvFocusManager'
+import { activeTargetHasLongPress, clearActiveTVFocusScope, focusPreferredTVTarget, getActiveTVFocusScope, isActiveTVFocusScope, isTVDialogActive, longPressActiveTVTarget, moveTVFocus, pressActiveTVTarget, setActiveTVFocusScope } from './tvFocusManager'
 import { startTVBackRouter } from './tvBackManager'
 import { useNavigationComponentDidAppear, useNavigationComponentDidDisappear } from '@/navigation/hooks'
 
@@ -43,7 +43,11 @@ const TVRemoteFocusController = ({ componentId }: { componentId: string }) => {
     // 返回键统一路由：原生把 KEYCODE_BACK 交进管线后由 tvBackManager 分发（幂等启动）
     startTVBackRouter()
 
-    const timer = setTimeout(handleAppear, 320)
+    // 冷启动无激活域时立刻同步接管，避免 320ms 空窗丢按键；栈切换时保留 120ms 兜底防遗漏
+    if (!getActiveTVFocusScope()) {
+      handleAppear()
+    }
+    const timer = setTimeout(handleAppear, 120)
 
     const clearSelectDownTimer = () => {
       if (selectDownTimerRef.current) {
@@ -113,7 +117,14 @@ const TVRemoteFocusController = ({ componentId }: { componentId: string }) => {
           void moveTVFocus(eventType)
           break
         default:
-          if (eventType === 'menu') void focusPreferredTVTarget()
+          if (eventType === 'menu') {
+            if (activeTargetHasLongPress()) {
+              debugLog('menu: 直呼当前焦点长按菜单')
+              longPressActiveTVTarget()
+            } else {
+              void focusPreferredTVTarget()
+            }
+          }
           break
       }
     })

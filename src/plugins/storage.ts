@@ -48,13 +48,60 @@ const handleGetData = async<T>(partKeys: string): Promise<T> => {
 // 「每次列表操作都全量重写」的 key 上就是数据丢失（内存正常、重启后丢歌单）
 const saveQueues = new Map<string, Promise<unknown>>()
 
+// 启动批量预读缓存（单次 multiGet 预热，getData 命中一次后自动消费，写入/删除同步失效）
+const preloadCache = new Map<string, string | null>()
+// 已确认当前磁盘非分片单行存储的 key 集合：单行更新可直接走 AsyncStorage.setItem（1 次 SQLite 事务取代 3 次）
+const knownSingleRowKeys = new Set<string>()
+
+const isPartitionedRawValue = (value: string | null): boolean => (
+  Boolean(value && (partKeyPrefixRxp.test(value) || partKeyArrPrefixRxp.test(value)))
+)
+
+const parseStoredRawValue = <T>(key: string, value: string | null): T | null => {
+  if (value == null) return null
+  try {
+    return JSON.parse(value) as T
+  } catch (e: any) {
+    log.error('storage error[parseStoredRawValue]:', key, e.message)
+    return null
+  }
+}
+
+/** 启动期单次批量预读常用 key（仅 1 次 Room SQLite multiGet 往返），并返回已解析的非分片键值 */
+export const preloadDataMultiple = async(keys: readonly string[]): Promise<Record<string, unknown>> => {
+  const result: Record<string, unknown> = {}
+  if (!keys.length) return result
+  try {
+    const datas = await AsyncStorage.multiGet(keys)
+    for (const [key, value] of datas) {
+      preloadCache.set(key, value)
+      if (!isPartitionedRawValue(value)) {
+        knownSingleRowKeys.add(key)
+        result[key] = parseStoredRawValue(key, value)
+      } else {
+        knownSingleRowKeys.delete(key)
+      }
+    }
+  } catch (e: any) {
+    log.error('storage error[preloadDataMultiple]:', e.message)
+  }
+  return result
+}
+
 export const saveData = async(key: string, value: any) => {
   const datas: Array<[string, string]> = []
   buildData(key, value, datas)
+  preloadCache.delete(key)
 
   const task = (saveQueues.get(key) ?? Promise.resolve()).then(async() => {
+    if (datas.length === 1 && knownSingleRowKeys.has(key)) {
+      await AsyncStorage.setItem(key, datas[0][1])
+      return
+    }
     await removeData(key)
     await AsyncStorage.multiSet(datas)
+    if (datas.length === 1) knownSingleRowKeys.add(key)
+    else knownSingleRowKeys.delete(key)
   })
   // 失败也要放行后续保存（吞掉的是链上的错误，真正的错误仍由下方 await 抛给调用方）
   saveQueues.set(key, task.catch(() => {}))
@@ -69,14 +116,20 @@ export const saveData = async(key: string, value: any) => {
 
 export const getData = async<T = unknown>(key: string): Promise<T | null> => {
   let value: string | null
-  try {
-    value = await AsyncStorage.getItem(key)
-  } catch (e: any) {
-    // error reading value
-    log.error('storage error[getData]:', key, e.message)
-    throw e
+  if (preloadCache.has(key)) {
+    value = preloadCache.get(key) ?? null
+    preloadCache.delete(key)
+  } else {
+    try {
+      value = await AsyncStorage.getItem(key)
+    } catch (e: any) {
+      // error reading value
+      log.error('storage error[getData]:', key, e.message)
+      throw e
+    }
   }
   if (value && (partKeyPrefixRxp.test(value) || partKeyArrPrefixRxp.test(value))) {
+    knownSingleRowKeys.delete(key)
     // 分片路径的 JSON.parse（拼回的大 JSON / partKey 列表）同样要兜底：
     // userList 这类大 key 恰恰走分片，损坏时穿透调用方和「按无数据兜底」就自相矛盾了
     try {
@@ -85,7 +138,10 @@ export const getData = async<T = unknown>(key: string): Promise<T | null> => {
       log.error('storage error[getData:parts]:', key, e.message)
       return null
     }
-  } else if (value == null) return value
+  } else {
+    knownSingleRowKeys.add(key)
+    if (value == null) return value
+  }
   try {
     return JSON.parse(value) as T
   } catch (e: any) {
@@ -96,6 +152,7 @@ export const getData = async<T = unknown>(key: string): Promise<T | null> => {
 }
 
 export const removeData = async(key: string) => {
+  preloadCache.delete(key)
   let value: string | null
   try {
     value = await AsyncStorage.getItem(key)
@@ -110,6 +167,7 @@ export const removeData = async(key: string) => {
       partKeys.push(key)
       try {
         await AsyncStorage.multiRemove(partKeys)
+        knownSingleRowKeys.add(key)
       } catch (e: any) {
         // remove error
         log.error('storage error[removeData]:', key, e.message)
@@ -121,6 +179,7 @@ export const removeData = async(key: string) => {
       partKeys.push(key)
       try {
         await AsyncStorage.multiRemove(partKeys)
+        knownSingleRowKeys.add(key)
       } catch (e: any) {
         // remove error
         log.error('storage error[removeData]:', key, e.message)
@@ -132,6 +191,7 @@ export const removeData = async(key: string) => {
 
   try {
     await AsyncStorage.removeItem(key)
+    knownSingleRowKeys.add(key)
   } catch (e: any) {
     // remove error
     log.error('storage error[removeData]:', key, e.message)
@@ -185,7 +245,11 @@ export const saveDataMultiple = async(datas: Array<[string, any]>) => {
   // 与 saveData 同一套按 key 串行化：先等这些 key 上所有在途写完成，
   // 本批写完前，这些 key 的后续写也排队（防止与并发 saveData 在同 key 上交错丢写）
   const keys = datas.map(k => k[0])
-  const task = Promise.all(keys.map(key => saveQueues.get(key) ?? Promise.resolve())).then(async() => {
+  for (const key of keys) {
+    preloadCache.delete(key)
+    knownSingleRowKeys.delete(key)
+  }
+  const task = Promise.all(keys.map(async key => saveQueues.get(key) ?? Promise.resolve())).then(async() => {
     await removeDataMultiple(keys)
     await AsyncStorage.multiSet(allData)
   })
@@ -202,6 +266,7 @@ export const saveDataMultiple = async(datas: Array<[string, any]>) => {
 
 export const removeDataMultiple = async(keys: string[]) => {
   if (!keys.length) return
+  for (const key of keys) preloadCache.delete(key)
   const datas = await AsyncStorage.multiGet(keys)
   let allKeys = []
   for (const [key, value] of datas) {
@@ -216,6 +281,7 @@ export const removeDataMultiple = async(keys: string[]) => {
   }
   try {
     await AsyncStorage.multiRemove(allKeys)
+    for (const key of keys) knownSingleRowKeys.add(key)
   } catch (e: any) {
     // remove error
     log.error('storage error[removeDataMultiple]:', e.message)
@@ -224,6 +290,8 @@ export const removeDataMultiple = async(keys: string[]) => {
 }
 
 export const clearAll = async() => {
+  preloadCache.clear()
+  knownSingleRowKeys.clear()
   try {
     await AsyncStorage.clear()
   } catch (e: any) {

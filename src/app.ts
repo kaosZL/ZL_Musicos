@@ -2,6 +2,9 @@ import '@/utils/errorHandle'
 import { init as initLog } from '@/utils/log'
 import { bootLog, getBootLog } from '@/utils/bootLog'
 import '@/config/globalData'
+import { storageDataPrefix } from '@/config/constant'
+import { preloadDataMultiple } from '@/plugins/storage'
+import { hydrateTVBoardSource } from '@/core/tvBootCache'
 import { getFontSize } from '@/utils/data'
 import { exitApp } from './utils/nativeModules/utils'
 import { windowSizeTools } from '@/utils/windowSizeTools'
@@ -15,7 +18,25 @@ import { shouldAutoPauseOnBackground } from '@/screens/TV/tvPreferences'
 
 listenLaunchEvent()
 
-void Promise.all([getFontSize(), windowSizeTools.init(), resolveIsTV()]).then(async([fontSize]) => {
+const STARTUP_PRELOAD_KEYS = [
+  storageDataPrefix.fontSize,
+  storageDataPrefix.setting,
+  storageDataPrefix.userApi,
+  storageDataPrefix.playInfo,
+  storageDataPrefix.userList,
+  storageDataPrefix.dislikeList,
+  'tv_board_source',
+  'tv_recent_plays',
+  'tv_followed_singers',
+] as const
+
+void Promise.all([
+  preloadDataMultiple(STARTUP_PRELOAD_KEYS),
+  windowSizeTools.init(),
+  resolveIsTV(),
+]).then(async([preloaded]) => {
+  hydrateTVBoardSource(preloaded.tv_board_source)
+  const fontSize = await getFontSize()
   global.lx.fontSize = fontSize
   bootLog('Font size setting loaded.')
   bootLog(`TV mode: ${getCachedIsTV()}`)

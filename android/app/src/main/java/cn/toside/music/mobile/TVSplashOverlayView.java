@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -51,6 +52,22 @@ public class TVSplashOverlayView extends View {
   private final Path outerWingPath = new Path();
   private final Path foldWingPath = new Path();
   private final RectF plateRect = new RectF();
+  private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
+  private final float[] charWidths = new float[WORDMARK.length()];
+  private float cachedWordFontSize = -1f;
+  private float cachedWordGlyphSum = 0f;
+
+  // 预分配静态渐变着色器 + 复用变换矩阵：onDraw() 全程零堆分配，不与冷启动 RN 首页争抢 UI 线程与 GC
+  private final RadialGradient haloShader;
+  private final LinearGradient waveShader;
+  private final LinearGradient plateShader;
+  private final LinearGradient noteBodyShader;
+  private final LinearGradient underWingShader;
+  private final LinearGradient outerWingShader;
+  private final LinearGradient shimmerShader;
+  private final Matrix shaderMatrix = new Matrix();
+  private final Matrix noteBodyMatrix = new Matrix();
+  private final Matrix iconMatrix = new Matrix();
 
   private ValueAnimator ticker;
   private long startUptimeMs;
@@ -67,15 +84,79 @@ public class TVSplashOverlayView extends View {
 
     setClickable(true);
     setFocusable(false);
-    // BlurMaskFilter 在软件层或部分 GPU 上兼容性更好，这里开启硬件层仅用多道半透明描边/径向渐变叠加实现零掉帧 60fps Bloom
-    setLayerType(View.LAYER_TYPE_HARDWARE, null);
+    // 直接走标准硬件加速 Canvas 显示列表，不再单独申请全屏 4K 离屏 GPU FBO（~33MB）与每帧纹理重光栅化
+
+    haloShader = new RadialGradient(
+      0f, 0f, 1f,
+      isLight
+        ? new int[] {argb(0.13f, 253, 83, 100), argb(0.075f, 189, 39, 240), Color.TRANSPARENT}
+        : new int[] {argb(0.20f, 231, 45, 168), argb(0.10f, 189, 39, 240), Color.TRANSPARENT},
+      new float[] {0f, 0.45f, 1f},
+      Shader.TileMode.CLAMP
+    );
+    waveShader = new LinearGradient(
+      -1f, 0f, 1f, 0f,
+      new int[] {
+        Color.TRANSPARENT,
+        Color.rgb(253, 122, 80),
+        Color.rgb(253, 64, 95),
+        Color.rgb(189, 39, 240),
+        Color.TRANSPARENT,
+      },
+      new float[] {0f, 0.22f, 0.50f, 0.78f, 1f},
+      Shader.TileMode.CLAMP
+    );
+    plateShader = new LinearGradient(
+      0f, 0f, 1f, 1f,
+      isLight
+        ? new int[] {argb(0.84f, 255, 255, 255), argb(0.58f, 241, 245, 252)}
+        : new int[] {argb(0.068f, 255, 255, 255), argb(0.018f, 255, 255, 255)},
+      null,
+      Shader.TileMode.CLAMP
+    );
+    noteBodyShader = new LinearGradient(
+      0.62f, 0.10f, 0.34f, 0.72f,
+      new int[] {
+        Color.rgb(253, 122, 80),
+        Color.rgb(253, 64, 95),
+        Color.rgb(231, 45, 168),
+        Color.rgb(189, 39, 240),
+      },
+      new float[] {0f, 0.46f, 0.76f, 1f},
+      Shader.TileMode.CLAMP
+    );
+    underWingShader = new LinearGradient(
+      0.66f, 0.30f, 0.75f, 0.50f,
+      new int[] {Color.rgb(110, 15, 120), Color.rgb(169, 25, 166), Color.rgb(217, 38, 162)},
+      new float[] {0f, 0.48f, 1f},
+      Shader.TileMode.CLAMP
+    );
+    outerWingShader = new LinearGradient(
+      0.54f, 0.10f, 0.82f, 0.44f,
+      new int[] {Color.rgb(253, 122, 80), Color.rgb(253, 62, 102), Color.rgb(246, 44, 143)},
+      new float[] {0f, 0.55f, 1f},
+      Shader.TileMode.CLAMP
+    );
+    shimmerShader = new LinearGradient(
+      -0.12f, -0.12f, 0.12f, 0.12f,
+      new int[] {Color.TRANSPARENT, argb(0.46f, 255, 255, 255), Color.TRANSPARENT},
+      new float[] {0f, 0.5f, 1f},
+      Shader.TileMode.CLAMP
+    );
+
+    haloPaint.setShader(haloShader);
+    platePaint.setShader(plateShader);
+    shimmerPaint.setShader(shimmerShader);
 
     waveGlowWidePaint.setStyle(Paint.Style.STROKE);
     waveGlowWidePaint.setStrokeCap(Paint.Cap.ROUND);
+    waveGlowWidePaint.setShader(waveShader);
     waveGlowMidPaint.setStyle(Paint.Style.STROKE);
     waveGlowMidPaint.setStrokeCap(Paint.Cap.ROUND);
+    waveGlowMidPaint.setShader(waveShader);
     waveCorePaint.setStyle(Paint.Style.STROKE);
     waveCorePaint.setStrokeCap(Paint.Cap.ROUND);
+    waveCorePaint.setShader(waveShader);
 
     plateStrokePaint.setStyle(Paint.Style.STROKE);
     fillPaint.setStyle(Paint.Style.FILL);
@@ -192,18 +273,11 @@ public class TVSplashOverlayView extends View {
     if (haloIn > 0.002f) {
       float haloY = cy - unit * 0.075f;
       float haloR = Math.max(1f, unit * (0.42f + breathePhase * 0.5f));
-      int[] colors = isLight
-        ? new int[] {
-          argb(0.13f * haloIn * rootAlpha, 253, 83, 100),
-          argb(0.075f * haloIn * rootAlpha, 189, 39, 240),
-          Color.TRANSPARENT,
-        }
-        : new int[] {
-          argb(0.20f * haloIn * rootAlpha, 231, 45, 168),
-          argb(0.10f * haloIn * rootAlpha, 189, 39, 240),
-          Color.TRANSPARENT,
-        };
-      haloPaint.setShader(new RadialGradient(cx, haloY, haloR, colors, new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+      shaderMatrix.reset();
+      shaderMatrix.setScale(haloR, haloR);
+      shaderMatrix.postTranslate(cx, haloY);
+      haloShader.setLocalMatrix(shaderMatrix);
+      haloPaint.setAlpha(Math.round(255f * haloIn * rootAlpha));
       canvas.drawRect(0f, 0f, w, h, haloPaint);
     }
 
@@ -233,31 +307,20 @@ public class TVSplashOverlayView extends View {
         else wavePath.lineTo(x, y);
       }
 
-      LinearGradient lineGrad = new LinearGradient(
-        cx - halfSpan, cy, cx + halfSpan, cy,
-        new int[] {
-          Color.TRANSPARENT,
-          Color.rgb(253, 122, 80),
-          Color.rgb(253, 64, 95),
-          Color.rgb(189, 39, 240),
-          Color.TRANSPARENT,
-        },
-        new float[] {0f, 0.22f, 0.50f, 0.78f, 1f},
-        Shader.TileMode.CLAMP
-      );
+      shaderMatrix.reset();
+      shaderMatrix.setScale(halfSpan, 1f);
+      shaderMatrix.postTranslate(cx, cy);
+      waveShader.setLocalMatrix(shaderMatrix);
 
       // 3 层递进描边模拟无锯齿柔和 Bloom，全程硬件加速零卡顿
-      waveGlowWidePaint.setShader(lineGrad);
       waveGlowWidePaint.setStrokeWidth(Math.max(10f, unit * 0.026f));
       waveGlowWidePaint.setAlpha(Math.round(255f * rootAlpha * waveAlpha * (isLight ? 0.14f : 0.22f)));
       canvas.drawPath(wavePath, waveGlowWidePaint);
 
-      waveGlowMidPaint.setShader(lineGrad);
       waveGlowMidPaint.setStrokeWidth(Math.max(4.5f, unit * 0.011f));
       waveGlowMidPaint.setAlpha(Math.round(255f * rootAlpha * waveAlpha * (isLight ? 0.34f : 0.48f)));
       canvas.drawPath(wavePath, waveGlowMidPaint);
 
-      waveCorePaint.setShader(lineGrad);
       waveCorePaint.setStrokeWidth(Math.max(2f, unit * 0.0038f));
       waveCorePaint.setAlpha(Math.round(255f * rootAlpha * waveAlpha * 0.96f));
       canvas.drawPath(wavePath, waveCorePaint);
@@ -285,14 +348,11 @@ public class TVSplashOverlayView extends View {
         float py0 = cy - iconSize * 0.035f + liftY - pSize * 0.5f;
         float pr = pSize * 0.24f;
         plateRect.set(px0, py0, px0 + pSize, py0 + pSize);
-        platePaint.setShader(new LinearGradient(
-          px0, py0, px0 + pSize, py0 + pSize,
-          isLight
-            ? new int[] {argb(0.84f * plateIn * rootAlpha, 255, 255, 255), argb(0.58f * plateIn * rootAlpha, 241, 245, 252)}
-            : new int[] {argb(0.068f * plateIn * rootAlpha, 255, 255, 255), argb(0.018f * plateIn * rootAlpha, 255, 255, 255)},
-          null,
-          Shader.TileMode.CLAMP
-        ));
+        shaderMatrix.reset();
+        shaderMatrix.setScale(pSize, pSize);
+        shaderMatrix.postTranslate(px0, py0);
+        plateShader.setLocalMatrix(shaderMatrix);
+        platePaint.setAlpha(Math.round(255f * plateIn * rootAlpha));
         canvas.drawRoundRect(plateRect, pr, pr, platePaint);
 
         plateStrokePaint.setStrokeWidth(Math.max(1f, unit * 0.0018f));
@@ -302,19 +362,16 @@ public class TVSplashOverlayView extends View {
         canvas.drawRoundRect(plateRect, pr, pr, plateStrokePaint);
       }
 
-      float gradShift = iconSize * breathePhase * 1.4f;
-      LinearGradient noteGrad = new LinearGradient(
-        ox + iconSize * 0.62f + gradShift, oy + iconSize * 0.10f - gradShift,
-        ox + iconSize * 0.34f - gradShift, oy + iconSize * 0.72f + gradShift,
-        new int[] {
-          Color.rgb(253, 122, 80),
-          Color.rgb(253, 64, 95),
-          Color.rgb(231, 45, 168),
-          Color.rgb(189, 39, 240),
-        },
-        new float[] {0f, 0.46f, 0.76f, 1f},
-        Shader.TileMode.CLAMP
-      );
+      iconMatrix.reset();
+      iconMatrix.setScale(iconSize, iconSize);
+      iconMatrix.postTranslate(ox, oy);
+
+      float breatheScale = 1f + breathePhase * 2.8f;
+      noteBodyMatrix.reset();
+      noteBodyMatrix.setScale(breatheScale, breatheScale, 0.48f, 0.41f);
+      noteBodyMatrix.postScale(iconSize, iconSize);
+      noteBodyMatrix.postTranslate(ox, oy);
+      noteBodyShader.setLocalMatrix(noteBodyMatrix);
 
       // 1) 折叠内翼（位于主尾翼下方，沿折痕轴翻转扣合）
       if (foldWingT > 0.002f) {
@@ -327,13 +384,8 @@ public class TVSplashOverlayView extends View {
         canvas.scale(lerp(0.25f, 1.0f, foldWingT), lerp(0.55f, 1.0f, foldWingT));
         canvas.translate(-hingeX, -hingeY);
 
-        fillPaint.setShader(new LinearGradient(
-          ox + iconSize * 0.66f, oy + iconSize * 0.30f,
-          ox + iconSize * 0.75f, oy + iconSize * 0.50f,
-          new int[] {Color.rgb(110, 15, 120), Color.rgb(169, 25, 166), Color.rgb(217, 38, 162)},
-          new float[] {0f, 0.48f, 1f},
-          Shader.TileMode.CLAMP
-        ));
+        underWingShader.setLocalMatrix(iconMatrix);
+        fillPaint.setShader(underWingShader);
         fillPaint.setAlpha(Math.round(255f * rootAlpha * clamp01(foldWingT * 1.6f)));
         canvas.drawPath(foldWingPath, fillPaint);
         canvas.restore();
@@ -341,7 +393,7 @@ public class TVSplashOverlayView extends View {
 
       // 2) 音符圆头 + 竖杆主体
       buildNoteBodyPath(bodyPath, ox, oy, iconSize);
-      fillPaint.setShader(noteGrad);
+      fillPaint.setShader(noteBodyShader);
       fillPaint.setAlpha(Math.round(255f * rootAlpha * noteAlpha));
       canvas.drawPath(bodyPath, fillPaint);
 
@@ -356,13 +408,8 @@ public class TVSplashOverlayView extends View {
         canvas.scale(lerp(0.22f, 1.0f, outerWingT), lerp(0.65f, 1.0f, outerWingT));
         canvas.translate(-pivotX, -pivotY);
 
-        fillPaint.setShader(new LinearGradient(
-          ox + iconSize * 0.54f, oy + iconSize * 0.10f,
-          ox + iconSize * 0.82f, oy + iconSize * 0.44f,
-          new int[] {Color.rgb(253, 122, 80), Color.rgb(253, 62, 102), Color.rgb(246, 44, 143)},
-          new float[] {0f, 0.55f, 1f},
-          Shader.TileMode.CLAMP
-        ));
+        outerWingShader.setLocalMatrix(iconMatrix);
+        fillPaint.setShader(outerWingShader);
         fillPaint.setAlpha(Math.round(255f * rootAlpha * clamp01(outerWingT * 1.45f)));
         canvas.drawPath(outerWingPath, fillPaint);
 
@@ -370,13 +417,11 @@ public class TVSplashOverlayView extends View {
           canvas.clipPath(outerWingPath);
           float sweepX = ox + iconSize * lerp(0.42f, 0.96f, shimmerT);
           float sweepY = oy + iconSize * lerp(0.06f, 0.50f, shimmerT);
-          shimmerPaint.setShader(new LinearGradient(
-            sweepX - iconSize * 0.12f, sweepY - iconSize * 0.12f,
-            sweepX + iconSize * 0.12f, sweepY + iconSize * 0.12f,
-            new int[] {Color.TRANSPARENT, argb(0.46f * rootAlpha, 255, 255, 255), Color.TRANSPARENT},
-            new float[] {0f, 0.5f, 1f},
-            Shader.TileMode.CLAMP
-          ));
+          shaderMatrix.reset();
+          shaderMatrix.setScale(iconSize, iconSize);
+          shaderMatrix.postTranslate(sweepX, sweepY);
+          shimmerShader.setLocalMatrix(shaderMatrix);
+          shimmerPaint.setAlpha(Math.round(255f * rootAlpha));
           canvas.drawRect(ox, oy, ox + iconSize, oy + iconSize, shimmerPaint);
         }
         canvas.restore();
@@ -396,17 +441,19 @@ public class TVSplashOverlayView extends View {
       textPaint.setColor(isLight ? Color.rgb(19, 23, 34) : Color.rgb(245, 246, 248));
       textPaint.setAlpha(Math.round(255f * rootAlpha * clamp01(wordT * 1.25f)));
 
-      Paint.FontMetrics fm = textPaint.getFontMetrics();
-      float baselineY = baseY + yOffset - (fm.ascent + fm.descent) * 0.5f;
-
       int len = WORDMARK.length();
-      float[] charWidths = new float[len];
-      float totalW = 0f;
-      for (int i = 0; i < len; i++) {
-        charWidths[i] = textPaint.measureText(WORDMARK, i, i + 1);
-        totalW += charWidths[i];
+      if (Math.abs(fontSize - cachedWordFontSize) > 0.25f) {
+        cachedWordFontSize = fontSize;
+        textPaint.getFontMetrics(fontMetrics);
+        float sum = 0f;
+        for (int i = 0; i < len; i++) {
+          charWidths[i] = textPaint.measureText(WORDMARK, i, i + 1);
+          sum += charWidths[i];
+        }
+        cachedWordGlyphSum = sum;
       }
-      totalW += letterGap * (len - 1);
+      float baselineY = baseY + yOffset - (fontMetrics.ascent + fontMetrics.descent) * 0.5f;
+      float totalW = cachedWordGlyphSum + letterGap * (len - 1);
 
       canvas.save();
       canvas.clipRect(0f, baseY - fontSize * 0.95f, w, baseY + fontSize * 0.65f);

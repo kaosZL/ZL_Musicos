@@ -1,9 +1,15 @@
 import { init as initLyricPlayer, toggleTranslation, toggleRoma, play, pause, stop, setLyric, setPlaybackRate } from '@/core/lyric'
+import {
+  setPlaybackRate as lrcSetPlaybackRate,
+  toggleTranslation as lrcToggleTranslation,
+  toggleRoma as lrcToggleRoma,
+} from '@/plugins/lyric'
 import { updateSetting } from '@/core/common'
 import { onDesktopLyricPositionChange, showDesktopLyric, onLyricLinePlay, showRemoteLyric } from '@/core/desktopLyric'
 import playerState from '@/store/player/state'
 import { updateNowPlayingTitles } from '@/plugins/player/utils'
 import { setLastLyric } from '@/core/player/playInfo'
+import { getCachedIsTV } from '@/utils/tvMode'
 
 const updateRemoteLyric = async(lrc?: string) => {
   setLastLyric(lrc)
@@ -24,11 +30,18 @@ const updateRemoteLyric = async(lrc?: string) => {
 
 export default async(setting: LX.AppSetting) => {
   await initLyricPlayer()
-  await Promise.all([
-    setPlaybackRate(setting['player.playbackRate']),
-    toggleTranslation(setting['player.isShowLyricTranslation']),
-    toggleRoma(setting['player.isShowLyricRoma']),
-  ])
+  if (getCachedIsTV() && !setting['desktopLyric.enable'] && !setting['player.isShowBluetoothLyric']) {
+    // TV 端未开启桌面/蓝牙歌词时，仅同步 JS 歌词引擎配置，跳过 3 次无用原生 LyricModule IPC
+    lrcSetPlaybackRate(setting['player.playbackRate'])
+    lrcToggleTranslation(setting['player.isShowLyricTranslation'])
+    lrcToggleRoma(setting['player.isShowLyricRoma'])
+  } else {
+    await Promise.all([
+      setPlaybackRate(setting['player.playbackRate']),
+      toggleTranslation(setting['player.isShowLyricTranslation']),
+      toggleRoma(setting['player.isShowLyricRoma']),
+    ])
+  }
 
   if (setting['desktopLyric.enable']) {
     showDesktopLyric().catch(() => {

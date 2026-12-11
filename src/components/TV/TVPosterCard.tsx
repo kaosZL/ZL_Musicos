@@ -1,4 +1,4 @@
-import { forwardRef, memo, useCallback, useState, type ComponentProps } from 'react'
+import { forwardRef, memo, type ComponentProps } from 'react'
 import { View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image from '@/components/common/Image'
 import Focusable from './Focusable'
@@ -54,90 +54,93 @@ const TVPosterCard = forwardRef<any, Props>(({
     ? Math.round(artWidth * (baseSize.height / baseSize.width))
     : baseSize.height
   const artSize = { width: artWidth, height: artHeight }
-
-  const [focused, setFocused] = useState(false)
-  const handleFocusChange = useCallback((nextFocused: boolean) => {
-    setFocused(nextFocused)
-    onTVFocusChange?.(nextFocused)
-  }, [onTVFocusChange])
+  const cardFallbackNode = coverFallback === 'music'
+    ? <TVText style={styles.musicGlyph}>♪</TVText>
+    : <TVText variant="pageTitle" style={styles.placeholder}>{title.slice(0, 1)}</TVText>
 
   return (
     <Focusable
       ref={ref}
       style={[styles.root, { width: resolvedCardWidth }, typeof style === 'function' ? null : style]}
       focusStyle={styles.focus}
-      onTVFocusChange={handleFocusChange}
+      onTVFocusChange={onTVFocusChange}
       {...props}
     >
-      <View
-        style={[
-          styles.art,
-          artSize,
-          { backgroundColor: variant === 'love' ? '#C81E5A' : tint, borderColor: palette.border },
-          focused ? [styles.artFocused, { borderColor: palette.focusRing }] : null,
-        ]}
-      >
-        {variant === 'love' ? (
-          <>
-            {image ? <Image url={image} style={[styles.image as ImageStyle, styles.loveBackdropImg as ImageStyle]} resizeMode="cover" /> : null}
-            <View pointerEvents="none" style={styles.loveWash} />
-            <View pointerEvents="none" style={styles.loveGlowTopLeft} />
-            <View pointerEvents="none" style={styles.loveGlowBottomRight} />
-            <View pointerEvents="none" style={styles.loveTag}>
-              <TVText variant="caption" color="#FFFFFF" style={styles.loveTagText}>♥ 精选收藏</TVText>
-            </View>
-            <View pointerEvents="none" style={styles.loveMedallion}>
-              <TVText style={styles.loveHeartGlyph}>♥</TVText>
-            </View>
-          </>
-        ) : (
-          <>
-            {image ? <Image url={image} style={styles.image as ImageStyle} resizeMode="cover" /> : null}
-            {!focused ? <View style={styles.artOverlay} /> : null}
-            {!image
-              ? coverFallback === 'music'
-                ? <TVText style={styles.musicGlyph}>♪</TVText>
-                : <TVText variant="pageTitle" style={styles.placeholder}>{title.slice(0, 1)}</TVText>
-              : null}
-          </>
-        )}
-        {badge ? (
-          <View pointerEvents="none" style={styles.cornerBadge}>
-            <TVText variant="caption" color="#FFFFFF" style={styles.cornerBadgeText} numberOfLines={1}>
-              {badge}
-            </TVText>
+      {focused => (
+        <>
+          <View
+            style={[
+              styles.art,
+              artSize,
+              { backgroundColor: variant === 'love' ? '#C81E5A' : tint, borderColor: palette.border },
+              focused ? [styles.artFocused, { borderColor: palette.focusRing }] : null,
+            ]}
+          >
+            {variant === 'love' ? (
+              <>
+                {image ? <Image url={image} style={[styles.image as ImageStyle, styles.loveBackdropImg as ImageStyle]} resizeMode="cover" fallback={null} /> : null}
+                <View pointerEvents="none" style={styles.loveWash} />
+                <View pointerEvents="none" style={styles.loveGlowTopLeft} />
+                <View pointerEvents="none" style={styles.loveGlowBottomRight} />
+                <View pointerEvents="none" style={styles.loveTag}>
+                  <TVText variant="caption" color="#FFFFFF" style={styles.loveTagText}>♥ 精选收藏</TVText>
+                </View>
+                <View pointerEvents="none" style={styles.loveMedallion}>
+                  <TVText style={styles.loveHeartGlyph}>♥</TVText>
+                </View>
+              </>
+            ) : (
+              <>
+                {image ? (
+                  <Image
+                    url={image}
+                    style={styles.image as ImageStyle}
+                    resizeMode="cover"
+                    fallback={cardFallbackNode}
+                  />
+                ) : cardFallbackNode}
+                {!focused ? <View style={styles.artOverlay} /> : null}
+              </>
+            )}
+            {badge ? (
+              <View pointerEvents="none" style={styles.cornerBadge}>
+                <TVText variant="caption" color="#FFFFFF" style={styles.cornerBadgeText} numberOfLines={1}>
+                  {badge}
+                </TVText>
+              </View>
+            ) : null}
+            {focused ? <View pointerEvents="none" style={[styles.artFocusRing, { borderColor: palette.focusRing }]} /> : null}
           </View>
-        ) : null}
-        {focused ? <View pointerEvents="none" style={[styles.artFocusRing, { borderColor: palette.focusRing }]} /> : null}
-      </View>
-      <TVText
-        variant="cardTitle"
-        color={focused ? palette.posterTitleFocused : palette.posterTitle}
-        style={[styles.title, focused ? styles.titleFocused : null]}
-        numberOfLines={1}
-      >
-        {title}
-      </TVText>
-      {subtitle ? (
-        <TVText
-          variant="caption"
-          color={focused ? palette.accentText : palette.subtext}
-          style={styles.subtitle}
-          numberOfLines={1}
-        >
-          {subtitle}
-        </TVText>
-      ) : null}
-      {meta ? (
-        <TVText
-          variant="caption"
-          color={focused ? palette.subtext : palette.dimText}
-          style={styles.meta}
-          numberOfLines={1}
-        >
-          {meta}
-        </TVText>
-      ) : null}
+          <TVText
+            variant="cardTitle"
+            color={focused ? palette.posterTitleFocused : palette.posterTitle}
+            style={[styles.title, focused ? styles.titleFocused : null]}
+            numberOfLines={1}
+          >
+            {title}
+          </TVText>
+          {subtitle ? (
+            <TVText
+              variant="caption"
+              color={focused ? palette.accentText : palette.subtext}
+              style={styles.subtitle}
+              numberOfLines={1}
+            >
+              {subtitle}
+            </TVText>
+          ) : null}
+          {meta ? (
+            <TVText
+              variant="caption"
+              color={focused ? palette.subtext : palette.dimText}
+              style={styles.meta}
+              numberOfLines={1}
+            >
+              {meta}
+            </TVText>
+          ) : null}
+        </>
+      )}
     </Focusable>
   )
 })

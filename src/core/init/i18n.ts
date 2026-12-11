@@ -1,7 +1,7 @@
-import { createI18n } from '@/lang/i18n'
+import { createI18n, setLanguage as applyLanguage } from '@/lang/i18n'
 import type { I18n } from '@/lang/i18n'
 import { getDeviceLanguage } from '@/utils/tools'
-import { setLanguage, updateSetting } from '@/core/common'
+import { updateSetting } from '@/core/common'
 
 
 export default async(setting: LX.AppSetting) => {
@@ -18,5 +18,6 @@ export default async(setting: LX.AppSetting) => {
     }
     updateSetting({ 'common.langId': lang })
   }
-  setLanguage(lang)
+  applyLanguage(lang)
+  global.state_event.languageChanged(lang)
 }

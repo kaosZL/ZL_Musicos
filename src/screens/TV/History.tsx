@@ -39,13 +39,18 @@ import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
 import { usePlayerMusicInfo } from '@/store/player/hook'
 import { getData, saveData } from '@/plugins/storage'
+import { getCachedTVBoardSource, setCachedTVBoardSource } from '@/core/tvBootCache'
 import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { dot, tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
 import { computeResponsiveGridMetrics, estimateGridContainerWidth } from './tvGridLayoutLogic'
 import { TV_TAB_NETWORK_DEFER_MS } from './tvTabShellLogic'
-import type { TVTabPanelProps } from './tvTabShell'
+import {
+  consumePendingMusicHallTarget,
+  peekPendingMusicHallTarget,
+  type TVTabPanelProps,
+} from './tvTabShell'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
@@ -106,7 +111,6 @@ interface TagOption {
 // 记住上次在音乐馆浏览的子分类与数据快照：顶栏方案 A 0ms 瞬切回来立即零闪烁出图，网络请求延后 160ms 刷新
 let lastHallTabCache: MusicHallTab = 'rank'
 let lastBoardSourceCache: string | null = null
-let pendingHallTarget: { tab: MusicHallTab, singerFilter?: SingerFilterId } | null = null
 const cachedBoardsBySource = new Map<string, BoardItem[]>()
 const cachedSingersByKey = new Map<string, { list: TVSingerSummary[], hasMore: boolean, resolvedSource: TVSingerSource }>()
 const cachedTagsBySource = new Map<string, TagOption[]>()
@@ -120,12 +124,6 @@ const SONGLIST_GRID_MIN_CARD_W = tvSize(196)
 const HISTORY_GRID_GAP = tvSize(18)
 const SINGER_GRID_INSET = tvSize(12) + 2
 
-/** 供首页快捷入口直达音乐馆指定子页（如「关注歌手」→ 歌手 Tab + 我的关注） */
-export const setPendingMusicHallTarget = (target: { tab: MusicHallTab, singerFilter?: SingerFilterId }) => {
-  pendingHallTarget = target
-  lastHallTabCache = target.tab
-}
-
 function TVHistory({
   componentId,
   embedded,
@@ -137,7 +135,7 @@ function TVHistory({
   const palette = useTVTheme()
   const { width: windowWidth } = useWindowDimensions()
   const currentMusicInfo = usePlayerMusicInfo()
-  const [hallTab, setHallTab] = useState<MusicHallTab>(() => pendingHallTarget?.tab ?? lastHallTabCache)
+  const [hallTab, setHallTab] = useState<MusicHallTab>(() => peekPendingMusicHallTarget()?.tab ?? lastHallTabCache)
   // 方案 A：顶栏 0ms 瞬切挂载时，在线请求延后 160ms 发起（掠过中间栏目卸载自动取消），已有缓存则 0ms 秒出
   const [mountSettled, setMountSettled] = useState(!embedded)
   useEffect(() => {
@@ -172,9 +170,8 @@ function TVHistory({
 
   // ── Tab 2: 歌手 ──────────────────────────────────────────────────────────
   const [singerFilter, setSingerFilter] = useState<SingerFilterId>(() => {
-    const initial = pendingHallTarget?.singerFilter ?? 'hot'
-    pendingHallTarget = null
-    return initial
+    const next = consumePendingMusicHallTarget()
+    return (next?.singerFilter as SingerFilterId | undefined) ?? 'hot'
   })
   const initialSingerCache = cachedSingersByKey.get(`${boardSource}__${singerFilter}`)
   const [singers, setSingers] = useState<TVSingerSummary[]>(() => initialSingerCache?.list ?? [])
@@ -277,11 +274,12 @@ function TVHistory({
 
   // 保活重入时消费首页快捷入口写入的目标子页（如「关注歌手」→ 歌手 + 我的关注）
   useEffect(() => {
-    if (!tabActive || !pendingHallTarget) return
-    const next = pendingHallTarget
-    pendingHallTarget = null
+    if (!tabActive) return
+    const next = consumePendingMusicHallTarget()
+    if (!next) return
+    lastHallTabCache = next.tab
     setHallTab(next.tab)
-    if (next.singerFilter) setSingerFilter(next.singerFilter)
+    if (next.singerFilter) setSingerFilter(next.singerFilter as SingerFilterId)
   }, [tabActive])
 
   useEffect(() => {
@@ -328,9 +326,16 @@ function TVHistory({
   useEffect(() => subscribeFollowedSingers(setFollowedSingers), [])
 
   useEffect(() => {
+    const cached = getCachedTVBoardSource()
+    if (cached && (sourceOptions as readonly string[]).includes(cached)) {
+      lastBoardSourceCache = cached
+      setSourceSel(cached)
+      return
+    }
     void getData<string>('tv_board_source').then(saved => {
       if (saved && (sourceOptions as readonly string[]).includes(saved)) {
         lastBoardSourceCache = saved
+        setCachedTVBoardSource(saved as LX.OnlineSource)
         setSourceSel(saved)
       }
     }).catch(() => { })
@@ -339,6 +344,7 @@ function TVHistory({
   const handleSourceChange = (newSource: string) => {
     if (newSource === sourceSel) return
     lastBoardSourceCache = newSource
+    setCachedTVBoardSource(newSource as LX.OnlineSource)
     setSourceSel(newSource)
     setSingers([])
     setSingerPage(1)
@@ -531,7 +537,11 @@ function TVHistory({
         }
         requestAnimationFrame(() => { void focusAppended() })
       }
-    } catch { /* ignore */ } finally {
+    } catch {
+      if (mountedRef.current && seq === singerSessionSeqRef.current) {
+        showTVToast('加载更多歌手失败，请重试', { tone: 'warn' })
+      }
+    } finally {
       if (seq === singerSessionSeqRef.current) {
         singerLoadingMoreRef.current = false
         if (mountedRef.current) setSingerLoadingMore(false)
@@ -623,10 +633,40 @@ function TVHistory({
       if (!mountedRef.current || songlistQueryKeyRef.current !== queryKey) return
       const seen = new Set(songlists.map(item => `${item.source}_${item.id}`))
       const fresh = res.list.filter(item => !seen.has(`${item.source}_${item.id}`))
-      setSonglists(prev => [...prev, ...fresh])
+      const prevCount = songlists.length
+      const prevLast = songlists[prevCount - 1]
+      if (fresh.length) setSonglists(prev => [...prev, ...fresh])
       setSonglistPage(nextPage)
-      setSonglistHasMore(calcSonglistHasMore(res, nextPage, fresh.length))
-    } catch { /* ignore */ } finally {
+      const nextHasMore = calcSonglistHasMore(res, nextPage, fresh.length)
+      setSonglistHasMore(nextHasMore)
+
+      // 翻页回焦：有新歌单则聚焦新批次首位；无新增且按钮将卸载则回焦末尾卡片防丢焦点
+      const targetKey = fresh.length > 0
+        ? getSonglistKey(fresh[0], prevCount)
+        : (!nextHasMore && prevLast ? getSonglistKey(prevLast, prevCount - 1) : null)
+      if (targetKey) {
+        if (singerFocusTimerRef.current) clearTimeout(singerFocusTimerRef.current)
+        let tries = 0
+        const focusAppended = async() => {
+          if (!mountedRef.current || songlistQueryKeyRef.current !== queryKey) return
+          const node = songlistRefs.current[targetKey]
+          if (node) {
+            const focused = await focusTVTargetByRef(node)
+            if (focused) {
+              queueFocusRefresh()
+              return
+            }
+          }
+          if (++tries > 18) return
+          singerFocusTimerRef.current = setTimeout(() => { void focusAppended() }, 45)
+        }
+        requestAnimationFrame(() => { void focusAppended() })
+      }
+    } catch {
+      if (mountedRef.current && songlistQueryKeyRef.current === queryKey) {
+        showTVToast('加载更多歌单失败，请重试', { tone: 'warn' })
+      }
+    } finally {
       if (mountedRef.current && songlistQueryKeyRef.current === queryKey) setSonglistLoadingMore(false)
     }
   }
@@ -1339,7 +1379,7 @@ function TVHistory({
                           size="medium"
                           cardWidth={songlistCardWidth}
                           tint={index % 2 ? tvColors.purple : tvColors.primary}
-                          onFocus={() => { revealItem('songlists', key, row === 0) }}
+                          onTVFocusChange={focused => { if (focused) revealItem('songlists', key, row === 0) }}
                           onLayout={e => { itemBoxRef.current[key] = { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height } }}
                           onPress={() => { openSonglist(item) }}
                           nextFocusUp={row === 0 ? (activeTagHandle ?? tabSonglistHandle ?? selfHandle) : (getSonglistHandle(upKey) ?? undefined)}

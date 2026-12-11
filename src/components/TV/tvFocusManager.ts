@@ -285,16 +285,30 @@ export const subscribeTVTargetFocusState = (id: number, listener: FocusStateList
 }
 
 export const focusPreferredTVTarget = async() => {
+  // O(1) 同步快路径：已有仍在当前活动域内且挂载完好的焦点直接返回，免去对全屏 30+ 卡片发 measureInWindow 桥接风暴
+  if (activeTargetId) {
+    const active = targets.get(activeTargetId)
+    if (active && active.active && active.ref && (!activeScopeId || active.scopeId === activeScopeId)) {
+      return true
+    }
+  }
+  // 无活动焦点时，优先直接落焦当前活动域内最后一个已挂载的 preferred 目标（同步零 IPC 延迟）
+  let fastPreferred: FocusTarget | null = null
+  for (const t of targets.values()) {
+    if (!t.active || !t.ref) continue
+    if (activeScopeId && t.scopeId !== activeScopeId) continue
+    if (t.preferred) fastPreferred = t
+  }
+  if (fastPreferred) {
+    setActiveTarget(fastPreferred)
+    return true
+  }
+
   const measured = await measureTargets()
-  // 已有仍挂载的活动焦点时不抢：preferred 调度只该兜底（无焦点/焦点目标已卸载），
-  // 不该覆盖。否则 FlatList 滚回顶部时 preferred 首行重挂载会把焦点从当前行拽回首行、
-  // 进屏的双次调度（260ms+580ms）也会抢回用户刚移动过的焦点
   if (activeTargetId) {
     const active = measured.find(target => target.id === activeTargetId)
     if (active) return true
   }
-  // 取最后一个 preferred 目标（最近注册的——弹窗按钮比页面按钮晚注册，
-  // 这样弹窗打开时初始焦点落在弹窗按钮而非背景按钮）
   let target: FocusTarget | null = null
   for (const t of measured) {
     if (t.preferred) target = t
@@ -310,7 +324,7 @@ export const scheduleTVInitialFocus = () => {
   fallbackTimer = setTimeout(() => {
     fallbackTimer = null
     void focusPreferredTVTarget()
-  }, 260)
+  }, 120)
 }
 
 // Issue #11：列表页按住方向键连发时，moveTVFocusInner 的 measureTargets（对全部
