@@ -340,6 +340,8 @@ function TVPreferences({
 
   const handleSelectStartupTab = useCallback((nextTab: TVStartupTab) => {
     updateSetting({ 'tv.startupTab': nextTab })
+    const tabLabel = TV_STARTUP_TAB_OPTIONS.find(o => o.id === nextTab)?.label ?? nextTab
+    showTVToast(`默认启动页已设为「${tabLabel}」（下次冷启动生效）`, { tone: 'success' })
     debugLog(`[偏好] 默认启动页: ${nextTab}`)
   }, [])
 

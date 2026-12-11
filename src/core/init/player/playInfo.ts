@@ -1,6 +1,7 @@
 import { getPlayInfo } from '@/utils/data'
 import { getListMusics } from '@/core/list'
-import { playList, play } from '@/core/player/player'
+import { playList, play, restorePlayInfoLightweight } from '@/core/player/player'
+import { getCachedIsTV } from '@/utils/tvMode'
 
 
 export default async(setting: LX.AppSetting) => {
@@ -10,6 +11,13 @@ export default async(setting: LX.AppSetting) => {
 
   const list = await getListMusics(info.listId)
   if (!list[info.index]) return
+
+  // TV 端非自动播放时，跳过冷启动期 TrackPlayer / ExoPlayer / SimpleCache 磁盘扫描，仅轻量恢复元数据
+  if (getCachedIsTV() && !setting['player.startupAutoPlay']) {
+    restorePlayInfoLightweight(info, info.listId, list[info.index])
+    return
+  }
+
   global.lx.restorePlayInfo = info
 
   await playList(info.listId, info.index)

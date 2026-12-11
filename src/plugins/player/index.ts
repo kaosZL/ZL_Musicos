@@ -16,6 +16,8 @@ import { updateOptions, setVolume, setPlaybackRate, migratePlayerCache } from '.
 //   })
 // }
 
+let initPromise: Promise<void> | null = null
+
 const initial = async({ volume, playRate, cacheSize, isHandleAudioFocus, isEnableAudioOffload }: {
   volume: number
   playRate: number
@@ -23,24 +25,33 @@ const initial = async({ volume, playRate, cacheSize, isHandleAudioFocus, isEnabl
   isHandleAudioFocus: boolean
   isEnableAudioOffload: boolean
 }) => {
-  if (global.lx.playerStatus.isIniting || global.lx.playerStatus.isInitialized) return
+  if (global.lx.playerStatus.isInitialized) return
+  if (initPromise) return initPromise
   global.lx.playerStatus.isIniting = true
-  console.log('Cache Size', cacheSize * 1024)
-  await migratePlayerCache()
-  await TrackPlayer.setupPlayer({
-    maxCacheSize: cacheSize * 1024,
-    maxBuffer: 1000,
-    waitForBuffer: true,
-    handleAudioFocus: isHandleAudioFocus,
-    audioOffload: isEnableAudioOffload,
-    autoUpdateMetadata: false,
-  })
-  global.lx.playerStatus.isInitialized = true
-  global.lx.playerStatus.isIniting = false
-  await updateOptions()
-  await setVolume(volume)
-  await setPlaybackRate(playRate)
-  // listenEvent()
+  initPromise = (async() => {
+    try {
+      console.log('Cache Size', cacheSize * 1024)
+      await migratePlayerCache()
+      await TrackPlayer.setupPlayer({
+        maxCacheSize: cacheSize * 1024,
+        maxBuffer: 1000,
+        waitForBuffer: true,
+        handleAudioFocus: isHandleAudioFocus,
+        audioOffload: isEnableAudioOffload,
+        autoUpdateMetadata: false,
+      })
+      global.lx.playerStatus.isInitialized = true
+      await Promise.all([
+        updateOptions(),
+        setVolume(volume),
+        setPlaybackRate(playRate),
+      ])
+    } finally {
+      global.lx.playerStatus.isIniting = false
+      initPromise = null
+    }
+  })()
+  return initPromise
 }
 
 

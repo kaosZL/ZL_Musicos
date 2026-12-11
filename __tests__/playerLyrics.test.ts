@@ -1,10 +1,17 @@
 import { test, eq, ok } from './harness'
 import { buildLyricWindow } from '../src/screens/TV/playerLyrics'
 import {
+  classifyTVPlaybackStatus,
   computeLyricScrollTransition,
   getTVLyricPalette,
+  resolveTVFallbackLyricText,
   resolveTVLyricRowPresentation,
 } from '../src/screens/TV/playerLyricStyle'
+import {
+  getCachedTVBoardSource,
+  hydrateTVBoardSource,
+  setCachedTVBoardSource,
+} from '../src/core/tvBootCache'
 
 const line = (text: string, translation?: string) => ({ text, extendedLyrics: translation ? [translation] : [] })
 
@@ -137,4 +144,63 @@ test('整列平滑滚动偏移：正向推进上滑、回拉倒滑、大跳封�
     rowStepPx: 50,
   })
   eq(unchanged, { initialOffsetY: 0, shouldGlide: false, isTrackChange: false })
+})
+
+test('歌词前奏预览与三态兜底：前奏展示音乐前奏+即将开唱句，纯音乐与报错不再长挂加载中', () => {
+  const lines = [line('作词：张三'), line('第一句歌词'), line('第二句歌词'), line('第三句歌词')]
+  const introRows = buildLyricWindow(lines, -1, '歌词加载中…', 2)
+  eq(introRows.map(r => r.text), ['♪ 音乐前奏…', '第一句歌词', '第二句歌词'])
+  ok(introRows[0].active)
+  eq(introRows[1].relativeOffset, 1)
+  eq(introRows[2].relativeOffset, 2)
+
+  // 全是版权/元数据杂行时，兜底为「纯音乐，请欣赏」
+  const onlyMeta = buildLyricWindow([line('作词：张三'), line('未经许可翻唱必究')], -1, '歌词加载中…')
+  eq(onlyMeta[0].text, '纯音乐，请欣赏')
+
+  eq(resolveTVFallbackLyricText({
+    hasTrack: false,
+    hasDisplayableActiveLine: false,
+    lyricStatus: 'idle',
+    hasLoadedLyricLines: false,
+    chooseSongFirstText: '请先选择歌曲',
+  }), '请先选择歌曲')
+  eq(resolveTVFallbackLyricText({
+    hasTrack: true,
+    hasDisplayableActiveLine: false,
+    lyricStatus: 'empty',
+    hasLoadedLyricLines: false,
+    chooseSongFirstText: '请先选择歌曲',
+  }), '纯音乐，请欣赏')
+  eq(resolveTVFallbackLyricText({
+    hasTrack: true,
+    hasDisplayableActiveLine: false,
+    lyricStatus: 'error',
+    hasLoadedLyricLines: false,
+    chooseSongFirstText: '请先选择歌曲',
+  }), '歌词加载失败')
+  eq(resolveTVFallbackLyricText({
+    hasTrack: true,
+    hasDisplayableActiveLine: false,
+    lyricStatus: 'loading',
+    hasLoadedLyricLines: false,
+    chooseSongFirstText: '请先选择歌曲',
+  }), '歌词加载中…')
+})
+
+test('播放状态胶囊分类与冷启动推荐源内存预热缓存', () => {
+  eq(classifyTVPlaybackStatus(''), null)
+  eq(classifyTVPlaybackStatus('歌词加载失败'), null)
+  eq(classifyTVPlaybackStatus('播放完毕'), null)
+  eq(classifyTVPlaybackStatus('正在获取播放链接…'), { text: '正在获取播放链接…', tone: 'loading' })
+  eq(classifyTVPlaybackStatus('缓冲中…'), { text: '缓冲中…', tone: 'loading' })
+  eq(classifyTVPlaybackStatus('播放出错'), { text: '播放出错', tone: 'warn' })
+  eq(classifyTVPlaybackStatus('请求过于频繁，3 秒后重试'), { text: '请求过于频繁，3 秒后重试', tone: 'warn' })
+
+  hydrateTVBoardSource('wy')
+  eq(getCachedTVBoardSource(), 'wy')
+  setCachedTVBoardSource('tx')
+  eq(getCachedTVBoardSource(), 'tx')
+  hydrateTVBoardSource('invalid_source')
+  eq(getCachedTVBoardSource(), null)
 })

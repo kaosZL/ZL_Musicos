@@ -23,7 +23,7 @@ import { startTvLanSession, stopTvLanSession, subscribeTvLanSession } from '@/co
 import { TV_PRESET_USER_API_CANDIDATES } from '@/config/tvPresetUserApi'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
-import { focusTVTargetByRef, getActiveTVFocusScope, isActiveTVFocusScope, setTVDialogActive } from '@/components/TV/tvFocusManager'
+import { focusTVTargetByRef, isActiveTVFocusScope, setTVDialogActive } from '@/components/TV/tvFocusManager'
 import { registerTVBack } from '@/components/TV/tvBackManager'
 import { pushTVPlayerScreen } from '@/navigation/navigation'
 import { useNavigationComponentDidAppear, useNavigationComponentDidDisappear } from '@/navigation/hooks'
@@ -31,7 +31,7 @@ import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { dot, tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
-import type { TVTabPanelProps } from './tvTabShell'
+import { registerTVSettingsScope, unregisterTVSettingsScope, type TVTabPanelProps } from './tvTabShell'
 import { TV_CURRENT_VERSION, checkTVUpdate, consumePendingTVUpdateAction, downloadTVUpdate, getDownloadedTVUpdatePath, hasPendingTVUpdateAction, installTVUpdate, type PendingTVUpdateAction, type TVUpdateInfo } from './update'
 import { GITHUB_PROJECT_URL, buildTVUpdateDialogMessage, resolveTVUpdateQrUrl } from './updateUrlChain'
 import { clearTVCache, getTVCacheSummary, type TVCacheClearMode } from '@/core/tvCache'
@@ -56,13 +56,6 @@ type TVUpdateStatus = 'idle' | 'checking' | 'latest' | 'available' | 'downloadin
 // 原生局域网服务（LanImportServer）是【单例】，生命周期比本页长：
 // 一旦起来就会一直跑到 stopServer() 为止。因此同一时刻只能有一个 Settings 实例「拥有」这个会话，
 // 否则从设置页再 push 一个设置页时，同一次手机提交会被两个实例各处理一遍（歌单被导入两遍）。
-
-const settingsScopeIds = new Set<string>()
-/** 当前栈顶活动屏是否已经是设置页（防止首页 10s 自动更新弹窗叠推第二层设置页） */
-export const isTVSettingsScreenActive = () => {
-  const active = getActiveTVFocusScope()
-  return !!active && settingsScopeIds.has(active)
-}
 
 const formatUpdateSize = (size: number) => {
   if (!size || size <= 0) return tvText.unknownSize
@@ -169,7 +162,7 @@ function TVSettings({
     mountedRef.current = true
     return () => {
       mountedRef.current = false
-      settingsScopeIds.delete(componentId)
+      unregisterTVSettingsScope(componentId)
       primaryFocusCbRef.current?.(null)
       if (focusUpdateTimerRef.current) clearTimeout(focusUpdateTimerRef.current)
     }
@@ -177,12 +170,12 @@ function TVSettings({
 
   useEffect(() => {
     if (!tabActive) {
-      settingsScopeIds.delete(componentId)
+      unregisterTVSettingsScope(componentId)
       setSourceModalVisible(false)
       setLanRunning(false)
       return
     }
-    settingsScopeIds.add(componentId)
+    registerTVSettingsScope(componentId)
     void refreshCacheSummary()
     const reportPrimary = () => {
       const target = (openedForUpdate ? updateRowFocus.ref.current : sourceRowFocus.ref.current) as FocusNode
@@ -719,9 +712,13 @@ function TVSettings({
         ...QUALITY_OPTIONS.map(o => ({
           label: (playQuality == o.q ? '● ' : '') + o.label,
           tone: (playQuality == o.q ? 'primary' : 'dark') as 'primary' | 'dark',
-          onPress: () => { updateSetting({ 'player.playQuality': o.q }) },
+          autoFocus: playQuality == o.q,
+          onPress: () => {
+            updateSetting({ 'player.playQuality': o.q })
+            showTVToast(`音质已设为 ${o.short}（下一首生效）`, { tone: 'success' })
+          },
         })),
-        { label: '取消', tone: 'dark' },
+        { label: '取消', tone: 'dark', fullWidth: true },
       ],
     })
   }
@@ -1215,7 +1212,10 @@ function TVSettings({
         visible={sourceModalVisible}
         componentId={componentId}
         sources={sourceModalItems}
-        onSelect={src => { setApiSource(src.id) }}
+        onSelect={src => {
+          setApiSource(src.id)
+          showTVToast(`已切换音源：${src.name}`, { tone: 'success' })
+        }}
         onManage={src => { showSourceActionMenu(src) }}
         onOpenLanImport={handleOpenLanFromSourceModal}
         onClose={handleCloseSourceModal}

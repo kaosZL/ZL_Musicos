@@ -1,4 +1,4 @@
-import { forwardRef, memo, useMemo, useRef, type ComponentProps, type ComponentRef } from 'react'
+import { forwardRef, memo, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react'
 import { View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import Focusable from './Focusable'
 import TVText from './TVText'
@@ -18,11 +18,20 @@ interface Props {
   nextFocusRight?: number
 }
 
-const rows = [
+const alphaRows = [
   ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
   ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
   ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
 ]
+
+const numericRows = [
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+  ['-', '_', '.', '/', '&', '+', '#', '(', ')'],
+  ['!', '?', ':', ',', '~', '@', "'"],
+]
+
+const MODE_TOGGLE_NUMERIC = '123'
+const MODE_TOGGLE_ALPHA = 'ABC'
 
 const Key = forwardRef<ComponentRef<typeof Focusable>, Omit<ComponentProps<typeof Focusable>, 'children'> & { label: string, wide?: boolean, palette: TVPalette }>(({ label, wide, palette, onPress, ...props }, ref) => (
   <Focusable
@@ -40,7 +49,11 @@ const Key = forwardRef<ComponentRef<typeof Focusable>, Omit<ComponentProps<typeo
 
 const TVSearchKeyboard = ({ onKeyPress, onBackspace, onClear, onSubmit, firstKeyRef, onFirstKeyReady, nextFocusUp, topRowFocusUpTargets, nextFocusRight }: Props) => {
   const palette = useTVTheme()
-  const keyRows = useMemo(() => [...rows, [tvText.space, tvText.backspace, tvText.clear, tvText.search]], [])
+  const [numericMode, setNumericMode] = useState(false)
+  const keyRows = useMemo(() => [
+    ...(numericMode ? numericRows : alphaRows),
+    [numericMode ? MODE_TOGGLE_ALPHA : MODE_TOGGLE_NUMERIC, tvText.space, tvText.backspace, tvText.clear, tvText.search],
+  ], [numericMode])
   const keyRefs = useRef<Record<string, ComponentRef<typeof Focusable> | null>>({})
   // 已通知过 onFirstKeyReady 的节点，用于去重。
   // bindKeyRef 每次渲染都会返回新函数，React 每次提交都会先以 null、再以节点调用它；
@@ -70,6 +83,9 @@ const TVSearchKeyboard = ({ onKeyPress, onBackspace, onClear, onSubmit, firstKey
   }
   const getKeyPress = (label: string) => {
     switch (label) {
+      case MODE_TOGGLE_NUMERIC:
+      case MODE_TOGGLE_ALPHA:
+        return () => { setNumericMode(prev => !prev) }
       case tvText.space: return () => { onKeyPress(' ') }
       case tvText.backspace: return onBackspace
       case tvText.clear: return onClear
@@ -88,7 +104,7 @@ const TVSearchKeyboard = ({ onKeyPress, onBackspace, onClear, onSubmit, firstKey
         <View key={rowIndex} style={styles.row}>
           {row.map((key, colIndex) => (
             <Key
-              key={key}
+              key={getKeyId(rowIndex, colIndex)}
               ref={bindKeyRef(rowIndex, colIndex) as any}
               label={key}
               wide={rowIndex === keyRows.length - 1}
@@ -110,9 +126,9 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   root: { gap: tvSize(5) },
   row: { flexDirection: 'row', gap: tvSize(4) },
   key: { width: tvSize(32), height: tvSize(30), borderRadius: tvSize(15), borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  keyWide: { width: tvSize(82) },
+  keyWide: { width: tvSize(66) },
   keyFocused: { transform: [{ scale: 1.08 }] },
-  keyText: { fontWeight: '900', fontSize: tvFont(15) },
+  keyText: { fontWeight: '900', fontSize: tvFont(14) },
 }
 
 export default memo(TVSearchKeyboard)

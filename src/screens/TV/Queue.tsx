@@ -8,7 +8,8 @@ import TVMusicRow from '@/components/TV/TVMusicRow'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import type Focusable from '@/components/TV/Focusable'
 import TVDialog from '@/components/TV/TVDialog'
-import { tvSize } from '@/theme/tv'
+import { showTVToast } from '@/components/TV/TVToast'
+import { tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { usePlayerMusicInfo } from '@/store/player/hook'
 import { useMyList } from '@/store/list/hook'
@@ -136,7 +137,9 @@ function TVQueue({ componentId }: { componentId: string }) {
   const handleCyclePlayMode = () => {
     const currentIndex = MUSIC_TOGGLE_MODE_LIST.indexOf(playMode)
     const nextIndex = (currentIndex + 1) % MUSIC_TOGGLE_MODE_LIST.length
-    updateSetting({ 'player.togglePlayMethod': MUSIC_TOGGLE_MODE_LIST[nextIndex] })
+    const nextMode = MUSIC_TOGGLE_MODE_LIST[nextIndex]
+    updateSetting({ 'player.togglePlayMethod': nextMode })
+    showTVToast(`播放模式：${PLAY_MODE_LABELS[nextMode] ?? '列表循环'}`)
   }
 
   const playModeLabel = PLAY_MODE_LABELS[playMode] ?? '列表循环'
@@ -217,7 +220,7 @@ function TVQueue({ componentId }: { componentId: string }) {
                   badge={isCurrentPlaying ? '▶ 正在播放' : undefined}
                   lazyMusicInfo={item as unknown as LX.Music.MusicInfoOnline}
                   active={isCurrentPlaying || selectedIndex === index}
-                  onFocus={() => { handleQueueFocus(index) }}
+                  onTVFocusChange={focused => { if (focused) handleQueueFocus(index) }}
                   onPress={() => { void handlePlayNow(index) }}
                   onLongPress={() => { handleRemoveMusic(item, index) }}
                   nextFocusUp={index === 0 ? (playModeHandle ?? headerBackHandle ?? selfHandle) : (getQueueHandle(prevKey) ?? undefined)}
@@ -244,13 +247,13 @@ function TVQueue({ componentId }: { componentId: string }) {
 
 const styles: Record<string, ViewStyle | TextStyle | any> = {
   root: { flex: 1 },
-  listPanel: { flex: 1, paddingHorizontal: 34, paddingVertical: 30 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 24 },
-  title: { fontSize: 48, lineHeight: 56 },
-  subtitle: { marginTop: 8 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  hint: { marginBottom: 12, textAlign: 'center' },
-  listContent: { paddingBottom: 28 },
+  listPanel: { flex: 1, paddingHorizontal: tvSize(34), paddingVertical: tvSize(28) },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: tvSize(14), gap: tvSize(24) },
+  title: { fontSize: tvFont(44), lineHeight: tvFont(52) },
+  subtitle: { marginTop: tvSize(8) },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: tvSize(12) },
+  hint: { marginBottom: tvSize(12), textAlign: 'center' },
+  listContent: { paddingBottom: tvSize(28) },
 }
 
 export default memo(TVQueue)

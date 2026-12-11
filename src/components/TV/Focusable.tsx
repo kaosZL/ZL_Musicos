@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Pressable, type NativeSyntheticEvent, type PressableProps, type StyleProp, type TargetedEvent, type ViewStyle } from 'react-native'
 import { tvColors, tvTokens } from '@/theme/tv'
+import { useTVTheme } from '@/theme/tvTheme'
 import { notifyTVTargetFocused, registerTVFocusTarget, subscribeTVTargetFocusState, TVFocusActiveContext, TVFocusScopeContext, unregisterTVFocusTarget, updateTVFocusTarget } from './tvFocusManager'
 
 export interface FocusableProps extends Omit<PressableProps, 'children'> {
@@ -44,6 +45,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
   const targetIdRef = useRef<number | null>(null)
   const focusScopeId = useContext(TVFocusScopeContext)
   const isFocusSubtreeActive = useContext(TVFocusActiveContext)
+  const palette = useTVTheme()
   const isFocusSubtreeActiveRef = useRef(isFocusSubtreeActive)
   isFocusSubtreeActiveRef.current = isFocusSubtreeActive
   const initialPreferredRef = useRef(Boolean(hasTVPreferredFocus) || Boolean(tvPreferredFallback))
@@ -161,7 +163,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       style={state => [
         styles.base,
         typeof style === 'function' ? style(state) : style,
-        isFocused ? styles.focused : null,
+        isFocused ? (palette.isLight ? styles.focusedLight : styles.focused) : null,
         isFocused ? focusStyle : null,
       ]}
       {...rest}
@@ -182,6 +184,10 @@ const styles: Record<string, ViewStyle> = {
   focused: {
     borderColor: tvColors.focusRing,
     backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  focusedLight: {
+    borderColor: '#007AFF',
+    backgroundColor: 'rgba(0,122,255,0.12)',
   },
 }
 

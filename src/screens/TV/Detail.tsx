@@ -27,6 +27,7 @@ import { clearTVRecentPlays, loadTVRecentPlays, removeTVRecentPlayItem, subscrib
 import { addListMusics, createUserList, getListMusics, removeListMusics, setTempList } from '@/core/list'
 import { getUserLists } from '@/utils/listManage'
 import { useMyList } from '@/store/list/hook'
+import { usePlayerMusicInfo } from '@/store/player/hook'
 import { useSettingValue } from '@/store/setting/hook'
 import listState from '@/store/list/state'
 import { playList } from '@/core/player/player'
@@ -58,6 +59,7 @@ interface DetailMetaState {
 function TVDetail({ componentId, payload }: Props) {
   const palette = useTVTheme()
   const showTouchBack = !!useSettingValue('tv.showTouchBackButton')
+  const currentMusicInfo = usePlayerMusicInfo()
   const userLists = useMyList()
   const [list, setList] = useState<LX.Music.MusicInfoOnline[]>([])
   const [loading, setLoading] = useState(true)
@@ -363,7 +365,9 @@ function TVDetail({ componentId, payload }: Props) {
           void tryFocusNewRow()
         })
       }
-    } catch { /* keep current list */ } finally {
+    } catch {
+      if (mountedRef.current) showTVToast('加载更多歌曲失败，请重试', { tone: 'warn' })
+    } finally {
       if (mountedRef.current) setLoadingMore(false)
     }
   }
@@ -502,11 +506,7 @@ function TVDetail({ componentId, payload }: Props) {
       const coverToSave = detailMeta.cover ?? list.find(m => m.meta?.picUrl)?.meta?.picUrl ?? null
       if (coverToSave) await saveTVUserListCover(listId, coverToSave)
       if (!mountedRef.current) return
-      setLocalDialog({
-        title: '收藏成功',
-        message: `已将「${payload.title}」的 ${list.length} 首歌曲保存到「我的歌单」。`,
-        buttons: [{ label: '确定', tone: 'primary' }],
-      })
+      showTVToast(`已收藏「${payload.title}」（${list.length} 首）到我的歌单`, { tone: 'success', durationMs: 2400 })
     } catch (err: unknown) {
       if (!mountedRef.current) return
       setLocalDialog({
@@ -581,10 +581,7 @@ function TVDetail({ componentId, payload }: Props) {
     try {
       const lists = (await getUserLists()).filter(l => !(payload.type === 'userlist' && l.id === payload.id))
       const loveCount = (await getListMusics(LIST_IDS.LOVE)).length
-      const maxButtons = 5
-      const start = Math.max(0, lists.length - maxButtons)
-      const visible = lists.slice(start)
-      const counted = await Promise.all(visible.map(async(ul) => ({
+      const counted = await Promise.all(lists.map(async(ul) => ({
         id: ul.id,
         name: ul.name,
         count: (await getListMusics(ul.id)).length,
@@ -621,7 +618,7 @@ function TVDetail({ componentId, payload }: Props) {
       )
       setLocalDialog({
         title: '选择要添加到的歌单',
-        message: `将「${item.name ?? tvText.unknownSong}」添加到【${positionLabel}】${lists.length > visible.length ? `，共 ${lists.length} 个自建歌单仅列出最近 ${visible.length} 个` : ''}`,
+        message: `将「${item.name ?? tvText.unknownSong}」添加到【${positionLabel}】`,
         buttons,
       })
     } catch {
@@ -949,10 +946,17 @@ function TVDetail({ componentId, payload }: Props) {
             const selfHandle = getRowHandle(key) ?? undefined
             const isLast = index === list.length - 1
             const isLoved = lovedIds.has(item.id)
+            const isPlayingRow = Boolean(currentMusicInfo.id && currentMusicInfo.id === item.id)
             return (
               <Focusable
                 ref={bindRowRef(key, index === 0) as any}
-                style={[styles.songRow, { backgroundColor: palette.subtleBg, borderColor: palette.isLight ? palette.line : 'transparent' }]}
+                style={[
+                  styles.songRow,
+                  {
+                    backgroundColor: isPlayingRow ? palette.accentBg : palette.subtleBg,
+                    borderColor: isPlayingRow ? palette.accentBorder : (palette.isLight ? palette.line : 'transparent'),
+                  },
+                ]}
                 focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
                 onTVFocusChange={focused => { if (focused) handleFocus(index) }}
                 onPress={() => { void handleSingleAppend(item) }}
@@ -967,17 +971,21 @@ function TVDetail({ componentId, payload }: Props) {
                     <View style={styles.colIndexWrap}>
                       <TVText
                         variant="caption"
-                        color={isLoved ? (focused ? '#EF4444' : '#FF5B5B') : (focused ? palette.focusSurfaceAccent : palette.dimText)}
+                        color={isPlayingRow
+                          ? (focused ? palette.focusSurfaceAccent : palette.accentText)
+                          : isLoved
+                            ? (focused ? '#EF4444' : '#FF5B5B')
+                            : (focused ? palette.focusSurfaceAccent : palette.dimText)}
                         style={styles.indexText}
                         numberOfLines={1}
                       >
-                        {isLoved ? '♥' : String(index + 1).padStart(2, '0')}
+                        {isPlayingRow ? '▶' : (isLoved ? '♥' : String(index + 1).padStart(2, '0'))}
                       </TVText>
                     </View>
                     <TVText
                       variant="body"
-                      color={focused ? palette.focusSurfaceText : palette.text}
-                      style={[styles.colSong, styles.songName, focused ? styles.songNameFocused : null]}
+                      color={focused ? palette.focusSurfaceText : (isPlayingRow ? palette.accentText : palette.text)}
+                      style={[styles.colSong, styles.songName, focused || isPlayingRow ? styles.songNameFocused : null]}
                       numberOfLines={1}
                     >
                       {item.name}

@@ -51,7 +51,12 @@ export const initSetting = async() => {
 
   // console.log(setting)
   const updatedSetting = updateSetting(setting, true)
-  void saveData(storageDataPrefix.setting, updatedSetting.setting)
+  const needsPersist = !setting ||
+    setting.version !== updatedSetting.setting.version ||
+    JSON.stringify(setting) !== JSON.stringify(updatedSetting.setting)
+  if (needsPersist) {
+    void saveData(storageDataPrefix.setting, updatedSetting.setting)
+  }
 
   return updatedSetting
 }

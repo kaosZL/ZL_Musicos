@@ -26,7 +26,8 @@ import { useMyList } from '@/store/list/hook'
 import listState from '@/store/list/state'
 import { pushTVDetailScreen, pushTVPlayerScreen, pushTVSingerScreen } from '@/navigation/navigation'
 import { useNavigationComponentDidDisappear } from '@/navigation/hooks'
-import { addListMusics, createUserList, getListMusics, setTempList } from '@/core/list'
+import { addListMusics, createUserList, getListMusics, removeListMusics, setTempList } from '@/core/list'
+import { getUserLists } from '@/utils/listManage'
 import {
   extractPrimarySingerName,
   isTVSingerFollowed,
@@ -542,9 +543,24 @@ function TVSearch({
   }, [clearHistoryFocus.ref, componentId, focusFallbackAfterHistoryClear, queueFocusRefresh])
 
   const clearHistory = useCallback(() => {
-    void clearTVSearchHistory().then(() => {
-      if (!mountedRef.current || !isActiveTVFocusScope(componentId)) return
-      focusFallbackAfterHistoryClear()
+    showTVDialog({
+      title: '清空搜索历史',
+      message: '确定要清空全部搜索历史记录吗？',
+      buttons: [
+        { label: '取消', tone: 'dark' },
+        {
+          label: '清空历史',
+          tone: 'danger',
+          autoFocus: true,
+          onPress: () => {
+            void clearTVSearchHistory().then(() => {
+              showTVToast('已清空搜索历史')
+              if (!mountedRef.current || !isActiveTVFocusScope(componentId)) return
+              focusFallbackAfterHistoryClear()
+            })
+          },
+        },
+      ],
     })
   }, [componentId, focusFallbackAfterHistoryClear])
   const sourceRefs = useRef<FocusRefMap>({})
@@ -1147,37 +1163,100 @@ function TVSearch({
     pushTVPlayerScreen(componentId)
   }
 
+  const openSearchSonglistPicker = useCallback(async(item: LX.Music.MusicInfoOnline) => {
+    try {
+      const lists = await getUserLists()
+      const loveList = await getListMusics(LIST_IDS.LOVE)
+      const counted = await Promise.all(lists.map(async ul => ({
+        id: ul.id,
+        name: ul.name,
+        count: (await getListMusics(ul.id)).length,
+      })))
+      if (!mountedRef.current) return
+      const addToTarget = async(targetId: string, targetName: string) => {
+        try {
+          const existing = await getListMusics(targetId)
+          if (existing.some(m => m.id === item.id)) {
+            showTVToast(`已在「${targetName}」中`)
+            return
+          }
+          await addListMusics(targetId, [item], 'top')
+          showTVToast(`已加入「${targetName}」`, { tone: targetId === LIST_IDS.LOVE ? 'love' : 'success' })
+        } catch {
+          showTVToast('加入歌单失败，请重试', { tone: 'warn' })
+        }
+      }
+      const buttons: TVDialogButtonConfig[] = [
+        {
+          label: `♥ 我的收藏（${loveList.length} 首）`,
+          tone: 'primary',
+          onPress: () => { void addToTarget(LIST_IDS.LOVE, '我的收藏') },
+        },
+        ...counted.map(target => ({
+          label: `${target.name}（${target.count} 首）`,
+          tone: 'primary' as const,
+          onPress: () => { void addToTarget(target.id, target.name) },
+        })),
+        { label: '取消', tone: 'dark', fullWidth: true },
+      ]
+      showTVDialog({
+        title: '加入我的歌单',
+        message: `选择要将「${item.name}」加入的目标歌单`,
+        buttons,
+      })
+    } catch {
+      showTVToast('读取歌单失败，请重试', { tone: 'warn' })
+    }
+  }, [])
+
   const handleOpenSearchSongMenu = (item: LX.Music.MusicInfoOnline) => {
     const primarySinger = extractPrimarySingerName(item.singer)
-    const buttons: TVDialogButtonConfig[] = [
-      {
-        label: '❤ 收藏到我的收藏',
-        tone: 'primary',
-        onPress: () => {
-          void addListMusics(LIST_IDS.LOVE, [item], 'top').then(() => {
-            showTVToast('已收藏到「我的收藏」', { tone: 'love' })
-          })
+    void getListMusics(LIST_IDS.LOVE).then(loveList => {
+      if (!mountedRef.current) return
+      const isLoved = loveList.some(m => m.id === item.id)
+      const buttons: TVDialogButtonConfig[] = [
+        {
+          label: '加入我的歌单',
+          tone: 'primary',
+          onPress: () => { void openSearchSonglistPicker(item) },
         },
-      },
-    ]
-    if (primarySinger) {
-      buttons.push({
-        label: `查看歌手：${primarySinger}`,
-        tone: 'dark',
-        onPress: () => {
-          pushTVSingerScreen(componentId, {
-            name: primarySinger,
-            source: item.source === 'wy' ? 'wy' : 'tx',
-            from: '搜索',
-          })
+        {
+          label: isLoved ? '取消收藏' : '♥ 收藏到我的收藏',
+          tone: 'dark',
+          onPress: () => {
+            if (isLoved) {
+              void removeListMusics(LIST_IDS.LOVE, [item.id]).then(() => {
+                showTVToast('已取消收藏')
+              })
+            } else {
+              void addListMusics(LIST_IDS.LOVE, [item], 'top').then(() => {
+                showTVToast('已收藏到「我的收藏」', { tone: 'love' })
+              })
+            }
+          },
         },
+      ]
+      if (primarySinger) {
+        buttons.push({
+          label: `查看歌手：${primarySinger}`,
+          tone: 'dark',
+          onPress: () => {
+            pushTVSingerScreen(componentId, {
+              name: primarySinger,
+              source: item.source === 'wy' ? 'wy' : 'tx',
+              from: '搜索',
+            })
+          },
+        })
+      }
+      buttons.push({ label: '取消', tone: 'dark' })
+      showTVDialog({
+        title: item.name,
+        message: getMusicSubtitle(item),
+        buttons,
       })
-    }
-    buttons.push({ label: '取消', tone: 'dark' })
-    showTVDialog({
-      title: item.name,
-      message: getMusicSubtitle(item),
-      buttons,
+    }).catch(() => {
+      showTVToast('读取收藏状态失败', { tone: 'warn' })
     })
   }
 

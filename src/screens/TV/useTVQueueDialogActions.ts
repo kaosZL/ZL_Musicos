@@ -5,6 +5,7 @@ import { getUserLists } from '@/utils/listManage'
 import { LIST_IDS } from '@/config/constant'
 import { pushTVSingerScreen } from '@/navigation/navigation'
 import { resolveDismissedDialogRequest, type TVDialogButtonConfig, type TVDialogRequest } from '@/components/TV/TVDialog'
+import { showTVToast } from '@/components/TV/TVToast'
 
 /**
  * 播放列表（队列管理页 & 播放页侧边抽屉）共用的二级操作弹窗逻辑：
@@ -43,11 +44,7 @@ export const useTVQueueDialogActions = (componentId: string) => {
       const afterIds = new Set(after.map(m => m.id))
       const newlyLanded = musicInfos.filter(m => afterIds.has(m.id) && !beforeIds.has(m.id)).length
       if (newlyLanded === 0 && alreadyCount === musicInfos.length) {
-        setLocalDialog({
-          title: '无需重复添加',
-          message: `「${label}」的 ${musicInfos.length} 首都已在这个歌单里（现共 ${after.length} 首）`,
-          buttons: [{ label: '确定', tone: 'primary' }],
-        })
+        showTVToast('已在歌单中（无需重复添加）')
         return
       }
       if (newlyLanded + alreadyCount < musicInfos.length) {
@@ -58,11 +55,7 @@ export const useTVQueueDialogActions = (componentId: string) => {
         })
         return
       }
-      setLocalDialog({
-        title: '添加成功',
-        message: `已添加 ${newlyLanded} 首${alreadyCount ? `（${alreadyCount} 首已存在跳过）` : ''}，歌单现共 ${after.length} 首`,
-        buttons: [{ label: '确定', tone: 'primary' }],
-      })
+      showTVToast(`已添加 ${newlyLanded} 首${alreadyCount ? `（跳过 ${alreadyCount} 首重复）` : ''}`, { tone: listId === LIST_IDS.LOVE ? 'love' : 'success' })
     } catch (err) {
       setLocalDialog({
         title: '添加失败',
@@ -81,10 +74,7 @@ export const useTVQueueDialogActions = (componentId: string) => {
     try {
       const lists = await getUserLists()
       const loveCount = (await getListMusics(LIST_IDS.LOVE)).length
-      const maxButtons = 5
-      const start = Math.max(0, lists.length - maxButtons)
-      const visible = lists.slice(start)
-      const counted = await Promise.all(visible.map(async(list) => ({
+      const counted = await Promise.all(lists.map(async(list) => ({
         id: list.id,
         name: list.name,
         count: (await getListMusics(list.id)).length,
@@ -93,7 +83,7 @@ export const useTVQueueDialogActions = (componentId: string) => {
       const positionLabel = position === 'top' ? '最前（新歌置顶）' : '末尾'
       setLocalDialog({
         title: '选择要添加到的歌单',
-        message: `将「${label}」${musicInfos.length > 1 ? `（${musicInfos.length} 首）` : ''}添加到【${positionLabel}】${lists.length > visible.length ? `，共 ${lists.length} 个歌单仅列出最近 ${visible.length} 个` : ''}`,
+        message: `将「${label}」${musicInfos.length > 1 ? `（${musicInfos.length} 首）` : ''}添加到【${positionLabel}】`,
         buttons: [
           {
             label: `❤ 我的收藏（${loveCount} 首）`,

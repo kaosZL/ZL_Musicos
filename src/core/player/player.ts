@@ -24,11 +24,14 @@ import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
 import { filterList } from './utils'
 import BackgroundTimer from 'react-native-background-timer'
-import { checkIgnoringBatteryOptimization, checkNotificationPermission, debounceBackgroundTimer } from '@/utils/tools'
+import { checkIgnoringBatteryOptimization, checkNotificationPermission } from '@/utils/tools'
 import { LIST_IDS } from '@/config/constant'
 import { addListMusics, removeListMusics } from '@/core/list'
 import { addDislikeInfo } from '@/core/dislikeList'
 import { getTVPlayedQuality, recordTVPlayedQuality, recordTVRecentPlay } from '@/core/tvPlaybackMeta'
+import { setTVLyricStatus } from '@/core/tvLyricStatus'
+import { getCachedIsTV } from '@/utils/tvMode'
+import { showTVToast } from '@/components/TV/TVToast'
 
 // import { checkMusicFileAvailable } from '@renderer/utils/music'
 
@@ -149,6 +152,10 @@ export const setMusicUrl = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem
   }).catch((err: any) => {
     console.log(err)
     setStatusText(err.message as string)
+    if (getCachedIsTV()) {
+      const songName = 'progress' in musicInfo ? musicInfo.metadata.musicInfo.name : musicInfo.name
+      showTVToast(`${songName || '当前歌曲'} 播放失败，5 秒后自动切下一首`, { tone: 'warn', durationMs: 2600 })
+    }
     global.app_event.error()
     addDelayNextTimeout()
   }).finally(() => {
@@ -182,8 +189,10 @@ const handleRestorePlay = async(restorePlayInfo: LX.Player.SavedPlayInfo) => {
     global.app_event.picUpdated()
   })
 
+  setTVLyricStatus(musicInfo.id, 'loading')
   void getLyricInfo({ musicInfo }).then((lyricInfo) => {
     if (musicInfo.id != playMusicInfo.musicInfo?.id) return
+    setTVLyricStatus(musicInfo.id, lyricInfo.lyric?.trim() ? 'ready' : 'empty')
     setMusicInfo({
       lrc: lyricInfo.lyric,
       tlrc: lyricInfo.tlyric,
@@ -195,6 +204,7 @@ const handleRestorePlay = async(restorePlayInfo: LX.Player.SavedPlayInfo) => {
   }).catch((err) => {
     console.log(err)
     if (musicInfo.id != playMusicInfo.musicInfo?.id) return
+    setTVLyricStatus(musicInfo.id, 'error')
     setStatusText(global.i18n.t('lyric__load_error'))
   })
 
@@ -202,7 +212,7 @@ const handleRestorePlay = async(restorePlayInfo: LX.Player.SavedPlayInfo) => {
 }
 
 
-const debouncePlay = debounceBackgroundTimer((musicInfo: LX.Player.PlayMusic) => {
+const dispatchTrackPlay = (musicInfo: LX.Player.PlayMusic) => {
   setMusicUrl(musicInfo)
 
   void getPicPath({ musicInfo, listId: playerState.playMusicInfo.listId }).then((url: string) => {
@@ -214,8 +224,10 @@ const debouncePlay = debounceBackgroundTimer((musicInfo: LX.Player.PlayMusic) =>
     global.app_event.picUpdated()
   })
 
+  setTVLyricStatus(musicInfo.id, 'loading')
   void getLyricInfo({ musicInfo }).then((lyricInfo) => {
     if (musicInfo.id != playerState.playMusicInfo.musicInfo?.id) return
+    setTVLyricStatus(musicInfo.id, lyricInfo.lyric?.trim() ? 'ready' : 'empty')
     setMusicInfo({
       lrc: lyricInfo.lyric,
       tlrc: lyricInfo.tlyric,
@@ -227,23 +239,113 @@ const debouncePlay = debounceBackgroundTimer((musicInfo: LX.Player.PlayMusic) =>
   }).catch((err) => {
     console.log(err)
     if (musicInfo.id != playerState.playMusicInfo.musicInfo?.id) return
+    setTVLyricStatus(musicInfo.id, 'error')
     setStatusText(global.i18n.t('lyric__load_error'))
   })
-}, 200)
+}
+
+// 首播零延迟触发（领先边缘防抖）：首次点歌立即发起取链，200ms 内连续狂切才折叠为最后一首
+let lastPlayDispatchAt = 0
+let pendingPlayTimer: number | null = null
+let pendingPlayMusic: LX.Player.PlayMusic | null = null
+
+const debouncePlay = (musicInfo: LX.Player.PlayMusic) => {
+  const now = Date.now()
+  if (pendingPlayTimer != null) {
+    BackgroundTimer.clearTimeout(pendingPlayTimer)
+    pendingPlayTimer = null
+  }
+  if (now - lastPlayDispatchAt >= 200) {
+    lastPlayDispatchAt = now
+    pendingPlayMusic = null
+    dispatchTrackPlay(musicInfo)
+    return
+  }
+  pendingPlayMusic = musicInfo
+  pendingPlayTimer = BackgroundTimer.setTimeout(() => {
+    pendingPlayTimer = null
+    const target = pendingPlayMusic
+    pendingPlayMusic = null
+    if (!target) return
+    lastPlayDispatchAt = Date.now()
+    dispatchTrackPlay(target)
+  }, 200)
+}
+
+const ensurePlayerInitialized = async() => {
+  if (isInitialized()) return
+  await checkNotificationPermission()
+  void checkIgnoringBatteryOptimization()
+  await playerInitial({
+    volume: settingState.setting['player.volume'],
+    playRate: settingState.setting['player.playbackRate'],
+    cacheSize: settingState.setting['player.cacheSize'] ? parseInt(settingState.setting['player.cacheSize']) : 0,
+    isHandleAudioFocus: settingState.setting['player.isHandleAudioFocus'],
+    isEnableAudioOffload: settingState.setting['player.isEnableAudioOffload'],
+  })
+}
+
+/**
+ * TV 冷启动轻量恢复上次播放元数据（非自动播放时）：
+ * 仅填充封面/歌名/进度/歌词供首页卡片瞬间亮相，不提前拉起 MusicService / ExoPlayer 与 1GB 磁盘缓存扫描，
+ * 等用户首次点播或切歌时再按需初始化原生播放引擎。
+ */
+export const restorePlayInfoLightweight = (
+  restorePlayInfo: LX.Player.SavedPlayInfo,
+  listId: string,
+  musicInfo: LX.Player.PlayMusic,
+) => {
+  const prevListId = playerState.playInfo.playerListId
+  setPlayListId(listId)
+  setPlayMusicInfo(listId, musicInfo)
+  if (settingState.setting['player.isAutoCleanPlayedList'] || prevListId != listId) clearPlayedList()
+  clearTempPlayeList()
+  global.lx.restorePlayInfo = null
+  global.lx.isPlayedStop &&= false
+  resetRandomNextMusicInfo()
+
+  setTimeout(() => {
+    global.app_event.setProgress(settingState.setting['player.isSavePlayTime'] ? restorePlayInfo.time : 0, restorePlayInfo.maxTime)
+  })
+
+  const playMusicInfo = playerState.playMusicInfo
+  void getPicPath({ musicInfo, listId: playMusicInfo.listId }).then((url: string) => {
+    if (
+      musicInfo.id != playMusicInfo.musicInfo?.id ||
+      playerState.musicInfo.pic == url ||
+      playerState.loadErrorPicUrl == url
+    ) return
+    setMusicInfo({ pic: url })
+    global.app_event.picUpdated()
+  })
+
+  setTVLyricStatus(musicInfo.id, 'loading')
+  void getLyricInfo({ musicInfo }).then((lyricInfo) => {
+    if (musicInfo.id != playMusicInfo.musicInfo?.id) return
+    setTVLyricStatus(musicInfo.id, lyricInfo.lyric?.trim() ? 'ready' : 'empty')
+    setMusicInfo({
+      lrc: lyricInfo.lyric,
+      tlrc: lyricInfo.tlyric,
+      lxlrc: lyricInfo.lxlyric,
+      rlrc: lyricInfo.rlyric,
+      rawlrc: lyricInfo.rawlrcInfo.lyric,
+    })
+    global.app_event.lyricUpdated()
+  }).catch((err) => {
+    console.log(err)
+    if (musicInfo.id != playMusicInfo.musicInfo?.id) return
+    setTVLyricStatus(musicInfo.id, 'error')
+    setStatusText(global.i18n.t('lyric__load_error'))
+  })
+
+  if (settingState.setting['player.togglePlayMethod'] == 'random' && !playMusicInfo.isTempPlay) {
+    addPlayedList(playMusicInfo as LX.Player.PlayMusicInfo)
+  }
+}
 
 // 处理音乐播放
 const handlePlay = async() => {
-  if (!isInitialized()) {
-    await checkNotificationPermission()
-    void checkIgnoringBatteryOptimization()
-    await playerInitial({
-      volume: settingState.setting['player.volume'],
-      playRate: settingState.setting['player.playbackRate'],
-      cacheSize: settingState.setting['player.cacheSize'] ? parseInt(settingState.setting['player.cacheSize']) : 0,
-      isHandleAudioFocus: settingState.setting['player.isHandleAudioFocus'],
-      isEnableAudioOffload: settingState.setting['player.isEnableAudioOffload'],
-    })
-  }
+  await ensurePlayerInitialized()
 
   global.lx.isPlayedStop &&= false
   resetRandomNextMusicInfo()
@@ -605,6 +707,18 @@ export const playPrev = async(isAutoToggle = false): Promise<void> => {
  */
 export const play = () => {
   if (playerState.playMusicInfo.musicInfo == null) return
+  if (!isInitialized()) {
+    void ensurePlayerInitialized().then(() => {
+      const current = playerState.playMusicInfo.musicInfo
+      if (!current) return
+      if (isEmpty()) {
+        if (createGettingUrlId(current) != global.lx.gettingUrlId) setMusicUrl(current)
+        return
+      }
+      void setPlay()
+    })
+    return
+  }
   if (isEmpty()) {
     if (createGettingUrlId(playerState.playMusicInfo.musicInfo) != global.lx.gettingUrlId) setMusicUrl(playerState.playMusicInfo.musicInfo)
     return
@@ -616,6 +730,7 @@ export const play = () => {
  * 暂停播放
  */
 export const pause = async() => {
+  if (!isInitialized()) return
   await setPause()
 }
 
@@ -623,7 +738,7 @@ export const pause = async() => {
  * 停止播放
  */
 export const stop = async() => {
-  await setStop()
+  if (isInitialized()) await setStop()
   setTimeout(() => {
     global.app_event.stop()
   })

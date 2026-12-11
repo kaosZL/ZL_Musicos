@@ -65,3 +65,39 @@ export const requestTVMainTab = (tab: TVStartupTab, options?: TVMainTabRequestOp
   activeHost.switchTab(tab, options)
   return true
 }
+
+// 从 History.tsx / Settings.tsx 抽离的轻量跨页通信状态，避免 Home.tsx 静态导入二级 Tab 破坏按需懒加载
+export interface TVPendingMusicHallTarget {
+  tab: 'rank' | 'singer' | 'songlist'
+  singerFilter?: string
+}
+
+let pendingMusicHallTarget: TVPendingMusicHallTarget | null = null
+
+export const setPendingMusicHallTarget = (target: TVPendingMusicHallTarget) => {
+  pendingMusicHallTarget = target
+}
+
+export const peekPendingMusicHallTarget = (): TVPendingMusicHallTarget | null => pendingMusicHallTarget
+
+export const consumePendingMusicHallTarget = (): TVPendingMusicHallTarget | null => {
+  const next = pendingMusicHallTarget
+  pendingMusicHallTarget = null
+  return next
+}
+
+const settingsScopeIds = new Set<string>()
+
+export const registerTVSettingsScope = (componentId: string) => {
+  settingsScopeIds.add(componentId)
+}
+
+export const unregisterTVSettingsScope = (componentId: string) => {
+  settingsScopeIds.delete(componentId)
+}
+
+/** 当前栈顶活动屏是否已经是设置页（防止首页 10s 自动更新弹窗叠推第二层设置页） */
+export const isTVSettingsScreenActive = () => {
+  const active = getActiveTVFocusScope()
+  return Boolean(active && settingsScopeIds.has(active))
+}

@@ -168,3 +168,50 @@ export const computeLyricScrollTransition = (params: {
     isTrackChange: false,
   }
 }
+
+export interface TVPlaybackStatusDisplay {
+  text: string
+  tone: 'loading' | 'warn'
+}
+
+const LYRIC_ONLY_STATUS_RE = /歌词加载失败|lyric.*error/i
+const PLAYBACK_WARN_STATUS_RE = /失败|出错|错误|超时|无法|不可用|异常|频繁|error|fail|timeout/i
+
+/**
+ * 规范化播放页顶部/封面实时状态胶囊：
+ * - 空串、歌词错误（由歌词区自身呈现）、自然播放完毕不干扰展示；
+ * - 获取链接/换源/缓冲/刷新链接归类为 `loading`；
+ * - 失败/出错/超时/限流重试归类为 `warn`。
+ */
+export const classifyTVPlaybackStatus = (raw?: string | null): TVPlaybackStatusDisplay | null => {
+  const text = raw?.trim() ?? ''
+  if (!text) return null
+  if (LYRIC_ONLY_STATUS_RE.test(text)) return null
+  if (text === '播放完毕' || text === 'End') return null
+  return {
+    text,
+    tone: PLAYBACK_WARN_STATUS_RE.test(text) ? 'warn' : 'loading',
+  }
+}
+
+/**
+ * 解析歌词区兜底文案，消除歌曲前奏、纯音乐/无歌词、歌词请求失败时长期挂着「加载中」的尴尬：
+ */
+export const resolveTVFallbackLyricText = (params: {
+  hasTrack: boolean
+  activeLineText?: string | null
+  hasDisplayableActiveLine: boolean
+  lyricStatus: 'idle' | 'loading' | 'ready' | 'empty' | 'error'
+  hasLoadedLyricLines: boolean
+  chooseSongFirstText: string
+}): string => {
+  if (!params.hasTrack) return params.chooseSongFirstText
+  if (params.hasDisplayableActiveLine && params.activeLineText?.trim()) {
+    return params.activeLineText.trim()
+  }
+  if (params.lyricStatus === 'error') return '歌词加载失败'
+  if (params.lyricStatus === 'empty' || (params.lyricStatus === 'ready' && !params.hasLoadedLyricLines)) {
+    return '纯音乐，请欣赏'
+  }
+  return '歌词加载中…'
+}

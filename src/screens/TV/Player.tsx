@@ -10,6 +10,7 @@ import TVFadeOverlay from '@/components/TV/TVFadeOverlay'
 import TVTouchBackButton from '@/components/TV/TVTouchBackButton'
 import TVAuroraBackdrop from '@/components/TV/TVAuroraBackdrop'
 import TVLyricStage, { type TVLyricStageMetrics } from '@/components/TV/TVLyricStage'
+import TVPlaybackStatusPill from '@/components/TV/TVPlaybackStatusPill'
 import TVPlayerQueueDrawer from '@/components/TV/TVPlayerQueueDrawer'
 import TVDialog from '@/components/TV/TVDialog'
 import { showTVToast } from '@/components/TV/TVToast'
@@ -26,6 +27,7 @@ import { playList, playNext, playPrev, togglePlay } from '@/core/player/player'
 import { addListMusics, getListMusics, removeListMusics } from '@/core/list'
 import { getPlayQuality } from '@/core/music/utils'
 import { useTVPlayedQuality } from '@/core/tvPlaybackMeta'
+import { useTVLyricStatus } from '@/core/tvLyricStatus'
 import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
@@ -40,6 +42,7 @@ import { getFullscreenLyricMetrics, resolveTVFullscreenLyricSize, stepTVFullscre
 import { inferLocalFileQuality, resolveTVQualityBadge } from './tvPlaybackMetaLogic'
 import { isDisplayLyric } from './lyricFilter'
 import { buildLyricWindow } from './playerLyrics'
+import { resolveTVFallbackLyricText } from './playerLyricStyle'
 import { buildAuroraPalette } from './playerAurora'
 import { parseLxLyric, resolveLineWordTokens } from './playerWordLyrics'
 import { buildPlayerLayout } from './playerLayout'
@@ -265,8 +268,16 @@ function TVPlayer({ componentId }: { componentId: string }) {
 
   useTVNavigationBack(componentId)
 
+  const lyricStatus = useTVLyricStatus(musicInfo.id)
   const activeLyricIndex = lyricPlay.line >= 0 && lyricPlay.line < lyricLines.length ? lyricPlay.line : -1
-  const fallbackLyric = isDisplayLyric(lyricPlay.text) ? lyricPlay.text.trim() : (musicInfo.id ? tvText.loading : tvText.chooseSongFirst)
+  const fallbackLyric = useMemo(() => resolveTVFallbackLyricText({
+    hasTrack: Boolean(musicInfo.id),
+    activeLineText: lyricPlay.text,
+    hasDisplayableActiveLine: isDisplayLyric(lyricPlay.text),
+    lyricStatus,
+    hasLoadedLyricLines: lyricLines.length > 0,
+    chooseSongFirstText: tvText.chooseSongFirst,
+  }), [lyricLines.length, lyricPlay.text, lyricStatus, musicInfo.id])
   const displayLyrics = useMemo(
     () => buildLyricWindow(lyricLines, activeLyricIndex, fallbackLyric),
     [activeLyricIndex, fallbackLyric, lyricLines],
@@ -458,9 +469,17 @@ function TVPlayer({ componentId }: { componentId: string }) {
               <View style={[styles.coverGlow, isLightTheme ? styles.coverGlowLight : null, appleLayout.coverGlow]} />
               <View style={[styles.coverWrap, isLightTheme ? styles.coverWrapLight : null, appleLayout.coverWrap]}>
                 <View style={[styles.cover, isLightTheme ? styles.coverLight : null, appleLayout.cover]}>
-                  {musicInfo.pic ? <Image url={musicInfo.pic} resizeMode="cover" style={styles.coverImage as ImageStyle} /> : <TVText variant="pageTitle" color={isLightTheme ? '#111827' : undefined}>zl</TVText>}
+                  {musicInfo.pic ? (
+                    <Image
+                      url={musicInfo.pic}
+                      resizeMode="cover"
+                      style={styles.coverImage as ImageStyle}
+                      fallback={<TVText variant="pageTitle" color={isLightTheme ? '#111827' : '#E2E8F0'}>♪</TVText>}
+                    />
+                  ) : <TVText variant="pageTitle" color={isLightTheme ? '#111827' : '#E2E8F0'}>♪</TVText>}
                 </View>
               </View>
+              <TVPlaybackStatusPill isLight={isLightTheme} style={styles.coverStatusPill} />
             </View>
             <View style={[styles.songIdentity, appleLayout.songIdentity]}>
               <TVText variant="pageTitle" style={[styles.songTitle, isLightTheme ? styles.songTitleLight : null, appleLayout.songTitle]} numberOfLines={2}>{musicInfo.name || tvText.welcome}</TVText>
@@ -563,6 +582,9 @@ function TVPlayer({ componentId }: { componentId: string }) {
                 ) : null}
               </View>
             ) : null}
+            <View pointerEvents="none" style={styles.fsStatusHost}>
+              <TVPlaybackStatusPill isLight={isLightTheme} compact />
+            </View>
             <TVLyricStage
               mode="fullscreen"
               trackId={musicInfo.id ?? ''}
@@ -916,6 +938,12 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   },
   cover: { flex: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: tvColors.surfaceWarm },
   coverImage: { width: '100%', height: '100%' },
+  coverStatusPill: {
+    position: 'absolute',
+    left: tvSize(12),
+    bottom: tvSize(12),
+    zIndex: 6,
+  },
   statusPill: {
     position: 'absolute',
     left: 22,
@@ -1046,6 +1074,14 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   fsTopHeader: { position: 'absolute', top: tvSize(24), left: tvSize(128), right: tvSize(128), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: tvSize(8), zIndex: 42 },
   fsTopHeaderText: { fontSize: tvFont(16), fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   fsQualityBadge: { opacity: 0.85 },
+  fsStatusHost: {
+    position: 'absolute',
+    top: tvSize(58),
+    left: tvSize(80),
+    right: tvSize(80),
+    alignItems: 'center',
+    zIndex: 42,
+  },
   fsLyricHintWrap: { position: 'absolute', left: tvSize(40), right: tvSize(40), bottom: tvSize(24), alignItems: 'center' },
   fsLyricHintText: { textAlign: 'center' },
   fsToolbarHost: { position: 'absolute', left: 0, right: 0, bottom: tvSize(22), alignItems: 'center', gap: tvSize(8), zIndex: 45 },

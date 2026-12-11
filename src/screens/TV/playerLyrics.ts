@@ -32,6 +32,7 @@ export const buildLyricWindow = (
   activeIndex: number,
   fallbackText: string,
   neighbors = 2,
+  introText = '♪ 音乐前奏…',
 ): DisplayLyricRow[] => {
   const fallback: DisplayLyricRow[] = [{
     key: 'fallback',
@@ -43,7 +44,55 @@ export const buildLyricWindow = (
     sourceIndex: -1,
   }]
 
-  if (activeIndex < 0 || activeIndex >= lyricLines.length || !lyricLines.length) return fallback
+  if (!lyricLines.length || activeIndex >= lyricLines.length) return fallback
+
+  const safeNeighbors = Math.max(1, Math.min(3, Math.floor(neighbors)))
+
+  // 前奏期（歌词已就绪，但播放进度尚未到达首句时间戳，activeIndex === -1）：
+  // 不再尴尬显示「加载中」，展示轻柔前奏引导 + 即将开唱的前几句预览
+  if (activeIndex < 0) {
+    const upcoming: DisplayLyricRow[] = []
+    for (let i = 0; i < lyricLines.length && upcoming.length < safeNeighbors; i++) {
+      const item = lyricLines[i]
+      if (!item || !isDisplayLyric(item.text)) continue
+      const nextRaw = lyricLines[i + 1]
+      const slot = upcoming.length + 1
+      upcoming.push({
+        key: `${i}_${item.text}`,
+        text: item.text.trim(),
+        translation: item.extendedLyrics.find(isDisplayLyric)?.trim() ?? '',
+        active: false,
+        distance: Math.min(slot, 3),
+        relativeOffset: slot,
+        sourceIndex: i,
+        timeMs: typeof item.time === 'number' ? item.time : undefined,
+        nextTimeMs: typeof nextRaw?.time === 'number' ? nextRaw.time : undefined,
+      })
+    }
+    if (!upcoming.length) {
+      return [{
+        key: 'fallback',
+        text: '纯音乐，请欣赏',
+        translation: '',
+        active: true,
+        distance: 0,
+        relativeOffset: 0,
+        sourceIndex: -1,
+      }]
+    }
+    return [
+      {
+        key: 'intro',
+        text: introText,
+        translation: '',
+        active: true,
+        distance: 0,
+        relativeOffset: 0,
+        sourceIndex: -1,
+      },
+      ...upcoming,
+    ]
+  }
 
   /** 沿 direction 跳过杂行找第 step 条可显示歌词 */
   const seekLine = (direction: -1 | 1, step: number): { item: LyricSourceLine, index: number } | null => {
@@ -64,7 +113,6 @@ export const buildLyricWindow = (
     ? { item: currentItem, index: activeIndex }
     : seekLine(1, 1)
 
-  const safeNeighbors = Math.max(1, Math.min(3, Math.floor(neighbors)))
   const prevLines: Array<{ item: LyricSourceLine, index: number } | null> = []
   for (let step = safeNeighbors; step >= 1; step--) {
     prevLines.push(seekLine(-1, step))

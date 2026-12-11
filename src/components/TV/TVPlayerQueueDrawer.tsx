@@ -81,9 +81,13 @@ const TVPlayerQueueDrawer = ({
     const bottom = top + ROW_HEIGHT
     const y = scrollYRef.current
     if (bottom > y + viewport - margin) {
-      scroller.scrollToOffset({ offset: Math.max(0, bottom - viewport + margin), animated })
+      const nextY = Math.max(0, bottom - viewport + margin)
+      scrollYRef.current = nextY
+      scroller.scrollToOffset({ offset: nextY, animated })
     } else if (top < y + margin) {
-      scroller.scrollToOffset({ offset: Math.max(0, top - margin), animated })
+      const nextY = Math.max(0, top - margin)
+      scrollYRef.current = nextY
+      scroller.scrollToOffset({ offset: nextY, animated })
     }
   }
 
@@ -119,8 +123,13 @@ const TVPlayerQueueDrawer = ({
       setZone('list')
       setRowIdx(initialIdx)
       requestAnimationFrame(() => {
+        const viewport = viewportHRef.current
+        const centerOffset = viewport > ROW_STRIDE
+          ? Math.max(0, initialIdx * ROW_STRIDE - (viewport - ROW_HEIGHT) * 0.5)
+          : Math.max(0, initialIdx * ROW_STRIDE - ROW_STRIDE * 2)
+        scrollYRef.current = centerOffset
         listRef.current?.scrollToOffset({
-          offset: Math.max(0, initialIdx * ROW_STRIDE - ROW_STRIDE * 2),
+          offset: centerOffset,
           animated: false,
         })
       })

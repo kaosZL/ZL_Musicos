@@ -267,14 +267,14 @@ export const clipboardWriteText = (str: string) => {
 
 
 export const checkNotificationPermission = async() => {
+  if (getCachedIsTV()) {
+    // TV 端跳过通知权限弹窗与读库/Java 线程检查（电视不需要通知）
+    return
+  }
   const isHide = await getData(storageDataPrefix.notificationTipEnable)
   if (isHide != null) return
   const enabled = await isNotificationsEnabled()
   if (enabled) return
-  if (getCachedIsTV()) {
-    // TV 端跳过通知权限弹窗（电视不需要通知）
-    return
-  }
   return new Promise<void>((resolve) => {
     Alert.alert(
       global.i18n.t('notifications_check_title'),
@@ -313,14 +313,14 @@ export const checkNotificationPermission = async() => {
 
 
 export const checkIgnoringBatteryOptimization = async() => {
+  if (getCachedIsTV()) {
+    // TV 端跳过电池优化弹窗与读库/Java 线程检查（电视常驻不弹）
+    return
+  }
   const isHide = await getData(storageDataPrefix.ignoringBatteryOptimizationTipEnable)
   if (isHide != null) return
   const enabled = await isIgnoringBatteryOptimization()
   if (enabled) return
-  if (getCachedIsTV()) {
-    // TV 端跳过电池优化弹窗（电视常驻不弹）
-    return
-  }
   return new Promise<void>((resolve) => {
     Alert.alert(
       global.i18n.t('ignoring_battery_optimization_check_title'),

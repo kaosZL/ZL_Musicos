@@ -109,6 +109,10 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace "cn.toside.music.mobile"
+    // 允许 Android AssetManager 直接零拷贝 mmap Hermes HBC 字节码包，避免每次冷启动整包 CPU inflate 解压
+    androidResources {
+        noCompress += ["bundle"]
+    }
     defaultConfig {
         applicationId "cn.toside.music.mobile"
         minSdkVersion rootProject.ext.minSdkVersion

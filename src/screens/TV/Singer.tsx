@@ -14,6 +14,7 @@ import Image from '@/components/common/Image'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { useSettingValue } from '@/store/setting/hook'
+import { usePlayerMusicInfo } from '@/store/player/hook'
 import { pushTVDetailScreen, pushTVPlayerScreen } from '@/navigation/navigation'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
@@ -68,6 +69,7 @@ const shuffleList = <T,>(items: T[]): T[] => {
 function TVSinger({ componentId, payload }: Props) {
   const palette = useTVTheme()
   const showTouchBack = !!useSettingValue('tv.showTouchBackButton')
+  const currentMusicInfo = usePlayerMusicInfo()
   const [resolvedSinger, setResolvedSinger] = useState<TVSingerDetail>(() => ({
     id: payload.id ?? '',
     source: payload.source ?? 'tx',
@@ -417,7 +419,11 @@ function TVSinger({ componentId, payload }: Props) {
           void tryFocusNewRow()
         })
       }
-    } catch { /* keep current */ } finally {
+    } catch {
+      if (mountedRef.current && songQueryKeyRef.current === queryKey) {
+        showTVToast('加载更多歌曲失败，请重试', { tone: 'warn' })
+      }
+    } finally {
       if (mountedRef.current && songQueryKeyRef.current === queryKey) setSongsLoadingMore(false)
     }
   }
@@ -432,7 +438,9 @@ function TVSinger({ componentId, payload }: Props) {
         await addListMusics(LIST_IDS.LOVE, [item], 'top')
         showTVToast('已收藏到「我的收藏」', { tone: 'love' })
       }
-    } catch { /* ignore */ }
+    } catch {
+      showTVToast('操作失败，请重试', { tone: 'warn' })
+    }
   }
 
   // 单击歌曲：仅将该首追加并播放，不把整张歌手歌单塞进播放列表
@@ -528,8 +536,17 @@ function TVSinger({ componentId, payload }: Props) {
     else if (top < y + margin) scroller.scrollTo({ y: Math.max(0, top - margin), animated: true })
   }, [albumCols])
 
+  const bioViewportHRef = useRef(0)
+  const bioContentHRef = useRef(0)
+  const [bioOverflow, setBioOverflow] = useState(false)
+
+  const syncBioOverflow = () => {
+    setBioOverflow(bioContentHRef.current > bioViewportHRef.current + 6)
+  }
+
   const scrollBio = (delta: number) => {
-    const next = Math.max(0, bioScrollYRef.current + delta)
+    const maxY = Math.max(0, bioContentHRef.current - bioViewportHRef.current)
+    const next = Math.max(0, Math.min(maxY, bioScrollYRef.current + delta))
     bioScrollYRef.current = next
     bioScrollRef.current?.scrollTo({ y: next, animated: true })
   }
@@ -837,10 +854,17 @@ function TVSinger({ componentId, payload }: Props) {
                 const selfHandle = getSongHandle(key) ?? undefined
                 const isLast = index === songs.length - 1
                 const isLoved = lovedIds.has(item.id)
+                const isPlayingRow = Boolean(currentMusicInfo.id && currentMusicInfo.id === item.id)
                 return (
                   <Focusable
                     ref={bindSongRef(key, index === 0) as any}
-                    style={[styles.songRow, { backgroundColor: palette.subtleBg, borderColor: palette.isLight ? palette.line : 'transparent' }]}
+                    style={[
+                      styles.songRow,
+                      {
+                        backgroundColor: isPlayingRow ? palette.accentBg : palette.subtleBg,
+                        borderColor: isPlayingRow ? palette.accentBorder : (palette.isLight ? palette.line : 'transparent'),
+                      },
+                    ]}
                     focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
                     onTVFocusChange={focused => {
                       if (focused) {
@@ -861,17 +885,21 @@ function TVSinger({ componentId, payload }: Props) {
                         <View style={styles.colIndexWrap}>
                           <TVText
                             variant="caption"
-                            color={isLoved ? (focused ? '#EF4444' : '#FF5B5B') : (focused ? palette.focusSurfaceAccent : palette.dimText)}
+                            color={isPlayingRow
+                              ? (focused ? palette.focusSurfaceAccent : palette.accentText)
+                              : isLoved
+                                ? (focused ? '#EF4444' : '#FF5B5B')
+                                : (focused ? palette.focusSurfaceAccent : palette.dimText)}
                             style={styles.indexText}
                             numberOfLines={1}
                           >
-                            {isLoved ? '♥' : String(index + 1).padStart(2, '0')}
+                            {isPlayingRow ? '▶' : (isLoved ? '♥' : String(index + 1).padStart(2, '0'))}
                           </TVText>
                         </View>
                         <TVText
                           variant="body"
-                          color={focused ? palette.focusSurfaceText : palette.text}
-                          style={[styles.colSong, styles.songName, focused ? styles.songNameFocused : null]}
+                          color={focused ? palette.focusSurfaceText : (isPlayingRow ? palette.accentText : palette.text)}
+                          style={[styles.colSong, styles.songName, focused || isPlayingRow ? styles.songNameFocused : null]}
                           numberOfLines={1}
                         >
                           {item.name}
@@ -951,7 +979,7 @@ function TVSinger({ componentId, payload }: Props) {
                       cardWidth={albumCardWidth}
                       tint={index % 2 ? tvColors.purple : tvColors.primary}
                       coverFallback="music"
-                      onFocus={() => { revealAlbumRow(album.id, index) }}
+                      onTVFocusChange={focused => { if (focused) revealAlbumRow(album.id, index) }}
                       onLayout={e => { albumBoxes.current[album.id] = { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height } }}
                       onPress={() => { openAlbumDetail(album) }}
                       nextFocusUp={row === 0 ? (tabAlbumsHandle ?? selfHandle) : (getAlbumHandle(upId) ?? undefined)}
@@ -969,7 +997,15 @@ function TVSinger({ componentId, payload }: Props) {
             <ScrollView
               ref={bioScrollRef}
               style={styles.bioScroll}
-              showsVerticalScrollIndicator
+              showsVerticalScrollIndicator={bioOverflow}
+              onLayout={e => {
+                bioViewportHRef.current = e.nativeEvent.layout.height
+                syncBioOverflow()
+              }}
+              onContentSizeChange={(_, h) => {
+                bioContentHRef.current = h
+                syncBioOverflow()
+              }}
               onScroll={e => { bioScrollYRef.current = e.nativeEvent.contentOffset.y }}
               scrollEventThrottle={16}
               contentContainerStyle={styles.bioContent}
@@ -979,30 +1015,32 @@ function TVSinger({ componentId, payload }: Props) {
                 {resolvedSinger.bio || '该歌手暂无详细简介信息。'}
               </TVText>
             </ScrollView>
-            <View style={styles.bioControls}>
-              <TVButton
-                ref={bindBioUpRef as any}
-                label="↑ 向上翻页"
-                tone="ghost"
-                style={styles.bioBtn}
-                onPress={() => { scrollBio(-tvSize(180)) }}
-                nextFocusUp={tabBioHandle ?? bioUpHandle}
-                nextFocusLeft={bioUpHandle}
-                nextFocusRight={bioDownHandle}
-                nextFocusDown={bioUpHandle}
-              />
-              <TVButton
-                ref={bindBioDownRef as any}
-                label="↓ 向下翻页"
-                tone="dark"
-                style={styles.bioBtn}
-                onPress={() => { scrollBio(tvSize(180)) }}
-                nextFocusUp={tabBioHandle ?? bioDownHandle}
-                nextFocusLeft={bioUpHandle}
-                nextFocusRight={bioDownHandle}
-                nextFocusDown={bioDownHandle}
-              />
-            </View>
+            {bioOverflow ? (
+              <View style={styles.bioControls}>
+                <TVButton
+                  ref={bindBioUpRef as any}
+                  label="↑ 向上翻页"
+                  tone="ghost"
+                  style={styles.bioBtn}
+                  onPress={() => { scrollBio(-tvSize(180)) }}
+                  nextFocusUp={tabBioHandle ?? bioUpHandle}
+                  nextFocusLeft={bioUpHandle}
+                  nextFocusRight={bioDownHandle}
+                  nextFocusDown={bioUpHandle}
+                />
+                <TVButton
+                  ref={bindBioDownRef as any}
+                  label="↓ 向下翻页"
+                  tone="dark"
+                  style={styles.bioBtn}
+                  onPress={() => { scrollBio(tvSize(180)) }}
+                  nextFocusUp={tabBioHandle ?? bioDownHandle}
+                  nextFocusLeft={bioUpHandle}
+                  nextFocusRight={bioDownHandle}
+                  nextFocusDown={bioDownHandle}
+                />
+              </View>
+            ) : null}
           </View>
         )}
       </TVGlassPanel>

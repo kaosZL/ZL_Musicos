@@ -41,7 +41,9 @@ export const updateSetting = (setting: Partial<LX.AppSetting>) => {
 }
 
 export const setLanguage = (locale: Parameters<typeof applyLanguage>[0]) => {
-  updateSetting({ 'common.langId': locale })
+  if (settingState.setting['common.langId'] !== locale) {
+    updateSetting({ 'common.langId': locale })
+  }
   global.state_event.languageChanged(locale)
   requestAnimationFrame(() => {
     applyLanguage(locale)
