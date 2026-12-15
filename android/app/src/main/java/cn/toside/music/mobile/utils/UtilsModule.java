@@ -185,9 +185,9 @@ public class UtilsModule extends ReactContextBaseJavaModule {
       public void execute(NativeViewHierarchyManager nativeViewHierarchyManager) {
         try {
           View view = nativeViewHierarchyManager.resolveView(reactTag);
-          view.setFocusable(true);
-          view.setFocusableInTouchMode(true);
-          view.requestFocus();
+          if (!view.isFocusable()) view.setFocusable(true);
+          if (!view.isFocusableInTouchMode()) view.setFocusableInTouchMode(true);
+          if (!view.isFocused()) view.requestFocus();
         } catch (Exception e) {
           Log.w("Utils", "requestTVFocus failed: " + reactTag, e);
         }

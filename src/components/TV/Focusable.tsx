@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, us
 import { Pressable, type NativeSyntheticEvent, type PressableProps, type StyleProp, type TargetedEvent, type ViewStyle } from 'react-native'
 import { tvColors, tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
-import { notifyTVTargetFocused, registerTVFocusTarget, subscribeTVTargetFocusState, TVFocusActiveContext, TVFocusScopeContext, unregisterTVFocusTarget, updateTVFocusTarget } from './tvFocusManager'
+import { notifyTVTargetBlurred, notifyTVTargetFocused, registerTVFocusTarget, subscribeTVTargetFocusState, TVFocusActiveContext, TVFocusScopeContext, unregisterTVFocusTarget, updateTVFocusTarget } from './tvFocusManager'
 
 export interface FocusableProps extends Omit<PressableProps, 'children'> {
   children?: ReactNode | ((focused: boolean) => ReactNode)
@@ -98,12 +98,13 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
   }, [])
 
   const handleFocus = useCallback((event: FocusEvent) => {
+    if (targetIdRef.current && !notifyTVTargetFocused(targetIdRef.current)) return
     setTVFocused(true)
-    if (targetIdRef.current) notifyTVTargetFocused(targetIdRef.current)
     onFocus?.(event)
   }, [onFocus, setTVFocused])
 
   const handleBlur = useCallback((event: FocusEvent) => {
+    if (targetIdRef.current && !notifyTVTargetBlurred(targetIdRef.current)) return
     setTVFocused(false)
     onBlur?.(event)
   }, [onBlur, setTVFocused])

@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useRef, type ComponentProps, type ComponentRef, type MutableRefObject } from 'react'
+import { forwardRef, memo, useCallback, useEffect, useRef, type ComponentProps, type ComponentRef, type MutableRefObject } from 'react'
 import { View, findNodeHandle, useWindowDimensions, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image from '@/components/common/Image'
 import Focusable from './Focusable'
@@ -61,19 +61,29 @@ const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'childr
     {...props}
   >
     {focused => (
-      <TVText
-        variant="body"
-        numberOfLines={1}
-        allowFontScaling={false}
-        style={[
-          styles.tabText,
-          { color: focused ? palette.focusText : (active ? palette.text : palette.tabInactiveText) },
-          active ? styles.tabTextActive : null,
-          focused ? styles.tabTextFocused : null,
-        ]}
-      >
-        {item.label}
-      </TVText>
+      <>
+        <TVText
+          variant="body"
+          numberOfLines={1}
+          allowFontScaling={false}
+          style={[
+            styles.tabText,
+            { color: focused ? palette.focusText : (active ? palette.text : palette.tabInactiveText) },
+            active ? styles.tabTextActive : null,
+            focused ? styles.tabTextFocused : null,
+          ]}
+        >
+          {item.label}
+        </TVText>
+        {/* 底部极细指示条：光标移到其他未确认栏目时，一眼分辨「当前显示页」与「遥控光标悬停项」 */}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.tabActiveIndicator,
+            { backgroundColor: palette.accent, opacity: active && !focused ? 1 : 0 },
+          ]}
+        />
+      </>
     )}
   </Focusable>
 ))
@@ -109,14 +119,47 @@ const TVTopTabs = ({
   const iconOnlyNowPlaying = screenWidth < 860
   const hideBrandForBack = !!backComponentId && showTouchBack && screenWidth < 900
   const tabRefs = useRef<Record<string, TabNode>>({})
+  const tabRefCallbacks = useRef<Record<string, (node: TabNode) => void>>({})
+  const activeIdRef = useRef(activeId)
+  activeIdRef.current = activeId
+  const activeTabRefRef = useRef(activeTabRef)
+  activeTabRefRef.current = activeTabRef
+  const tabRefsMapRef = useRef(tabRefsMap)
+  tabRefsMapRef.current = tabRefsMap
+  const onActiveTabReadyRef = useRef(onActiveTabReady)
+  onActiveTabReadyRef.current = onActiveTabReady
   const nowPlayingRef = useRef<TabNode>(null)
   const readyNowPlayingRef = useRef<TabNode>(null)
-  // 已通知过 onActiveTabReady 的节点，用于去重。
-  // 下面的 ref 是内联函数，React 每次提交都会先以 null、再以节点调用它；
-  // 若无条件通知，onActiveTabReady（各屏传的都是 queueFocusRefresh）就会
-  // setState → 再渲染 → 再通知，形成每帧一次的重渲染死循环，
-  // 整个 TV 界面发滞、遥控器换焦点明显变慢。
+  // 已通知过 onActiveTabReady 的节点，用于去重，配合稳定缓存的 ref 回调彻底避免重渲染抖动。
   const readyNodeRef = useRef<TabNode>(null)
+
+  const getTabRefCallback = useCallback((id: string) => {
+    let cb = tabRefCallbacks.current[id]
+    if (!cb) {
+      cb = (node: TabNode) => {
+        tabRefs.current[id] = node
+        if (tabRefsMapRef.current) tabRefsMapRef.current.current[id] = node
+        if (activeIdRef.current === id && activeTabRefRef.current) {
+          activeTabRefRef.current.current = node
+          if (node && readyNodeRef.current !== node) {
+            readyNodeRef.current = node
+            onActiveTabReadyRef.current?.()
+          }
+        }
+      }
+      tabRefCallbacks.current[id] = cb
+    }
+    return cb
+  }, [])
+
+  const bindNowPlayingRef = useCallback((node: TabNode) => {
+    nowPlayingRef.current = node
+    if (tabRefsMapRef.current) tabRefsMapRef.current.current.__nowPlaying__ = node
+    if (node && readyNowPlayingRef.current !== node) {
+      readyNowPlayingRef.current = node
+      onActiveTabReadyRef.current?.()
+    }
+  }, [])
   const activeIndex = Math.max(0, items.findIndex(item => item.id === activeId))
   useEffect(() => {
     if (!activeTabRef) return
@@ -171,18 +214,7 @@ const TVTopTabs = ({
               compact={compactNav}
               disablePressBlur={disablePressBlur}
               palette={palette}
-              ref={(node: TabNode) => {
-                tabRefs.current[item.id] = node
-                if (tabRefsMap) tabRefsMap.current[item.id] = node
-                if (isActive && activeTabRef) {
-                  activeTabRef.current = node
-                  // 只在节点真正变化时通知一次，避免上面说明的重渲染死循环
-                  if (node && readyNodeRef.current !== node) {
-                    readyNodeRef.current = node
-                    onActiveTabReady?.()
-                  }
-                }
-              }}
+              ref={getTabRefCallback(item.id) as any}
               item={item}
               hasTVPreferredFocus={hasTVPreferredFocus && index === activeIndex}
               tvPreferredFallback={Boolean(jsPreferredActiveTab && isActive)}
@@ -199,14 +231,7 @@ const TVTopTabs = ({
         })}
         {showNowPlayingPill ? (
           <Focusable
-            ref={(node: TabNode) => {
-              nowPlayingRef.current = node
-              if (tabRefsMap) tabRefsMap.current.__nowPlaying__ = node
-              if (node && readyNowPlayingRef.current !== node) {
-                readyNowPlayingRef.current = node
-                onActiveTabReady?.()
-              }
-            }}
+            ref={bindNowPlayingRef as any}
             style={[
               styles.nowPlayingPill,
               compactNowPlaying ? styles.nowPlayingPillCompact : null,
@@ -301,6 +326,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     gap: tvSize(4),
   },
   tab: {
+    position: 'relative',
     height: tvSize(46),
     paddingHorizontal: tvSize(14),
     borderRadius: tvTokens.radiusPill,
@@ -308,6 +334,13 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: 'transparent',
+  },
+  tabActiveIndicator: {
+    position: 'absolute',
+    bottom: tvSize(4),
+    width: tvSize(18),
+    height: 3,
+    borderRadius: 999,
   },
   tabCompact: {
     paddingHorizontal: tvSize(9),

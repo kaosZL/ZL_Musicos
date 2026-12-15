@@ -42,6 +42,7 @@ const nativeHandleIndex = new Map<number, FocusTarget>()
 const focusListeners = new Map<number, FocusStateListener>()
 let activeTargetId: number | null = null
 let activeScopeId: string | null = null
+let lastProgrammaticFocusAt = 0
 let fallbackTimer: ReturnType<typeof setTimeout> | null = null
 let nextTargetId = 1
 
@@ -103,6 +104,7 @@ export const blurActiveTVTarget = clearActiveTarget
 const setActiveTarget = (target: FocusTarget) => {
   if (activeTargetId && activeTargetId !== target.id) emitFocusState(activeTargetId, false)
   activeTargetId = target.id
+  lastProgrammaticFocusAt = Date.now()
   emitFocusState(target.id, true)
   requestNativeFocus(target)
 }
@@ -320,10 +322,27 @@ export const unregisterTVFocusTarget = (id: number) => {
   if (activeTargetId === id) activeTargetId = null
 }
 
-export const notifyTVTargetFocused = (id: number) => {
+// 慢速 Android TV 上 requestTVFocus 的异步 onFocus 回声可能在 50~180ms 后才跨桥回到 JS；
+// 此时若用户已连续按下方向键切到下一个目标，旧回声不得把焦点倒拽回去
+const STALE_NATIVE_FOCUS_ECHO_MS = 250
+
+export const notifyTVTargetFocused = (id: number): boolean => {
+  if (activeTargetId === id) return true
+  if (activeTargetId !== null && Date.now() - lastProgrammaticFocusAt < STALE_NATIVE_FOCUS_ECHO_MS) {
+    return false
+  }
   if (activeTargetId && activeTargetId !== id) emitFocusState(activeTargetId, false)
   activeTargetId = id
   emitFocusState(id, true)
+  return true
+}
+
+/** 拦截快速往返按键时旧 requestTVFocus 延迟回传的 onBlur 回声，避免刚切回的当前目标焦点框闪灭 */
+export const notifyTVTargetBlurred = (id: number): boolean => {
+  if (activeTargetId === id && Date.now() - lastProgrammaticFocusAt < STALE_NATIVE_FOCUS_ECHO_MS) {
+    return false
+  }
+  return true
 }
 
 export const subscribeTVTargetFocusState = (id: number, listener: FocusStateListener) => {
@@ -384,20 +403,49 @@ export const scheduleTVInitialFocus = () => {
 let moveInFlight = false
 let queuedMoveDirection: Direction | null = null
 
+/**
+ * 同步零定时器 O(1) 显式邻居快路径：
+ * 命中显式 nextFocus* 或自锁边界时直接返回 boolean，完全跳过 async Promise.race 与 650ms 原生 Timing 定时器创建；
+ * 返回 null 表示需要走异步 measureTargets 空间回退。
+ */
+const tryMoveTVFocusSync = (direction: Direction): boolean | null => {
+  const currentActive = activeTargetId ? targets.get(activeTargetId) ?? null : null
+  if (!currentActive?.active || (activeScopeId && currentActive.scopeId !== activeScopeId)) {
+    return null
+  }
+  const explicitHandle = getExplicitNextFocusHandle(currentActive, direction)
+  if (!explicitHandle) return null
+  if (explicitHandle === getNativeHandle(currentActive)) return false
+  const directTarget = findScopedTargetByHandle(explicitHandle)
+  if (directTarget?.ref) {
+    setActiveTarget(directTarget)
+    return true
+  }
+  return null
+}
+
 export const moveTVFocus = async(direction: Direction): Promise<boolean> => {
+  if (!moveInFlight) {
+    const syncResult = tryMoveTVFocusSync(direction)
+    if (syncResult !== null) return syncResult
+  }
   if (moveInFlight) {
     queuedMoveDirection = direction
     return false
   }
   moveInFlight = true
+  let watchdogTimer: ReturnType<typeof setTimeout> | null = null
   try {
     // 总看门狗：即便某个环节意外挂起（measure 超时之外的路径），moveInFlight 也必须
     // 在有限时间内复位，否则一次卡顿就演变成「焦点永久死锁、重启才能恢复」
     return await Promise.race([
       moveTVFocusInner(direction),
-      new Promise<boolean>(resolve => setTimeout(() => { resolve(false) }, 650)),
+      new Promise<boolean>(resolve => {
+        watchdogTimer = setTimeout(() => { resolve(false) }, 650)
+      }),
     ])
   } finally {
+    if (watchdogTimer) clearTimeout(watchdogTimer)
     // eslint-disable-next-line require-atomic-updates
     moveInFlight = false
     if (queuedMoveDirection) {
@@ -409,22 +457,8 @@ export const moveTVFocus = async(direction: Direction): Promise<boolean> => {
 }
 
 const moveTVFocusInner = async(direction: Direction) => {
-  // O(1) 显式邻居快路径（v1.9.34 根治真机顶栏切换卡数秒）：
-  // 顶栏 Tab 与绝大多数按钮均已声明显式 nextFocusUp/Down/Left/Right；
-  // 优先同步直查已注册的显式邻居，跳过对全屏 50+ 节点的 measureInWindow 跨桥测量往返，
-  // 杜绝任意一个刚挂载/卸载的卡片无回调触发 900ms 全队列超时阻塞。
-  const currentActive = activeTargetId ? targets.get(activeTargetId) ?? null : null
-  if (currentActive?.active && (!activeScopeId || currentActive.scopeId === activeScopeId)) {
-    const explicitHandle = getExplicitNextFocusHandle(currentActive, direction)
-    if (explicitHandle) {
-      if (explicitHandle === getNativeHandle(currentActive)) return false
-      const directTarget = findScopedTargetByHandle(explicitHandle)
-      if (directTarget?.ref) {
-        setActiveTarget(directTarget)
-        return true
-      }
-    }
-  }
+  const syncResult = tryMoveTVFocusSync(direction)
+  if (syncResult !== null) return syncResult
 
   const measured = await measureTargets()
   const active = getActiveTarget(measured)
