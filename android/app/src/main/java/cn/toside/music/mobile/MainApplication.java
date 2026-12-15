@@ -1,7 +1,13 @@
 package cn.toside.music.mobile;
 
+import androidx.annotation.Nullable;
+import com.facebook.imagepipeline.core.ImagePipelineConfig;
 import com.facebook.react.PackageList;
+import com.facebook.react.bridge.NativeModule;
+import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.flipper.ReactNativeFlipper;
+import com.facebook.react.modules.fresco.FrescoModule;
+import com.facebook.react.shell.MainReactPackage;
 import com.reactnativenavigation.NavigationApplication;
 import com.facebook.react.ReactNativeHost;
 import com.facebook.react.ReactPackage;
@@ -28,6 +34,25 @@ public class MainApplication extends NavigationApplication {
         protected List<ReactPackage> getPackages() {
           @SuppressWarnings("UnnecessaryLocalVariable")
           List<ReactPackage> packages = new PackageList(this).getPackages();
+          for (int i = 0; i < packages.size(); i++) {
+            if (packages.get(i) instanceof MainReactPackage) {
+              packages.set(i, new MainReactPackage() {
+                @Override
+                public @Nullable NativeModule getModule(String name, ReactApplicationContext context) {
+                  if (FrescoModule.NAME.equals(name) && !FrescoModule.hasBeenInitialized()) {
+                    // RN 0.73 默认 setDownsampleEnabled(false)，导致 resizeMethod="resize" 仅对 JPEG 生效而忽略 PNG/WebP；
+                    // 复用官方 getDefaultConfigBuilder 完整保留 ReactOkHttpNetworkFetcher（headers/User-Agent）与 CookieJar。
+                    ImagePipelineConfig config = FrescoModule.getDefaultConfigBuilder(context)
+                      .setDownsampleEnabled(true)
+                      .build();
+                    return new FrescoModule(context, true, config);
+                  }
+                  return super.getModule(name, context);
+                }
+              });
+              break;
+            }
+          }
           // Packages that cannot be autolinked yet can be added manually here, for example:
           // packages.add(new MyReactNativePackage());
           packages.add(new CachePackage());

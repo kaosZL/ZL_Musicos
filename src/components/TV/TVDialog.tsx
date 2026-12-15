@@ -378,7 +378,7 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
           showsVerticalScrollIndicator={false}
           onLayout={e => { gridViewportHRef.current = e.nativeEvent.layout.height }}
           onScroll={e => { gridScrollYRef.current = e.nativeEvent.contentOffset.y }}
-          scrollEventThrottle={16}
+          scrollEventThrottle={80}
         >
           {bodyRows.map((row, rowIdx) => (
             <View
@@ -430,7 +430,7 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
                     syncMsgCanScroll()
                   }}
                   onScroll={e => { msgScrollYRef.current = e.nativeEvent.contentOffset.y }}
-                  scrollEventThrottle={16}
+                  scrollEventThrottle={80}
                 >
                   <TVText variant="caption" color={palette.subtext} style={styles.message}>{message}</TVText>
                 </ScrollView>

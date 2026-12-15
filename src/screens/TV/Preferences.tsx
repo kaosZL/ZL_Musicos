@@ -499,53 +499,98 @@ function TVPreferences({
     return callback
   }
 
-  const bindThemePillRef = (mode: TVThemeMode) => (node: FocusNode) => {
-    themePillRefs.current[mode] = node
-    if (!node) return
-    if (mode === themeMode || (!themePillRefs.current[themeMode] && mode === 'dark')) {
-      primaryFocusCbRef.current?.(node)
-    }
-    if (notifiedThemePills.current[mode] !== node) {
-      notifiedThemePills.current[mode] = node
-      queueFocusRefresh()
-    }
-  }
+  const pillRefCallbacks = useRef<Record<string, (node: FocusNode) => void>>({})
+  const themeModeRef = useRef(themeMode)
+  themeModeRef.current = themeMode
 
-  const bindPerfPillRef = (mode: TVPerformanceMode) => (node: FocusNode) => {
-    perfPillRefs.current[mode] = node
-    if (!node) return
-    if (notifiedPerfPills.current[mode] !== node) {
-      notifiedPerfPills.current[mode] = node
-      queueFocusRefresh()
+  const bindThemePillRef = useCallback((mode: TVThemeMode) => {
+    const key = `theme_${mode}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        themePillRefs.current[mode] = node
+        if (!node) return
+        const curMode = themeModeRef.current
+        if (mode === curMode || (!themePillRefs.current[curMode] && mode === 'dark')) {
+          primaryFocusCbRef.current?.(node)
+        }
+        if (notifiedThemePills.current[mode] !== node) {
+          notifiedThemePills.current[mode] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
     }
-  }
+    return cb
+  }, [queueFocusRefresh])
 
-  const bindStartupPillRef = (tab: TVStartupTab) => (node: FocusNode) => {
-    startupPillRefs.current[tab] = node
-    if (!node) return
-    if (notifiedStartupPills.current[tab] !== node) {
-      notifiedStartupPills.current[tab] = node
-      queueFocusRefresh()
+  const bindPerfPillRef = useCallback((mode: TVPerformanceMode) => {
+    const key = `perf_${mode}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        perfPillRefs.current[mode] = node
+        if (!node) return
+        if (notifiedPerfPills.current[mode] !== node) {
+          notifiedPerfPills.current[mode] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
     }
-  }
+    return cb
+  }, [queueFocusRefresh])
 
-  const bindLyricSizePillRef = (size: TVFullscreenLyricSize) => (node: FocusNode) => {
-    lyricSizePillRefs.current[size] = node
-    if (!node) return
-    if (notifiedLyricSizePills.current[size] !== node) {
-      notifiedLyricSizePills.current[size] = node
-      queueFocusRefresh()
+  const bindStartupPillRef = useCallback((tab: TVStartupTab) => {
+    const key = `startup_${tab}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        startupPillRefs.current[tab] = node
+        if (!node) return
+        if (notifiedStartupPills.current[tab] !== node) {
+          notifiedStartupPills.current[tab] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
     }
-  }
+    return cb
+  }, [queueFocusRefresh])
 
-  const bindQuickSlotPillRef = (slotIndex: number) => (node: FocusNode) => {
-    quickSlotPillRefs.current[slotIndex] = node
-    if (!node) return
-    if (notifiedQuickSlotPills.current[slotIndex] !== node) {
-      notifiedQuickSlotPills.current[slotIndex] = node
-      queueFocusRefresh()
+  const bindLyricSizePillRef = useCallback((size: TVFullscreenLyricSize) => {
+    const key = `lyric_${size}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        lyricSizePillRefs.current[size] = node
+        if (!node) return
+        if (notifiedLyricSizePills.current[size] !== node) {
+          notifiedLyricSizePills.current[size] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
     }
-  }
+    return cb
+  }, [queueFocusRefresh])
+
+  const bindQuickSlotPillRef = useCallback((slotIndex: number) => {
+    const key = `quick_${slotIndex}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        quickSlotPillRefs.current[slotIndex] = node
+        if (!node) return
+        if (notifiedQuickSlotPills.current[slotIndex] !== node) {
+          notifiedQuickSlotPills.current[slotIndex] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
+    }
+    return cb
+  }, [queueFocusRefresh])
 
   const firstRowDownHandle = getThemePillHandle(themeMode) ?? getThemePillHandle('dark') ?? undefined
   const activeSystemHint = themeMode === 'system'

@@ -45,7 +45,7 @@ import { isDisplayLyric } from './lyricFilter'
 import { buildLyricWindow } from './playerLyrics'
 import { resolveTVFallbackLyricText } from './playerLyricStyle'
 import { buildAuroraPalette } from './playerAurora'
-import { parseLxLyric, resolveLineWordTokens } from './playerWordLyrics'
+import { parseLxLyric, resolveLineWordTokens, type ParsedWordLine } from './playerWordLyrics'
 import { buildPlayerLayout } from './playerLayout'
 import { usePlayerControlDeck } from './usePlayerControlDeck'
 import { useTVFetchedMusicList } from './useTVFetchedMusicList'
@@ -113,12 +113,134 @@ const TVPlayerLiveDock = memo(({
 })
 
 
+/** 独立订阅歌词行与歌词加载状态的叶子舞台：切句（约 2~4s/次）时不再重渲染整棵 TVPlayer 根组件与底栏 */
+const TVPlayerLiveLyricStage = memo(({
+  mode,
+  trackId,
+  parsedWordLines,
+  windowNeighbors = 2,
+  isSmoothMode,
+  isPlay,
+  playbackRate,
+  isLight,
+  glowColor,
+  metrics,
+}: {
+  mode: 'split' | 'fullscreen'
+  trackId: string
+  parsedWordLines: ParsedWordLine[]
+  windowNeighbors?: number
+  isSmoothMode: boolean
+  isPlay: boolean
+  playbackRate: number
+  isLight: boolean
+  glowColor: string
+  metrics: TVLyricStageMetrics
+}) => {
+  const lyricPlay = useLrcPlay()
+  const lyricLines = useLrcSet()
+  const lyricStatus = useTVLyricStatus(trackId)
+  const activeLyricIndex = lyricPlay.line >= 0 && lyricPlay.line < lyricLines.length ? lyricPlay.line : -1
+  const fallbackLyric = useMemo(() => resolveTVFallbackLyricText({
+    hasTrack: Boolean(trackId),
+    activeLineText: lyricPlay.text,
+    hasDisplayableActiveLine: isDisplayLyric(lyricPlay.text),
+    lyricStatus,
+    hasLoadedLyricLines: lyricLines.length > 0,
+    chooseSongFirstText: tvText.chooseSongFirst,
+  }), [lyricLines.length, lyricPlay.text, lyricStatus, trackId])
+  const rows = useMemo(
+    () => buildLyricWindow(lyricLines, activeLyricIndex, fallbackLyric, windowNeighbors),
+    [activeLyricIndex, fallbackLyric, lyricLines, windowNeighbors],
+  )
+  const activeWordTokens = useMemo(() => {
+    if (isSmoothMode) return []
+    const activeRow = rows.find(row => row.active) ?? null
+    if (!activeRow || activeRow.key === 'fallback' || typeof activeRow.timeMs !== 'number') {
+      return []
+    }
+    return resolveLineWordTokens({
+      parsedWordLines,
+      lineTimeMs: activeRow.timeMs,
+      nextLineTimeMs: activeRow.nextTimeMs,
+      text: activeRow.text,
+    }).tokens
+  }, [isSmoothMode, parsedWordLines, rows])
+
+  return (
+    <TVLyricStage
+      mode={mode}
+      trackId={trackId}
+      rows={rows}
+      activeWordTokens={activeWordTokens}
+      enableKaraoke={!isSmoothMode}
+      smoothMode={isSmoothMode}
+      isPlay={isPlay}
+      playbackRate={playbackRate}
+      isLight={isLight}
+      glowColor={glowColor}
+      metrics={metrics}
+    />
+  )
+})
+
+/** 仅在队列抽屉打开时挂载的叶子包装：抽屉关闭时 TVPlayer 根节点零队列/歌单列表订阅 */
+const TVPlayerLiveQueueDrawer = memo(({
+  componentId,
+  currentMusicId,
+  playModeLabel,
+  onManageItem,
+  onOpenSonglistPicker,
+  onOpenClearQueueConfirm,
+  onClose,
+}: {
+  componentId: string
+  currentMusicId?: string | null
+  playModeLabel: string
+  onManageItem: (item: LX.Music.MusicInfo) => void
+  onOpenSonglistPicker: (items: LX.Music.MusicInfo[], title: string) => Promise<void>
+  onOpenClearQueueConfirm: (count: number) => void
+  onClose: () => void
+}) => {
+  const queueList = useTVFetchedMusicList()
+  const myLists = useMyList()
+  const queueSourceName = useMemo(
+    () => myLists.find(l => l.id === listState.tempListMeta.id)?.name ?? null,
+    [myLists],
+  )
+  const handlePlayQueueIndex = useCallback((index: number) => {
+    if (!queueList[index]) return
+    void playList(LIST_IDS.TEMP, index)
+  }, [queueList])
+  const handleSaveAllQueue = useCallback(() => {
+    void onOpenSonglistPicker(queueList, `播放列表全部 ${queueList.length} 首`)
+  }, [onOpenSonglistPicker, queueList])
+  const handleClearAllQueue = useCallback(() => {
+    onOpenClearQueueConfirm(queueList.length)
+  }, [onOpenClearQueueConfirm, queueList.length])
+
+  return (
+    <TVPlayerQueueDrawer
+      visible
+      componentId={componentId}
+      queue={queueList}
+      currentMusicId={currentMusicId}
+      playModeLabel={playModeLabel}
+      queueSourceName={queueSourceName}
+      onPlayIndex={handlePlayQueueIndex}
+      onManageItem={onManageItem}
+      onSaveAll={handleSaveAllQueue}
+      onClearAll={handleClearAllQueue}
+      onClose={onClose}
+    />
+  )
+})
+
+
 function TVPlayer({ componentId }: { componentId: string }) {
   const musicInfo = usePlayerMusicInfo()
   const playMusicInfo = usePlayMusicInfo()
   const isPlay = useIsPlay()
-  const lyricPlay = useLrcPlay()
-  const lyricLines = useLrcSet()
   const apiSource = useSettingValue('common.apiSource')
   const playMode = useSettingValue('player.togglePlayMethod')
   const playQualitySetting = useSettingValue('player.playQuality')
@@ -142,9 +264,6 @@ function TVPlayer({ componentId }: { componentId: string }) {
   }, [fullscreenLyricSize])
   const userApiList = useUserApiList()
   const apiStatus = useStatus()
-  const queueList = useTVFetchedMusicList()
-  const myLists = useMyList()
-  const queueSourceName = myLists.find(l => l.id === listState.tempListMeta.id)?.name ?? null
   const [queueDrawerOpen, setQueueDrawerOpen] = useState(false)
   const [lovedIds, setLovedIds] = useState<Set<string>>(() => new Set())
   const loveBusyRef = useRef(false)
@@ -327,42 +446,6 @@ function TVPlayer({ componentId }: { componentId: string }) {
     return () => { unregisterTVPlayerScope(componentId) }
   }, [componentId])
 
-  const lyricStatus = useTVLyricStatus(musicInfo.id)
-  const activeLyricIndex = lyricPlay.line >= 0 && lyricPlay.line < lyricLines.length ? lyricPlay.line : -1
-  const fallbackLyric = useMemo(() => resolveTVFallbackLyricText({
-    hasTrack: Boolean(musicInfo.id),
-    activeLineText: lyricPlay.text,
-    hasDisplayableActiveLine: isDisplayLyric(lyricPlay.text),
-    lyricStatus,
-    hasLoadedLyricLines: lyricLines.length > 0,
-    chooseSongFirstText: tvText.chooseSongFirst,
-  }), [lyricLines.length, lyricPlay.text, lyricStatus, musicInfo.id])
-  const displayLyrics = useMemo(
-    () => buildLyricWindow(lyricLines, activeLyricIndex, fallbackLyric),
-    [activeLyricIndex, fallbackLyric, lyricLines],
-  )
-  const fsDisplayLyrics = useMemo(
-    () => (fsLyricMetrics.windowNeighbors === 2
-      ? displayLyrics
-      : buildLyricWindow(lyricLines, activeLyricIndex, fallbackLyric, fsLyricMetrics.windowNeighbors)),
-    [activeLyricIndex, displayLyrics, fallbackLyric, fsLyricMetrics.windowNeighbors, lyricLines],
-  )
-  const activeDisplayRow = useMemo(
-    () => displayLyrics.find(row => row.active) ?? null,
-    [displayLyrics],
-  )
-  const activeWordTokens = useMemo(() => {
-    if (isSmoothMode || !activeDisplayRow || activeDisplayRow.key === 'fallback' || typeof activeDisplayRow.timeMs !== 'number') {
-      return []
-    }
-    return resolveLineWordTokens({
-      parsedWordLines,
-      lineTimeMs: activeDisplayRow.timeMs,
-      nextLineTimeMs: activeDisplayRow.nextTimeMs,
-      text: activeDisplayRow.text,
-    }).tokens
-  }, [activeDisplayRow, isSmoothMode, parsedWordLines])
-
   const splitLyricStageMetrics = useMemo<TVLyricStageMetrics>(() => ({
     activeFontSize: appleLayout.lyricTextActive.fontSize,
     activeLineHeight: appleLayout.lyricTextActive.lineHeight,
@@ -458,11 +541,6 @@ function TVPlayer({ componentId }: { componentId: string }) {
     })
   }, [queueFocus.ref])
 
-  const handlePlayQueueIndex = useCallback((index: number) => {
-    if (!queueList[index]) return
-    void playList(LIST_IDS.TEMP, index)
-  }, [queueList])
-
   const handleManageQueueItem = useCallback((item: LX.Music.MusicInfo) => {
     openTrackActionMenu(item, '播放页列表', () => { setQueueDrawerOpen(false) })
   }, [openTrackActionMenu])
@@ -519,14 +597,6 @@ function TVPlayer({ componentId }: { componentId: string }) {
   const handleLyricLongPress = useCallback(() => {
     setFullscreenLyrics(true)
   }, [setFullscreenLyrics])
-
-  const handleSaveAllQueue = useCallback(() => {
-    void openSonglistPicker(queueList, `播放列表全部 ${queueList.length} 首`)
-  }, [openSonglistPicker, queueList])
-
-  const handleClearAllQueue = useCallback(() => {
-    openClearQueueConfirm(queueList.length)
-  }, [openClearQueueConfirm, queueList.length])
 
   const handleDialogDismiss = useCallback(() => {
     handleDismissDialog(localDialog)
@@ -643,13 +713,11 @@ function TVPlayer({ componentId }: { componentId: string }) {
                 nextFocusLeft={showControls ? prevFocus.getNodeHandle() ?? lyricSelfHandle : lyricSelfHandle}
                 nextFocusRight={showControls ? nextFocus.getNodeHandle() ?? lyricSelfHandle : lyricSelfHandle}
               >
-                <TVLyricStage
+                <TVPlayerLiveLyricStage
                   mode="split"
                   trackId={musicInfo.id ?? ''}
-                  rows={displayLyrics}
-                  activeWordTokens={activeWordTokens}
-                  enableKaraoke={!isSmoothMode}
-                  smoothMode={isSmoothMode}
+                  parsedWordLines={parsedWordLines}
+                  isSmoothMode={isSmoothMode}
                   isPlay={isPlay}
                   playbackRate={playbackRate}
                   isLight={isLightTheme}
@@ -711,13 +779,12 @@ function TVPlayer({ componentId }: { componentId: string }) {
             <View pointerEvents="none" style={styles.fsStatusHost}>
               <TVPlaybackStatusPill isLight={isLightTheme} compact />
             </View>
-            <TVLyricStage
+            <TVPlayerLiveLyricStage
               mode="fullscreen"
               trackId={musicInfo.id ?? ''}
-              rows={fsDisplayLyrics}
-              activeWordTokens={activeWordTokens}
-              enableKaraoke={!isSmoothMode}
-              smoothMode={isSmoothMode}
+              parsedWordLines={parsedWordLines}
+              windowNeighbors={fsLyricMetrics.windowNeighbors}
+              isSmoothMode={isSmoothMode}
               isPlay={isPlay}
               playbackRate={playbackRate}
               isLight={isLightTheme}
@@ -873,19 +940,17 @@ function TVPlayer({ componentId }: { componentId: string }) {
             </TVPlayerLiveDock>
           </View>
         ) : null}
-        <TVPlayerQueueDrawer
-          visible={queueDrawerOpen}
-          componentId={componentId}
-          queue={queueList}
-          currentMusicId={musicInfo.id}
-          playModeLabel={getPlayModeName(playMode)}
-          queueSourceName={queueSourceName}
-          onPlayIndex={handlePlayQueueIndex}
-          onManageItem={handleManageQueueItem}
-          onSaveAll={handleSaveAllQueue}
-          onClearAll={handleClearAllQueue}
-          onClose={handleCloseQueueDrawer}
-        />
+        {queueDrawerOpen ? (
+          <TVPlayerLiveQueueDrawer
+            componentId={componentId}
+            currentMusicId={musicInfo.id}
+            playModeLabel={getPlayModeName(playMode)}
+            onManageItem={handleManageQueueItem}
+            onOpenSonglistPicker={openSonglistPicker}
+            onOpenClearQueueConfirm={openClearQueueConfirm}
+            onClose={handleCloseQueueDrawer}
+          />
+        ) : null}
         <TVDialog
           visible={!!localDialog}
           resetKey={localDialog}

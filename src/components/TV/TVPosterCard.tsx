@@ -114,7 +114,7 @@ const TVPosterCard = forwardRef<any, Props>(({
                     fallback={cardFallbackNode}
                   />
                 ) : cardFallbackNode}
-                {!focused ? <View style={styles.artOverlay} /> : null}
+                <View pointerEvents="none" style={[styles.artOverlay, { opacity: focused ? 0 : 1 }]} />
               </>
             )}
             {badge ? (
@@ -124,7 +124,7 @@ const TVPosterCard = forwardRef<any, Props>(({
                 </TVText>
               </View>
             ) : null}
-            {focused ? <View pointerEvents="none" style={[styles.artFocusRing, { borderColor: palette.focusRing }]} /> : null}
+            <View pointerEvents="none" style={[styles.artFocusRing, { borderColor: palette.focusRing, opacity: focused ? 1 : 0 }]} />
           </View>
           <TVText
             variant="cardTitle"

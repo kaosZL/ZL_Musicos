@@ -312,7 +312,7 @@ const TVSourceManagerModal = ({
           <ScrollView
             ref={scrollRef}
             showsVerticalScrollIndicator={sources.length > 4}
-            scrollEventThrottle={16}
+            scrollEventThrottle={80}
             onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
             contentContainerStyle={styles.listContent}
           >

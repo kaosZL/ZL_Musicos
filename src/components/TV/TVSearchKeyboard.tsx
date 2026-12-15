@@ -1,4 +1,4 @@
-import { forwardRef, memo, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react'
+import { forwardRef, memo, useCallback, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react'
 import { View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import Focusable from './Focusable'
 import TVText from './TVText'
@@ -55,10 +55,12 @@ const TVSearchKeyboard = ({ onKeyPress, onBackspace, onClear, onSubmit, firstKey
     [numericMode ? MODE_TOGGLE_ALPHA : MODE_TOGGLE_NUMERIC, tvText.space, tvText.backspace, tvText.clear, tvText.search],
   ], [numericMode])
   const keyRefs = useRef<Record<string, ComponentRef<typeof Focusable> | null>>({})
-  // 已通知过 onFirstKeyReady 的节点，用于去重。
-  // bindKeyRef 每次渲染都会返回新函数，React 每次提交都会先以 null、再以节点调用它；
-  // 若无条件通知，onFirstKeyReady（搜索页传的是 queueFocusRefresh）就会
-  // setState → 再渲染 → 再通知，形成每帧一次的重渲染死循环，输入时明显发滞。
+  const keyRefCallbacks = useRef<Record<string, (node: ComponentRef<typeof Focusable> | null) => void>>({})
+  const firstKeyRefRef = useRef(firstKeyRef)
+  firstKeyRefRef.current = firstKeyRef
+  const onFirstKeyReadyRef = useRef(onFirstKeyReady)
+  onFirstKeyReadyRef.current = onFirstKeyReady
+  // 缓存每个键位的 ref 回调并对 onFirstKeyReady 去重，彻底避免每次 commit 先 null 后同节点的 ref 抖动
   const firstKeyNodeRef = useRef<ComponentRef<typeof Focusable> | null>(null)
   const getKeyId = (rowIndex: number, colIndex: number) => `${rowIndex}_${colIndex}`
   const getKeyHandle = (rowIndex: number, colIndex: number, clampColumn = false) => {
@@ -70,17 +72,24 @@ const TVSearchKeyboard = ({ onKeyPress, onBackspace, onClear, onSubmit, firstKey
     const node = keyRefs.current[getKeyId(rowIndex, targetColumn)]
     return node ? findNodeHandle(node) : null
   }
-  const bindKeyRef = (rowIndex: number, colIndex: number) => (node: ComponentRef<typeof Focusable> | null) => {
-    keyRefs.current[getKeyId(rowIndex, colIndex)] = node
-    if (rowIndex === 0 && colIndex === 0 && firstKeyRef) {
-      firstKeyRef.current = node
-      // 只在节点真正变化时通知一次，避免上面说明的重渲染死循环
-      if (node && firstKeyNodeRef.current !== node) {
-        firstKeyNodeRef.current = node
-        onFirstKeyReady?.()
+  const bindKeyRef = useCallback((rowIndex: number, colIndex: number) => {
+    const id = `${rowIndex}_${colIndex}`
+    let cb = keyRefCallbacks.current[id]
+    if (!cb) {
+      cb = (node: ComponentRef<typeof Focusable> | null) => {
+        keyRefs.current[id] = node
+        if (rowIndex === 0 && colIndex === 0 && firstKeyRefRef.current) {
+          firstKeyRefRef.current.current = node
+          if (node && firstKeyNodeRef.current !== node) {
+            firstKeyNodeRef.current = node
+            onFirstKeyReadyRef.current?.()
+          }
+        }
       }
+      keyRefCallbacks.current[id] = cb
     }
-  }
+    return cb
+  }, [])
   const getKeyPress = (label: string) => {
     switch (label) {
       case MODE_TOGGLE_NUMERIC:

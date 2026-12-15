@@ -1,4 +1,4 @@
-import { memo, type ComponentRef, type MutableRefObject, type RefObject } from 'react'
+import { memo, useCallback, useMemo, type ComponentRef, type MutableRefObject, type RefObject } from 'react'
 import { FlatList, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import TVImage from '@/components/common/Image'
 import Focusable from '@/components/TV/Focusable'
@@ -40,6 +40,8 @@ export interface TVSearchSonglistGridProps {
   bindLoadMoreRef: (node: FocusNode) => void
   onContainerLayout: (event: { nativeEvent: { layout: { width: number } } }) => void
   onRowFocus: (rowIndex: number) => void
+  onScrollOffset?: (y: number) => void
+  onViewportHeight?: (h: number) => void
   onPressItem: (item: SonglistSearchItem) => void
   onLongPressItem: (item: SonglistSearchItem) => void
   onLoadMore: () => void
@@ -67,27 +69,65 @@ const TVSearchSonglistGrid = ({
   bindLoadMoreRef,
   onContainerLayout,
   onRowFocus,
+  onScrollOffset,
+  onViewportHeight,
   onPressItem,
   onLongPressItem,
   onLoadMore,
-}: TVSearchSonglistGridProps) => (
+}: TVSearchSonglistGridProps) => {
+  const lastCardHandle = flatItems.length
+    ? (getSonglistCardHandle(getSonglistKey(flatItems[flatItems.length - 1])) ?? modeSonglistHandle ?? loadMoreHandle)
+    : loadMoreHandle
+  const keyExtractor = useCallback((row: SonglistSearchItem[], rowIdx: number) => (
+    `sl_row_${rowIdx}_${row[0] ? getSonglistKey(row[0]) : 'empty'}`
+  ), [getSonglistKey])
+  const getItemLayout = useCallback((_: unknown, rowIndex: number) => ({
+    length: gridLayout.rowStride,
+    offset: gridLayout.rowStride * rowIndex,
+    index: rowIndex,
+  }), [gridLayout.rowStride])
+  const handleScroll = useCallback((e: { nativeEvent: { contentOffset: { y: number } } }) => {
+    onScrollOffset?.(e.nativeEvent.contentOffset.y)
+  }, [onScrollOffset])
+  const handleLayout = useCallback((e: { nativeEvent: { layout: { height: number } } }) => {
+    onViewportHeight?.(e.nativeEvent.layout.height)
+  }, [onViewportHeight])
+  const handleLoadMoreFocus = useCallback((focused: boolean) => {
+    if (focused && !pendingLoadMoreRef.current) listRef.current?.scrollToEnd({ animated: true })
+  }, [listRef, pendingLoadMoreRef])
+  const listFooter = useMemo(() => (hasMore ? (
+    <View style={styles.footer}>
+      <TVButton
+        ref={bindLoadMoreRef as any}
+        label={loadingMore ? tvText.loading : '加载更多歌单'}
+        tone="dark"
+        onTVFocusChange={handleLoadMoreFocus}
+        onPress={onLoadMore}
+        nextFocusUp={lastCardHandle}
+        nextFocusLeft={searchButtonHandle ?? loadMoreHandle}
+        nextFocusRight={loadMoreHandle}
+        nextFocusDown={loadMoreHandle}
+      />
+    </View>
+  ) : null), [bindLoadMoreRef, handleLoadMoreFocus, hasMore, lastCardHandle, loadMoreHandle, loadingMore, onLoadMore, searchButtonHandle])
+
+  return (
   <View style={styles.container} onLayout={onContainerLayout}>
     {error ? <TVText variant="caption" color={palette.warnText} style={styles.error}>{error}</TVText> : null}
     <FlatList
       ref={listRef}
       data={rows}
-      keyExtractor={(row, rowIdx) => `sl_row_${rowIdx}_${row[0] ? getSonglistKey(row[0]) : 'empty'}`}
-      getItemLayout={(_, rowIndex) => ({
-        length: gridLayout.rowStride,
-        offset: gridLayout.rowStride * rowIndex,
-        index: rowIndex,
-      })}
+      keyExtractor={keyExtractor}
+      getItemLayout={getItemLayout}
       showsVerticalScrollIndicator={false}
       removeClippedSubviews={false}
       initialNumToRender={4}
       maxToRenderPerBatch={4}
       windowSize={5}
       updateCellsBatchingPeriod={50}
+      scrollEventThrottle={80}
+      onScroll={handleScroll}
+      onLayout={handleLayout}
       contentContainerStyle={styles.content}
       ListEmptyComponent={loading ? (
         <TVPosterGridSkeleton
@@ -102,21 +142,7 @@ const TVSearchSonglistGrid = ({
           {hasQuery ? '未找到匹配歌单，可换个关键词或切换音源试试' : '输入歌单主题或歌手名（如「周杰伦」「健身」「车载」），发现全网精选歌单'}
         </TVText>
       ) : null}
-      ListFooterComponent={hasMore ? (
-        <View style={styles.footer}>
-          <TVButton
-            ref={bindLoadMoreRef as any}
-            label={loadingMore ? tvText.loading : '加载更多歌单'}
-            tone="dark"
-            onTVFocusChange={focused => { if (focused && !pendingLoadMoreRef.current) listRef.current?.scrollToEnd({ animated: true }) }}
-            onPress={onLoadMore}
-            nextFocusUp={flatItems.length ? (getSonglistCardHandle(getSonglistKey(flatItems[flatItems.length - 1])) ?? modeSonglistHandle ?? loadMoreHandle) : loadMoreHandle}
-            nextFocusLeft={searchButtonHandle ?? loadMoreHandle}
-            nextFocusRight={loadMoreHandle}
-            nextFocusDown={loadMoreHandle}
-          />
-        </View>
-      ) : null}
+      ListFooterComponent={listFooter}
       renderItem={({ item: rowItems, index: rowIndex }) => (
         <View style={[styles.row, { gap: gridLayout.gap, height: gridLayout.rowStride, paddingBottom: gridLayout.rowGap }]}>
           {rowItems.map((item, colIndex) => {
@@ -175,7 +201,7 @@ const TVSearchSonglistGrid = ({
                       {item.img
                         ? <TVImage url={item.img} preferredSize={280} style={styles.artImg as ImageStyle} resizeMode="cover" />
                         : <TVText style={styles.artGlyph}>♪</TVText>}
-                      {!focused ? <View pointerEvents="none" style={styles.artOverlay} /> : null}
+                      <View pointerEvents="none" style={[styles.artOverlay, { opacity: focused ? 0 : 1 }]} />
                       <View pointerEvents="none" style={styles.sourceBadge}>
                         <TVText variant="caption" color="#FFFFFF" style={styles.sourceBadgeText}>{sourceLabel}</TVText>
                       </View>
@@ -205,7 +231,8 @@ const TVSearchSonglistGrid = ({
       )}
     />
   </View>
-)
+  )
+}
 
 const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   container: { flex: 1, minHeight: 0 },

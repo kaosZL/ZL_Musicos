@@ -870,7 +870,7 @@ function TVHistory({
     }
     return cb
   }
-  const getSingerKey = (item: TVSingerSummary) => `${item.source}_${item.id}`
+  const getSingerKey = useCallback((item: TVSingerSummary) => `${item.source}_${item.id}`, [])
   const getSingerHandle = (key?: string | null) => (key && singerRefs.current[key] ? findNodeHandle(singerRefs.current[key]) : null)
   const bindSingerRef = (key: string, syncFirst = false) => {
     const cacheKey = `${key}_${syncFirst ? 1 : 0}`
@@ -1031,6 +1031,82 @@ function TVHistory({
     : undefined
   const firstSonglistHandle = hasSonglists ? (firstSonglistFocus.getNodeHandle() ?? undefined) : undefined
   const songlistLoadMoreHandle = songlistHasMore ? (songlistLoadMoreFocus.getNodeHandle() ?? undefined) : undefined
+  const lastSingerHandle = visibleSingers.length
+    ? (getSingerHandle(getSingerKey(visibleSingers[visibleSingers.length - 1])) ?? undefined)
+    : singerLoadMoreHandle
+  const lastSonglistHandle = songlists.length
+    ? (getSonglistHandle(getSonglistKey(songlists[songlists.length - 1], songlists.length - 1)) ?? undefined)
+    : songlistLoadMoreHandle
+  const handleLoadMoreSingersRef = useRef(handleLoadMoreSingers)
+  handleLoadMoreSingersRef.current = handleLoadMoreSingers
+  const handleLoadMoreSonglistsRef = useRef(handleLoadMoreSonglists)
+  handleLoadMoreSonglistsRef.current = handleLoadMoreSonglists
+
+  const getSingerRowKey = useCallback((row: TVSingerSummary[], rowIndex: number) => (
+    `srow_${rowIndex}_${row[0] ? getSingerKey(row[0]) : 'e'}`
+  ), [getSingerKey])
+  const getSingerRowLayout = useCallback((_: unknown, rowIndex: number) => ({
+    length: SINGER_ROW_STRIDE,
+    offset: SINGER_ROW_STRIDE * rowIndex,
+    index: rowIndex,
+  }), [])
+  const getSonglistRowKey = useCallback((row: ListInfoItem[], rowIndex: number) => (
+    `slrow_${rowIndex}_${row[0] ? `${row[0].source}_${row[0].id}` : 'e'}`
+  ), [])
+  const getSonglistRowLayout = useCallback((_: unknown, rowIndex: number) => ({
+    length: songlistRowStride,
+    offset: songlistRowStride * rowIndex,
+    index: rowIndex,
+  }), [songlistRowStride])
+  const handleSingerListScroll = useCallback((e: { nativeEvent: { contentOffset: { y: number } } }) => {
+    singerScrollYRef.current = e.nativeEvent.contentOffset.y
+  }, [])
+  const handleSonglistListScroll = useCallback((e: { nativeEvent: { contentOffset: { y: number } } }) => {
+    songlistScrollYRef.current = e.nativeEvent.contentOffset.y
+  }, [])
+  const handleSingerLoadMoreFocus = useCallback((focused: boolean) => {
+    if (focused) singerListRef.current?.scrollToEnd({ animated: true })
+  }, [])
+  const handleSingerLoadMorePress = useCallback(() => {
+    void handleLoadMoreSingersRef.current()
+  }, [])
+  const handleSonglistLoadMoreFocus = useCallback((focused: boolean) => {
+    if (focused) songlistListRef.current?.scrollToEnd({ animated: true })
+  }, [])
+  const handleSonglistLoadMorePress = useCallback(() => {
+    void handleLoadMoreSonglistsRef.current()
+  }, [])
+  const showSingerLoadMore = singerFilter !== 'followed' && singerHasMore
+  const singerListFooter = useMemo(() => (showSingerLoadMore ? (
+    <View style={styles.loadMoreWrap}>
+      <TVButton
+        ref={bindSingerLoadMoreRef as any}
+        label={singerLoadingMore ? tvText.loading : '加载更多歌手'}
+        tone="dark"
+        onTVFocusChange={handleSingerLoadMoreFocus}
+        onPress={handleSingerLoadMorePress}
+        nextFocusUp={lastSingerHandle}
+        nextFocusLeft={singerLoadMoreHandle}
+        nextFocusRight={singerLoadMoreHandle}
+        nextFocusDown={singerLoadMoreHandle}
+      />
+    </View>
+  ) : null), [bindSingerLoadMoreRef, handleSingerLoadMoreFocus, handleSingerLoadMorePress, lastSingerHandle, showSingerLoadMore, singerLoadMoreHandle, singerLoadingMore])
+  const songlistListFooter = useMemo(() => (songlistHasMore ? (
+    <View style={styles.loadMoreWrap}>
+      <TVButton
+        ref={bindSonglistLoadMoreRef as any}
+        label={songlistLoadingMore ? tvText.loading : tvText.loadMore}
+        tone="dark"
+        onTVFocusChange={handleSonglistLoadMoreFocus}
+        onPress={handleSonglistLoadMorePress}
+        nextFocusUp={lastSonglistHandle}
+        nextFocusLeft={songlistLoadMoreHandle}
+        nextFocusRight={songlistLoadMoreHandle}
+        nextFocusDown={songlistLoadMoreHandle}
+      />
+    </View>
+  ) : null), [bindSonglistLoadMoreRef, handleSonglistLoadMoreFocus, handleSonglistLoadMorePress, lastSonglistHandle, songlistHasMore, songlistLoadMoreHandle, songlistLoadingMore])
 
   const subTabDownHandle = hallTab === 'rank'
     ? (hasBoards ? firstBoardHandle : undefined)
@@ -1347,12 +1423,8 @@ function TVHistory({
               <FlatList
                 ref={singerListRef}
                 data={singerRows}
-                keyExtractor={(row, rowIndex) => `srow_${rowIndex}_${row[0] ? getSingerKey(row[0]) : 'e'}`}
-                getItemLayout={(_, rowIndex) => ({
-                  length: SINGER_ROW_STRIDE,
-                  offset: SINGER_ROW_STRIDE * rowIndex,
-                  index: rowIndex,
-                })}
+                keyExtractor={getSingerRowKey}
+                getItemLayout={getSingerRowLayout}
                 showsVerticalScrollIndicator={false}
                 removeClippedSubviews={false}
                 initialNumToRender={4}
@@ -1360,23 +1432,9 @@ function TVHistory({
                 windowSize={5}
                 updateCellsBatchingPeriod={50}
                 scrollEventThrottle={80}
-                onScroll={e => { singerScrollYRef.current = e.nativeEvent.contentOffset.y }}
+                onScroll={handleSingerListScroll}
                 contentContainerStyle={styles.singerListContent}
-                ListFooterComponent={singerFilter !== 'followed' && singerHasMore ? (
-                  <View style={styles.loadMoreWrap}>
-                    <TVButton
-                      ref={bindSingerLoadMoreRef as any}
-                      label={singerLoadingMore ? tvText.loading : '加载更多歌手'}
-                      tone="dark"
-                      onTVFocusChange={focused => { if (focused) singerListRef.current?.scrollToEnd({ animated: true }) }}
-                      onPress={() => { void handleLoadMoreSingers() }}
-                      nextFocusUp={visibleSingers.length ? (getSingerHandle(getSingerKey(visibleSingers[visibleSingers.length - 1])) ?? undefined) : singerLoadMoreHandle}
-                      nextFocusLeft={singerLoadMoreHandle}
-                      nextFocusRight={singerLoadMoreHandle}
-                      nextFocusDown={singerLoadMoreHandle}
-                    />
-                  </View>
-                ) : null}
+                ListFooterComponent={singerListFooter}
                 renderItem={({ item: rowItems, index: row }) => {
                   const cols = Math.max(2, singerCols)
                   const total = visibleSingers.length
@@ -1523,12 +1581,8 @@ function TVHistory({
               <FlatList
                 ref={songlistListRef}
                 data={songlistRows}
-                keyExtractor={(row, rowIndex) => `slrow_${rowIndex}_${row[0] ? `${row[0].source}_${row[0].id}` : 'e'}`}
-                getItemLayout={(_, rowIndex) => ({
-                  length: songlistRowStride,
-                  offset: songlistRowStride * rowIndex,
-                  index: rowIndex,
-                })}
+                keyExtractor={getSonglistRowKey}
+                getItemLayout={getSonglistRowLayout}
                 showsVerticalScrollIndicator={false}
                 removeClippedSubviews={false}
                 initialNumToRender={4}
@@ -1536,23 +1590,9 @@ function TVHistory({
                 windowSize={5}
                 updateCellsBatchingPeriod={50}
                 scrollEventThrottle={80}
-                onScroll={e => { songlistScrollYRef.current = e.nativeEvent.contentOffset.y }}
+                onScroll={handleSonglistListScroll}
                 contentContainerStyle={styles.scrollContent}
-                ListFooterComponent={songlistHasMore ? (
-                  <View style={styles.loadMoreWrap}>
-                    <TVButton
-                      ref={bindSonglistLoadMoreRef as any}
-                      label={songlistLoadingMore ? tvText.loading : tvText.loadMore}
-                      tone="dark"
-                      onTVFocusChange={focused => { if (focused) songlistListRef.current?.scrollToEnd({ animated: true }) }}
-                      onPress={() => { void handleLoadMoreSonglists() }}
-                      nextFocusUp={songlists.length ? (getSonglistHandle(getSonglistKey(songlists[songlists.length - 1], songlists.length - 1)) ?? undefined) : songlistLoadMoreHandle}
-                      nextFocusLeft={songlistLoadMoreHandle}
-                      nextFocusRight={songlistLoadMoreHandle}
-                      nextFocusDown={songlistLoadMoreHandle}
-                    />
-                  </View>
-                ) : null}
+                ListFooterComponent={songlistListFooter}
                 renderItem={({ item: rowItems, index: row }) => {
                   const cols = Math.max(1, songlistCols)
                   const total = songlists.length

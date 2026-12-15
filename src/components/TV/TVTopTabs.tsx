@@ -42,6 +42,8 @@ interface Props {
   jsPreferredActiveTab?: boolean
   /** 顶栏右侧常驻「迷你正在播放胶囊」点击回调（有在播曲目时自动显现，任意主页面一键直达播放页） */
   onOpenPlayer?: () => void
+  /** 宿主屏是否处于栈顶可见态：被压入导航栈底时暂停音波动画，避免隐藏屏持续合成 */
+  screenVisible?: boolean
 }
 
 const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children'> & { item: TVTabItem, active?: boolean, compact?: boolean, disablePressBlur?: boolean, palette: TVPalette }>(({ item, active, compact, disablePressBlur, palette, ...props }, ref) => (
@@ -106,6 +108,7 @@ const TVTopTabs = ({
   blockDownOnInactiveTabs,
   jsPreferredActiveTab,
   onOpenPlayer,
+  screenVisible = true,
 }: Props) => {
   const showTouchBack = useSettingValue('tv.showTouchBackButton')
   const musicInfo = usePlayerMusicInfo()
@@ -273,7 +276,7 @@ const TVTopTabs = ({
                   </TVText>
                 ) : null}
                 <TVEqualizerBars
-                  playing={isPlay && !isSmoothMode}
+                  playing={isPlay && screenVisible && !isSmoothMode}
                   color={focused ? palette.focusText : palette.accent}
                   height={tvSize(13)}
                 />

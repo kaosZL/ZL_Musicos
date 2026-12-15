@@ -23,6 +23,8 @@ import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
 import { computeResponsiveGridMetrics, estimateGridContainerWidth } from './tvGridLayoutLogic'
+import { TV_TAB_NETWORK_DEFER_MS } from './tvTabShellLogic'
+import { shallowEqualRecord } from './tvListScrollLogic'
 import type { TVTabPanelProps } from './tvTabShell'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
@@ -92,8 +94,8 @@ function TVMyList({
       const nextCovers = Object.fromEntries(results.map(([id, , pic]) => [id, pic]))
       lastMyListCountsCache = nextCounts
       lastMyListCoversCache = nextCovers
-      setSongCounts(nextCounts)
-      setCardCovers(nextCovers)
+      setSongCounts(prev => (shallowEqualRecord(prev, nextCounts) ? prev : nextCounts))
+      setCardCovers(prev => (shallowEqualRecord(prev, nextCovers) ? prev : nextCovers))
       // 对歌单内歌曲不自带 picUrl 的平台（如部分 KW/KG 收藏歌单），静默补拉首曲真实专辑图并缓存
       for (const entry of missingOnline.slice(0, 6)) {
         void getPicUrl({ musicInfo: entry.music, listId: entry.listId, isRefresh: false, allowToggleSource: false })
@@ -112,7 +114,10 @@ function TVMyList({
           .catch(() => {})
       }
     }
-    void load()
+    // 首次挂载延后 160ms 再批量读 SQLite 歌单数组，避免 JSON.parse 与按 OK 切入首帧渲染争抢 JS 线程
+    const deferTimer = setTimeout(() => {
+      if (mounted) void load()
+    }, embedded ? TV_TAB_NETWORK_DEFER_MS : 0)
     const handleMusicUpdate = (ids: string[]) => {
       if (ids.some(id => id === LIST_IDS.LOVE || userSonglists.some(list => list.id === id))) void load()
     }
@@ -121,10 +126,11 @@ function TVMyList({
     global.state_event.on('mylistUpdated', handleListsChanged)
     return () => {
       mounted = false
+      clearTimeout(deferTimer)
       global.app_event.off('myListMusicUpdate', handleMusicUpdate)
       global.state_event.off('mylistUpdated', handleListsChanged)
     }
-  }, [userSonglists])
+  }, [embedded, userSonglists])
   // 手机端操作歌单的结果（由设置页广播），直接显示在本页
   const [importResult, setImportResult] = useState<SonglistResult | null>(() => lastSonglistResultCache)
   const firstCardFocus = useTVFocusRef()

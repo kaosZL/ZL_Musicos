@@ -144,6 +144,8 @@ function TVHome({ componentId }: { componentId: string }) {
   const isPlay = useIsPlay()
   const isPlayRef = useRef(isPlay)
   isPlayRef.current = isPlay
+  // 宿主是否处于导航栈顶可见态：推入播放页/详情页后暂停首页进度条与音波动画，避免隐藏页每秒触发 Yoga 布局
+  const [screenVisible, setScreenVisible] = useState(true)
   const pactAccepted = useSettingValue('tv.pactAccepted')
   const pactAcceptedRef = useRef(pactAccepted)
   pactAcceptedRef.current = pactAccepted
@@ -879,12 +881,14 @@ function TVHome({ componentId }: { componentId: string }) {
 
   // 进入二级页（播放页 / 详情页 / 歌手页 / 播放列表 / 改名页）前记住原焦点，退回主壳时原位无损恢复
   useNavigationComponentDidDisappear(componentId, useCallback(() => {
+    setScreenVisible(false)
     const current = getActiveTVTargetRef() as FocusNode
     if (current) lastFocusedNodeBeforeLeaveRef.current = current
   }, []))
 
   // 从二级页返回主壳时保留当前 Tab，并按优先级恢复焦点：待落内容首焦点 > 离屏前原位焦点 > 内容首焦点
   useNavigationComponentDidAppear(componentId, useCallback(() => {
+    setScreenVisible(true)
     if (activeTabRef.current === 'home') {
       readBoardSource()
     }
@@ -1162,6 +1166,7 @@ function TVHome({ componentId }: { componentId: string }) {
           onTabFocus={handleTopTabFocus}
           onTabBlur={handleTopTabBlur}
           onOpenPlayer={handleOpenPlayer}
+          screenVisible={screenVisible}
           disablePressBlur
           jsPreferredActiveTab
         />
@@ -1184,9 +1189,9 @@ function TVHome({ componentId }: { componentId: string }) {
                 title={heroTitle}
                 subtitle={heroSubtitle}
                 image={musicInfo.pic}
-                isPlaying={isPlay && activeTab === 'home'}
+                isPlaying={isPlay && screenVisible && activeTab === 'home'}
                 liveProgress={Boolean(musicInfo.id)}
-                liveProgressActive={activeTab === 'home' && Boolean(musicInfo.id)}
+                liveProgressActive={screenVisible && activeTab === 'home' && Boolean(musicInfo.id)}
               >
                 <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '进入播放页' : tvText.viewSonglists} tone="dark" onTVFocusChange={handleHeroFocusChange} onPress={() => {
                   if (musicInfo.id) { pushTVPlayerScreen(componentId); return }
