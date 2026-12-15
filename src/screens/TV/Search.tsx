@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type MutableRefObject } from 'react'
 import { AppState, FlatList, Keyboard, ScrollView, TextInput, View, findNodeHandle, useWindowDimensions, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
-import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
+import TVStandaloneTabScaffold from '@/components/TV/TVStandaloneTabScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVButton from '@/components/TV/TVButton'
@@ -46,7 +46,7 @@ import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { focusTVTargetByRef, getActiveTVFocusScope, isActiveTVFocusScope, setTVDialogActive } from '@/components/TV/tvFocusManager'
 import { registerTVBack } from '@/components/TV/tvBackManager'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
-import { usePlayerMusicInfo } from '@/store/player/hook'
+import playerState from '@/store/player/state'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { LIST_IDS } from '@/config/constant'
 import { tvText } from './labels'
@@ -107,7 +107,6 @@ function TVSearch({
   onPendingSearchKeywordConsumed,
 }: TVTabPanelProps & { initialKeyword?: string }) {
   const palette = useTVTheme()
-  const musicInfo = usePlayerMusicInfo()
   const userLists = useMyList()
   const searchSystemIme = !!useSettingValue('tv.searchSystemIme')
   const [text, setText] = useState(initialKeyword ?? '')
@@ -583,7 +582,7 @@ function TVSearch({
 
   useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({
-    playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) },
+    playPause: () => { if (playerState.musicInfo.id) pushTVPlayerScreen(componentId) },
   }, componentId, { enabled: !embedded })
 
   const getInputHandle = () => inputRef.current ? findNodeHandle(inputRef.current) : null
@@ -1911,6 +1910,10 @@ function TVSearch({
                 getItemLayout={(_, index) => ({ length: RESULT_ITEM_SIZE, offset: RESULT_ITEM_SIZE * index, index })}
                 showsVerticalScrollIndicator={false}
                 removeClippedSubviews={false}
+                initialNumToRender={10}
+                maxToRenderPerBatch={6}
+                windowSize={5}
+                updateCellsBatchingPeriod={50}
                 contentContainerStyle={styles.resultContent}
                 ListEmptyComponent={loading ? (
                   <TVRowListSkeleton count={5} rowHeight={tvSize(66)} showAvatar />
@@ -1999,10 +2002,10 @@ function TVSearch({
   if (embedded) return contentBody
 
   return (
-    <TVAppleScaffold image={musicInfo.pic}>
+    <TVStandaloneTabScaffold>
       <TVTopTabs items={createTVTabs(componentId, 'search')} activeId="search" backComponentId={componentId} nextFocusDown={inputBoxHandle ?? keyboardHandle ?? searchButtonHandle ?? lanSearchHandle} activeTabRef={activeTabFocus} onActiveTabReady={queueFocusRefresh} />
       {contentBody}
-    </TVAppleScaffold>
+    </TVStandaloneTabScaffold>
   )
 }
 

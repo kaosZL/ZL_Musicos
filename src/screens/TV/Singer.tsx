@@ -496,26 +496,44 @@ function TVSinger({ componentId, payload }: Props) {
   }
 
   const getSongKey = useCallback((item: LX.Music.MusicInfoOnline, idx: number) => `${item.id}_${idx}`, [])
+  const songRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
+  const albumRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
   const getSongHandle = (key?: string | null) => (key && songRefs.current[key] ? findNodeHandle(songRefs.current[key]) : null)
-  const bindSongRef = (key: string, syncFirst = false) => (node: FocusNode) => {
-    songRefs.current[key] = node
-    if (!node) return
-    const needSync = syncFirst && firstSongFocus.ref.current !== node
-    if (needSync) firstSongFocus.ref.current = node as any
-    const fresh = notifiedSongNodes.current[key] !== node
-    if (fresh) notifiedSongNodes.current[key] = node
-    if (fresh || needSync) queueFocusRefresh()
+  const bindSongRef = (key: string, syncFirst = false) => {
+    const cacheKey = `${key}_${syncFirst ? 1 : 0}`
+    let cb = songRefCbs.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        songRefs.current[key] = node
+        if (!node) return
+        const needSync = syncFirst && firstSongFocus.ref.current !== node
+        if (needSync) firstSongFocus.ref.current = node as any
+        const fresh = notifiedSongNodes.current[key] !== node
+        if (fresh) notifiedSongNodes.current[key] = node
+        if (fresh || needSync) queueFocusRefresh()
+      }
+      songRefCbs.current[cacheKey] = cb
+    }
+    return cb
   }
 
   const getAlbumHandle = (id?: string | null) => (id && albumRefs.current[id] ? findNodeHandle(albumRefs.current[id]) : null)
-  const bindAlbumRef = (id: string, syncFirst = false) => (node: FocusNode) => {
-    albumRefs.current[id] = node
-    if (!node) return
-    const needSync = syncFirst && firstAlbumFocus.ref.current !== node
-    if (needSync) firstAlbumFocus.ref.current = node as any
-    const fresh = notifiedAlbumNodes.current[id] !== node
-    if (fresh) notifiedAlbumNodes.current[id] = node
-    if (fresh || needSync) queueFocusRefresh()
+  const bindAlbumRef = (id: string, syncFirst = false) => {
+    const cacheKey = `${id}_${syncFirst ? 1 : 0}`
+    let cb = albumRefCbs.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        albumRefs.current[id] = node
+        if (!node) return
+        const needSync = syncFirst && firstAlbumFocus.ref.current !== node
+        if (needSync) firstAlbumFocus.ref.current = node as any
+        const fresh = notifiedAlbumNodes.current[id] !== node
+        if (fresh) notifiedAlbumNodes.current[id] = node
+        if (fresh || needSync) queueFocusRefresh()
+      }
+      albumRefCbs.current[cacheKey] = cb
+    }
+    return cb
   }
 
   const revealAlbumRow = useCallback((id: string, index: number) => {
@@ -827,6 +845,10 @@ function TVSinger({ componentId, payload }: Props) {
               style={styles.list}
               showsVerticalScrollIndicator={false}
               removeClippedSubviews={false}
+              initialNumToRender={10}
+              maxToRenderPerBatch={6}
+              windowSize={5}
+              updateCellsBatchingPeriod={50}
               contentContainerStyle={styles.listContent}
               ListEmptyComponent={
                 <TVText variant="meta" style={styles.emptyText}>
@@ -933,7 +955,7 @@ function TVSinger({ componentId, payload }: Props) {
             style={styles.list}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.albumScrollContent}
-            scrollEventThrottle={16}
+            scrollEventThrottle={80}
             onScroll={e => { albumScrollYRef.current = e.nativeEvent.contentOffset.y }}
             onLayout={e => { albumViewportHRef.current = e.nativeEvent.layout.height }}
           >
@@ -1007,7 +1029,7 @@ function TVSinger({ componentId, payload }: Props) {
                 syncBioOverflow()
               }}
               onScroll={e => { bioScrollYRef.current = e.nativeEvent.contentOffset.y }}
-              scrollEventThrottle={16}
+              scrollEventThrottle={80}
               contentContainerStyle={styles.bioContent}
             >
               <TVText variant="cardTitle" style={styles.bioHeading}>{`${resolvedSinger.name} · 歌手简介`}</TVText>

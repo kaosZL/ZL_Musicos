@@ -3,6 +3,7 @@ import {
   TV_TAB_FOCUS_DEBOUNCE_MS,
   TV_TAB_NETWORK_DEFER_MS,
   TV_TAB_UNVISITED_MOUNT_DELAY_MS,
+  resolveNextMountedTabs,
   resolveTVShellBackAction,
   resolveTVTabSwitchDelayMs,
   resolveTVTopBarDownAction,
@@ -69,4 +70,32 @@ test('方案 C 顶栏交互：保活已访问 Tab 0ms 瞬切、未访问重页 1
   eq(resolveTVTopBarDownAction({ activeTab: 'new', focusedTabId: null }), {
     type: 'normalDown',
   })
+})
+
+test('流畅模式 Tab 挂载上限：常驻保留推荐首页 + 当前页，自动卸载其余隐藏重页防低端电视 OOM', () => {
+  const initial = {
+    home: true,
+    new: false,
+    mylist: false,
+    search: false,
+    preferences: false,
+    settings: false,
+  }
+
+  // 流畅模式：home -> new，仅挂载 home + new
+  const step1 = resolveNextMountedTabs({ prev: initial, nextTab: 'new', smoothMode: true })
+  eq(step1, { home: true, new: true, mylist: false, search: false, preferences: false, settings: false })
+
+  // 流畅模式：new -> search，自动卸载隐藏的 new，保留 home + search
+  const step2 = resolveNextMountedTabs({ prev: step1, nextTab: 'search', smoothMode: true })
+  eq(step2, { home: true, new: false, mylist: false, search: true, preferences: false, settings: false })
+
+  // 流畅模式：search -> home，卸载 search 仅保留 home（0ms 瞬回推荐页）
+  const step3 = resolveNextMountedTabs({ prev: step2, nextTab: 'home', smoothMode: true })
+  eq(step3, { home: true, new: false, mylist: false, search: false, preferences: false, settings: false })
+
+  // 标准模式：保留所有已访问过的 Tab
+  const std1 = resolveNextMountedTabs({ prev: initial, nextTab: 'new', smoothMode: false })
+  const std2 = resolveNextMountedTabs({ prev: std1, nextTab: 'search', smoothMode: false })
+  eq(std2, { home: true, new: true, mylist: false, search: true, preferences: false, settings: false })
 })

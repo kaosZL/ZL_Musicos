@@ -42,6 +42,12 @@ declare global {
       'tv.themeMode': '' | 'dark' | 'light' | 'system'
 
       /**
+       * TV 画面性能模式：默认 'smooth'（所有电视默认流畅模式，关闭高耗流光与逐字重排）；
+       * 'standard' 开启完整流光光球、磨砂底图与逐字扫光特效
+       */
+      'tv.performanceMode': 'smooth' | 'standard'
+
+      /**
        * TV 播放页是否显示歌手后的音源标识
        */
       'tv.showPlayerSource': boolean

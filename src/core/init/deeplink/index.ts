@@ -2,6 +2,7 @@ import { Linking } from 'react-native'
 import { errorDialog } from './utils'
 import { handleMusicAction } from './musicAction'
 import { handlePlayerAction, type PlayerAction } from './playerAction'
+import { handleSingerAction } from './singerAction'
 import { handleSonglistAction } from './songlistAction'
 import { extname, stat } from '@/utils/fs'
 import { handleFileMusicAction, handleFileJSAction, handleFileLXMCAction } from './fileAction'
@@ -20,10 +21,24 @@ const handleLinkAction = async(link: string) => {
   }
   if (search) {
     for (const param of search.split('&')) {
-      const [key, value] = param.split('=')
-      params[key] = value
+      if (!param) continue
+      const eqIndex = param.indexOf('=')
+      if (eqIndex < 0) {
+        params[param] = ''
+      } else {
+        const key = param.slice(0, eqIndex)
+        const value = param.slice(eqIndex + 1)
+        params[key] = value
+      }
     }
-    if (params.data) params.data = JSON.parse(decodeURIComponent(params.data))
+    if (typeof params.data === 'string') {
+      try {
+        params.data = JSON.parse(decodeURIComponent(params.data))
+      } catch (err) {
+        // 保留原始字符串交由目标 action 做友好校验与轻提示，避免非法 JSON 直接抛死弹窗
+        if (type !== 'singer') throw err
+      }
+    }
   }
   params.paths = paths.map(p => decodeURIComponent(p))
   console.log(params)
@@ -36,6 +51,9 @@ const handleLinkAction = async(link: string) => {
       break
     case 'player':
       await handlePlayerAction(action as PlayerAction)
+      break
+    case 'singer':
+      await handleSingerAction(action, params)
       break
     // default: throw new Error('Unknown type: ' + type)
   }

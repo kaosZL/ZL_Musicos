@@ -80,3 +80,46 @@ export const resolveTVTopBarDownAction = (params: {
   }
   return { type: 'normalDown' }
 }
+
+const ALL_STARTUP_TABS: readonly TVStartupTab[] = [
+  'home',
+  'new',
+  'mylist',
+  'search',
+  'preferences',
+  'settings',
+]
+
+/**
+ * 计算切 Tab 后的挂载状态表：
+ * - 标准模式（smoothMode = false）：保留所有已访问过的 Tab 在内存中，回切 0ms 瞬显；
+ * - 流畅模式（smoothMode = true，电视默认）：常驻保留「推荐」主 Tab（若已挂载）+ 当前目标 Tab，
+ *   自动卸载其余隐藏重页面（如 80 位歌手/歌单网格），防止 1.5~2GB 内存电视累积多页原生视图与位图触发 OOM/卡顿。
+ */
+export const resolveNextMountedTabs = (params: {
+  prev: Record<TVStartupTab, boolean>
+  nextTab: TVStartupTab
+  smoothMode: boolean
+}): Record<TVStartupTab, boolean> => {
+  const { prev, nextTab, smoothMode } = params
+  if (!smoothMode) {
+    if (prev[nextTab]) return prev
+    return { ...prev, [nextTab]: true }
+  }
+  const keepHome = prev.home || nextTab === 'home'
+  let changed = false
+  const next: Record<TVStartupTab, boolean> = {
+    home: false,
+    new: false,
+    mylist: false,
+    search: false,
+    preferences: false,
+    settings: false,
+  }
+  for (const tab of ALL_STARTUP_TABS) {
+    const shouldMount = tab === nextTab || (tab === 'home' && keepHome)
+    next[tab] = shouldMount
+    if (Boolean(prev[tab]) !== shouldMount) changed = true
+  }
+  return changed ? next : prev
+}

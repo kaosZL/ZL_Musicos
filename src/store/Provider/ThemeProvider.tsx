@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from 'react'
 
 import themeState, { ThemeContext } from '../theme/state'
+import { TVThemeProvider } from '@/theme/tvTheme'
 
 
 export default memo(({ children }: {
@@ -22,7 +23,9 @@ export default memo(({ children }: {
 
   return (
     <ThemeContext.Provider value={theme}>
-      {children}
+      <TVThemeProvider>
+        {children}
+      </TVThemeProvider>
     </ThemeContext.Provider>
   )
 })

@@ -1,12 +1,11 @@
-import { memo, useMemo, type PropsWithChildren } from 'react'
-import { ImageBackground, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
-import Image, { defaultHeaders } from '@/components/common/Image'
+import { memo, type PropsWithChildren } from 'react'
+import { View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import Image from '@/components/common/Image'
 import TVText from './TVText'
 import TVEqualizerBars from './TVEqualizerBars'
 import { useProgress } from '@/store/player/hook'
-import { useTVScale } from './useTVScale'
 import { tvFont, tvSize, tvTokens } from '@/theme/tv'
-import { useTVTheme } from '@/theme/tvTheme'
+import { useTVSmoothMode, useTVTheme } from '@/theme/tvTheme'
 
 interface Props {
   kicker?: string
@@ -35,45 +34,28 @@ const TVHeroLiveProgressBar = memo(({ active, trackBg, fillBg }: { active: boole
 
 const TVHeroShelf = ({ kicker, title, subtitle, image, isPlaying = false, progressPercent, liveProgress = false, liveProgressActive = true, style, children }: PropsWithChildren<Props>) => {
   const palette = useTVTheme()
-  const { isUhd } = useTVScale()
+  const isSmoothMode = useTVSmoothMode()
   const showStaticProgress = !liveProgress && typeof progressPercent === 'number' && Number.isFinite(progressPercent)
   const showProgressChrome = liveProgress || showStaticProgress
   const clampedProgress = showStaticProgress ? Math.max(0, Math.min(progressPercent, 100)) : 0
-  const ambientSource = useMemo(
-    () => (image ? { uri: image, headers: defaultHeaders } : null),
-    [image],
-  )
   const trackBg = palette.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.10)'
+
   return (
     <View
       style={[
         styles.root,
         {
-          backgroundColor: palette.glass,
-          borderColor: palette.isLight ? 'rgba(255,255,255,0.82)' : palette.border,
+          backgroundColor: palette.isLight ? 'rgba(255,255,255,0.86)' : 'rgba(18,23,36,0.78)',
+          borderColor: palette.isLight ? 'rgba(15,23,42,0.09)' : palette.border,
         },
         style,
       ]}
     >
-      {/* 歌曲封面磨砂沉浸底色：深色与浅色模式共享实时封面漫射质感，修复浅色模式卡片死白无沉浸感的问题 */}
-      {ambientSource ? (
-        <ImageBackground
-          source={ambientSource}
-          blurRadius={isUhd ? 22 : 36}
-          resizeMode="cover"
-          style={[styles.ambientBg, palette.isLight ? styles.ambientBgLight : styles.ambientBgDark]}
-        >
-          <View
-            pointerEvents="none"
-            style={[styles.ambientVeil, palette.isLight ? styles.ambientVeilLight : styles.ambientVeilDark]}
-          />
-        </ImageBackground>
-      ) : null}
       <View style={styles.copy}>
         {kicker ? (
           <View style={styles.kickerRow}>
             {showProgressChrome ? (
-              <TVEqualizerBars playing={isPlaying} color={palette.accent} height={tvSize(13)} />
+              <TVEqualizerBars playing={isPlaying && liveProgressActive && !isSmoothMode} color={palette.accent} height={tvSize(13)} />
             ) : null}
             <TVText variant="caption" color={palette.accentText} style={styles.kicker}>{kicker}</TVText>
           </View>
@@ -82,8 +64,10 @@ const TVHeroShelf = ({ kicker, title, subtitle, image, isPlaying = false, progre
         {subtitle ? <TVText variant="body" color={palette.subtext} style={styles.subtitle} numberOfLines={2}>{subtitle}</TVText> : null}
         <View style={styles.actions}>{children}</View>
       </View>
-      <View style={[styles.coverWrap, { backgroundColor: palette.coverSurface, borderColor: palette.isLight ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.16)' }]}>
-        {image ? <Image url={image} resizeMode="cover" style={styles.cover as ImageStyle} /> : <TVText variant="pageTitle" color={palette.accentText} style={styles.placeholder}>♪</TVText>}
+      <View style={[styles.coverWrap, { backgroundColor: palette.coverSurface, borderColor: palette.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.16)' }]}>
+        {image
+          ? <Image url={image} resizeMode="cover" preferredSize={360} style={styles.cover as ImageStyle} />
+          : <TVText variant="pageTitle" color={palette.accentText} style={styles.placeholder}>♪</TVText>}
       </View>
       {liveProgress ? (
         <TVHeroLiveProgressBar active={liveProgressActive} trackBg={trackBg} fillBg={palette.accent} />
@@ -116,28 +100,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     overflow: 'hidden',
     borderWidth: 1,
     position: 'relative',
-  },
-  ambientBg: {
-    position: 'absolute',
-    left: -tvSize(36),
-    right: -tvSize(36),
-    top: -tvSize(36),
-    bottom: -tvSize(36),
-  },
-  ambientBgLight: {
-    opacity: 0.58,
-  },
-  ambientBgDark: {
-    opacity: 0.42,
-  },
-  ambientVeil: {
-    flex: 1,
-  },
-  ambientVeilLight: {
-    backgroundColor: 'rgba(255,255,255,0.62)',
-  },
-  ambientVeilDark: {
-    backgroundColor: 'rgba(8,11,22,0.50)',
   },
   copy: {
     flex: 1,

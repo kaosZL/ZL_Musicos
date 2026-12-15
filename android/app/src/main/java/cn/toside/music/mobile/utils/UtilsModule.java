@@ -50,6 +50,9 @@ import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 
 public class UtilsModule extends ReactContextBaseJavaModule {
+  private static final java.util.concurrent.ExecutorService BG_POOL =
+    java.util.concurrent.Executors.newFixedThreadPool(2);
+
   private final ReactApplicationContext reactContext;
 
   private int listenerCount = 0;
@@ -74,10 +77,11 @@ public class UtilsModule extends ReactContextBaseJavaModule {
    */
   @ReactMethod
   public void getDominantColor(String imageUrl, Promise promise) {
-    new Thread(() -> {
+    BG_POOL.execute(() -> {
+      java.net.HttpURLConnection conn = null;
       try {
         java.net.URL url = new java.net.URL(imageUrl);
-        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
+        conn = (java.net.HttpURLConnection) url.openConnection();
         conn.setConnectTimeout(6000);
         conn.setReadTimeout(8000);
         conn.setRequestProperty("User-Agent", "Mozilla/5.0");
@@ -87,14 +91,32 @@ public class UtilsModule extends ReactContextBaseJavaModule {
         java.io.InputStream in = conn.getInputStream();
         byte[] buf = new byte[8192];
         int n;
-        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+        int totalRead = 0;
+        final int maxBytes = 6 * 1024 * 1024;
+        while ((n = in.read(buf)) > 0) {
+          totalRead += n;
+          if (totalRead > maxBytes) { in.close(); promise.resolve(null); return; }
+          bos.write(buf, 0, n);
+        }
         in.close();
-        android.graphics.Bitmap full = android.graphics.BitmapFactory.decodeByteArray(bos.toByteArray(), 0, bos.size());
-        if (full == null) { promise.resolve(null); return; }
-        android.graphics.Bitmap bmp = android.graphics.Bitmap.createScaledBitmap(full, 32, 32, true);
-        if (bmp != full) full.recycle();
+        byte[] rawBytes = bos.toByteArray();
+        // 两段式 inSampleSize 降采样解码（RGB_565）：杜绝低配电视先解 16MB 原图再缩 32px 引发 GC 卡顿
+        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.length, bounds);
+        int sample = 1;
+        int maxEdge = Math.max(bounds.outWidth, bounds.outHeight);
+        while (maxEdge / sample > 128) sample <<= 1;
+
+        android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        opts.inPreferredConfig = Bitmap.Config.RGB_565;
+        android.graphics.Bitmap sampled = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.length, opts);
+        if (sampled == null) { promise.resolve(null); return; }
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createScaledBitmap(sampled, 32, 32, true);
+        if (bmp != sampled) sampled.recycle();
         // HSV 分桶：跳过近黑/近白，取「饱和度×数量」加权最高的桶
-        int[] best = {0, 0, 0};
+        int[] best = {0, 0, 0, 0};
         long bestScore = -1;
         java.util.Map<Integer, int[]> buckets = new java.util.HashMap<>();
         float[] hsv = new float[3];
@@ -127,8 +149,10 @@ public class UtilsModule extends ReactContextBaseJavaModule {
         promise.resolve(String.format("#%06X", 0xFFFFFF & out));
       } catch (Exception e) {
         promise.resolve(null);
+      } finally {
+        if (conn != null) conn.disconnect();
       }
-    }).start();
+    });
   }
 
   private static int hueBucket(float hue) {
@@ -647,24 +671,26 @@ public class UtilsModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void generateQRCodeBase64(String text, int size, Promise promise) {
-    try {
-      BitMatrix matrix = new QRCodeWriter()
-        .encode(text, BarcodeFormat.QR_CODE, size, size);
-      Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565);
-      int[] pixels = new int[size * size];
-      for (int x = 0; x < size; x++) {
-        for (int y = 0; y < size; y++) {
-          pixels[y * size + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
+    BG_POOL.execute(() -> {
+      try {
+        BitMatrix matrix = new QRCodeWriter()
+          .encode(text, BarcodeFormat.QR_CODE, size, size);
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565);
+        int[] pixels = new int[size * size];
+        for (int x = 0; x < size; x++) {
+          for (int y = 0; y < size; y++) {
+            pixels[y * size + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
+          }
         }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        bmp.recycle();
+        promise.resolve("data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+      } catch (Exception e) {
+        promise.reject("QR_ERROR", e);
       }
-      bmp.setPixels(pixels, 0, size, 0, 0, size, size);
-      ByteArrayOutputStream out = new ByteArrayOutputStream();
-      bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
-      bmp.recycle();
-      promise.resolve("data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
-    } catch (Exception e) {
-      promise.reject("QR_ERROR", e);
-    }
+    });
   }
 
   private String getLanIp() {

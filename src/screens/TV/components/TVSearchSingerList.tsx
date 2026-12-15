@@ -79,6 +79,10 @@ const TVSearchSingerList = ({
       getItemLayout={(_, index) => ({ length: itemSize, offset: itemSize * index, index })}
       showsVerticalScrollIndicator={false}
       removeClippedSubviews={false}
+      initialNumToRender={8}
+      maxToRenderPerBatch={6}
+      windowSize={5}
+      updateCellsBatchingPeriod={50}
       contentContainerStyle={styles.content}
       ListEmptyComponent={loading ? (
         <TVRowListSkeleton count={5} rowHeight={tvSize(76)} showAvatar />
@@ -136,7 +140,7 @@ const TVSearchSingerList = ({
                 <>
                   <View style={[styles.avatarBox, { backgroundColor: palette.coverSurface, borderColor: focused ? palette.focusSurfaceBorder : palette.border }]}>
                     {item.avatar
-                      ? <TVImage url={item.avatar} style={styles.avatarImg as ImageStyle} resizeMode="cover" />
+                      ? <TVImage url={item.avatar} preferredSize={150} style={styles.avatarImg as ImageStyle} resizeMode="cover" />
                       : <TVText variant="cardTitle" color={focused ? palette.focusSurfaceAccent : palette.accentText}>{item.name.slice(0, 1)}</TVText>}
                   </View>
                   <View style={styles.infoCol}>

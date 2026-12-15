@@ -300,15 +300,24 @@ function TVDetail({ componentId, payload }: Props) {
   }, [payload])
 
   const getRowKey = useCallback((item: LX.Music.MusicInfoOnline, index: number) => `${item.source}_${item.id}_${index}`, [])
+  const rowRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
   const getRowHandle = (key?: string | null) => (key && rowRefs.current[key] ? findNodeHandle(rowRefs.current[key]) : null)
-  const bindRowRef = (key: string, syncFirst = false) => (node: FocusNode) => {
-    rowRefs.current[key] = node
-    if (!node) return
-    const needSyncFirst = syncFirst && firstRowFocus.ref.current !== node
-    if (needSyncFirst) firstRowFocus.ref.current = node as any
-    const freshNode = notifiedRowNodes.current[key] !== node
-    if (freshNode) notifiedRowNodes.current[key] = node
-    if (freshNode || needSyncFirst) queueFocusRefresh()
+  const bindRowRef = (key: string, syncFirst = false) => {
+    const cacheKey = `${key}_${syncFirst ? 1 : 0}`
+    let cb = rowRefCbs.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        rowRefs.current[key] = node
+        if (!node) return
+        const needSyncFirst = syncFirst && firstRowFocus.ref.current !== node
+        if (needSyncFirst) firstRowFocus.ref.current = node as any
+        const freshNode = notifiedRowNodes.current[key] !== node
+        if (freshNode) notifiedRowNodes.current[key] = node
+        if (freshNode || needSyncFirst) queueFocusRefresh()
+      }
+      rowRefCbs.current[cacheKey] = cb
+    }
+    return cb
   }
 
   const isPagedOnline = payload.type === 'board' || payload.type === 'songlist'
@@ -898,6 +907,10 @@ function TVDetail({ componentId, payload }: Props) {
           style={styles.list}
           showsVerticalScrollIndicator={false}
           removeClippedSubviews={false}
+          initialNumToRender={10}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          updateCellsBatchingPeriod={50}
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={loading ? (
             <TVRowListSkeleton count={6} rowHeight={tvSize(58)} showAvatar={false} />

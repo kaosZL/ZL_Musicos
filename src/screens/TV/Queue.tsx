@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ComponentRef } from 'react'
+import { memo, useEffect, useRef, type ComponentRef } from 'react'
 import { FlatList, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
 import TVSubPageHeader from '@/components/TV/TVSubPageHeader'
@@ -45,7 +45,7 @@ function TVQueue({ componentId }: { componentId: string }) {
   const fetchedMusicList = useTVFetchedMusicList()
   const playMode = useSettingValue('player.togglePlayMethod')
   const showTouchBack = !!useSettingValue('tv.showTouchBackButton')
-  const [selectedIndex, setSelectedIndex] = useState(0)
+  const selectedIndexRef = useRef(0)
   const playModeFocus = useTVFocusRef()
   const clearFocus = useTVFocusRef()
   const addAllFocus = useTVFocusRef()
@@ -55,6 +55,7 @@ function TVQueue({ componentId }: { componentId: string }) {
   const getHeaderBackHandle = () => (showTouchBack && headerBackRef.current ? findNodeHandle(headerBackRef.current) : null)
   const listRef = useRef<FlatList<LX.Music.MusicInfo>>(null)
   const queueRefs = useRef<FocusRefMap>({})
+  const queueRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
   const notifiedQueueNodes = useRef<FocusRefMap>({})
   const {
     localDialog,
@@ -86,7 +87,7 @@ function TVQueue({ componentId }: { componentId: string }) {
     const playingIndex = fetchedMusicList.findIndex(m => m.id === currentMusicInfo.id)
     if (playingIndex >= 0) {
       locatedRef.current = true
-      setSelectedIndex(playingIndex)
+      selectedIndexRef.current = playingIndex
       requestAnimationFrame(() => {
         listRef.current?.scrollToOffset({ offset: Math.max(0, playingIndex * ITEM_SIZE - ITEM_SIZE * 2), animated: false })
       })
@@ -95,27 +96,36 @@ function TVQueue({ componentId }: { componentId: string }) {
 
   useEffect(() => {
     if (!fetchedMusicList.length) {
-      setSelectedIndex(0)
+      selectedIndexRef.current = 0
       return
     }
-    if (selectedIndex >= fetchedMusicList.length) setSelectedIndex(fetchedMusicList.length - 1)
-  }, [selectedIndex, fetchedMusicList.length])
+    if (selectedIndexRef.current >= fetchedMusicList.length) {
+      selectedIndexRef.current = fetchedMusicList.length - 1
+    }
+  }, [fetchedMusicList.length])
 
-  const selectedMusicInfo = fetchedMusicList[selectedIndex] ?? null
   const getQueueItemKey = (item: LX.Music.MusicInfo, index: number) => `${item.id}_${index}`
   const getQueueHandle = (key?: string | null) => key && queueRefs.current[key] ? findNodeHandle(queueRefs.current[key]) : null
-  const bindQueueRef = (key: string, syncFirst = false) => (node: FocusNode) => {
-    queueRefs.current[key] = node
-    if (!node) return
-    const needSyncFirst = syncFirst && firstQueueFocus.ref.current !== node
-    if (needSyncFirst) firstQueueFocus.ref.current = node as any
-    const freshNode = notifiedQueueNodes.current[key] !== node
-    if (freshNode) notifiedQueueNodes.current[key] = node
-    if (freshNode || needSyncFirst) tabRefresh()
+  const bindQueueRef = (key: string, syncFirst = false) => {
+    const cacheKey = `${key}_${syncFirst ? 1 : 0}`
+    let cb = queueRefCbs.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        queueRefs.current[key] = node
+        if (!node) return
+        const needSyncFirst = syncFirst && firstQueueFocus.ref.current !== node
+        if (needSyncFirst) firstQueueFocus.ref.current = node as any
+        const freshNode = notifiedQueueNodes.current[key] !== node
+        if (freshNode) notifiedQueueNodes.current[key] = node
+        if (freshNode || needSyncFirst) tabRefresh()
+      }
+      queueRefCbs.current[cacheKey] = cb
+    }
+    return cb
   }
 
   const handleQueueFocus = (index: number) => {
-    setSelectedIndex(index)
+    selectedIndexRef.current = index
     listRef.current?.scrollToOffset({ offset: index === 0 ? 0 : Math.max(0, index * ITEM_SIZE - ITEM_SIZE), animated: true })
   }
 
@@ -156,7 +166,8 @@ function TVQueue({ componentId }: { componentId: string }) {
         pushTVPlayerScreen(componentId)
         return
       }
-      if (selectedMusicInfo) void handlePlayNow(selectedIndex)
+      const idx = selectedIndexRef.current
+      if (fetchedMusicList[idx]) void handlePlayNow(idx)
     },
   }, componentId)
 
@@ -198,6 +209,10 @@ function TVQueue({ componentId }: { componentId: string }) {
             keyExtractor={getQueueItemKey}
             getItemLayout={(_, index) => ({ length: ITEM_SIZE, offset: ITEM_SIZE * index, index })}
             removeClippedSubviews={false}
+            initialNumToRender={10}
+            maxToRenderPerBatch={6}
+            windowSize={5}
+            updateCellsBatchingPeriod={50}
             contentContainerStyle={styles.listContent}
             ListEmptyComponent={<TVText variant="meta">{tvText.emptyQueueHint}</TVText>}
             ListHeaderComponent={fetchedMusicList.length ? (
@@ -219,7 +234,7 @@ function TVQueue({ componentId }: { componentId: string }) {
                   meta={item.interval ?? getSourceName(item.source)}
                   badge={isCurrentPlaying ? '▶ 正在播放' : undefined}
                   lazyMusicInfo={item as unknown as LX.Music.MusicInfoOnline}
-                  active={isCurrentPlaying || selectedIndex === index}
+                  active={isCurrentPlaying}
                   onTVFocusChange={focused => { if (focused) handleQueueFocus(index) }}
                   onPress={() => { void handlePlayNow(index) }}
                   onLongPress={() => { handleRemoveMusic(item, index) }}

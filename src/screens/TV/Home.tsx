@@ -12,7 +12,7 @@ import { TVPosterShelfSkeleton } from '@/components/TV/TVSkeleton'
 import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
-import { useTVTheme } from '@/theme/tvTheme'
+import { useTVSmoothMode, useTVTheme } from '@/theme/tvTheme'
 import { exitApp, setComponentId, updateSetting } from '@/core/common'
 import { COMPONENT_IDS, LIST_IDS } from '@/config/constant'
 import { togglePlay } from '@/core/player/player'
@@ -67,6 +67,7 @@ import {
   type TVStartupTab,
 } from './tvPreferences'
 import {
+  resolveNextMountedTabs,
   resolveTVShellBackAction,
   resolveTVTabSwitchDelayMs,
   resolveTVTopBarDownAction,
@@ -138,6 +139,9 @@ const TVTabKeepAlive = memo(({ active, children }: PropsWithChildren<{ active: b
 
 function TVHome({ componentId }: { componentId: string }) {
   const palette = useTVTheme()
+  const isSmoothMode = useTVSmoothMode()
+  const isSmoothModeRef = useRef(isSmoothMode)
+  isSmoothModeRef.current = isSmoothMode
   const musicInfo = usePlayerMusicInfo()
   const isPlay = useIsPlay()
   const isPlayRef = useRef(isPlay)
@@ -317,14 +321,32 @@ function TVHome({ componentId }: { componentId: string }) {
     }
     contentPrimaryNodeRef.current = null
     setContentPrimaryHandle(undefined)
-    if (!mountedTabsRef.current[nextTab]) {
-      const updated = { ...mountedTabsRef.current, [nextTab]: true }
+    const updated = resolveNextMountedTabs({
+      prev: mountedTabsRef.current,
+      nextTab,
+      smoothMode: isSmoothModeRef.current,
+    })
+    if (updated !== mountedTabsRef.current) {
       mountedTabsRef.current = updated
       setMountedTabs(updated)
     }
     activeTabRef.current = nextTab
     setActiveTab(nextTab)
   }, [clearFocusRetryTimer, clearTabSwitchTimer, focusContentPrimary])
+
+  // 切换到流畅模式时立即清理已隐藏的非首页重 Tab，释放低端电视内存与原生视图树
+  useEffect(() => {
+    if (!isSmoothMode) return
+    const pruned = resolveNextMountedTabs({
+      prev: mountedTabsRef.current,
+      nextTab: activeTabRef.current,
+      smoothMode: true,
+    })
+    if (pruned !== mountedTabsRef.current) {
+      mountedTabsRef.current = pruned
+      setMountedTabs(pruned)
+    }
+  }, [isSmoothMode])
 
   // 注册主壳 Tab 切换桥（供手机扫码远程搜歌、冷启动自动更新弹窗等跨模块无缝直达）
   useEffect(() => {
@@ -977,6 +999,10 @@ function TVHome({ componentId }: { componentId: string }) {
     setPendingSearchKeyword(null)
   }, [])
 
+  const handleOpenPlayer = useCallback(() => {
+    pushTVPlayerScreen(componentId)
+  }, [componentId])
+
   const risingBoardMeta = topRisingBoard ? boardMetas[String(topRisingBoard.bangid)] : undefined
   const quickRefsBySlot = useMemo(
     () => [quick0Focus.ref, quick1Focus.ref, quick2Focus.ref, quick3Focus.ref],
@@ -1178,7 +1204,7 @@ function TVHome({ componentId }: { componentId: string }) {
           onActiveTabReady={queueFocusRefresh}
           onTabFocus={handleTopTabFocus}
           onTabBlur={handleTopTabBlur}
-          onOpenPlayer={() => { pushTVPlayerScreen(componentId) }}
+          onOpenPlayer={handleOpenPlayer}
           disablePressBlur
           blockDownOnInactiveTabs
           jsPreferredActiveTab
@@ -1192,7 +1218,7 @@ function TVHome({ componentId }: { componentId: string }) {
             style={styles.homeScroll}
             contentContainerStyle={styles.homeScrollContent}
             showsVerticalScrollIndicator={false}
-            scrollEventThrottle={16}
+            scrollEventThrottle={80}
             onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
             onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
           >
@@ -1202,7 +1228,7 @@ function TVHome({ componentId }: { componentId: string }) {
                 title={heroTitle}
                 subtitle={heroSubtitle}
                 image={musicInfo.pic}
-                isPlaying={isPlay}
+                isPlaying={isPlay && activeTab === 'home'}
                 liveProgress={Boolean(musicInfo.id)}
                 liveProgressActive={activeTab === 'home' && Boolean(musicInfo.id)}
               >
@@ -1286,14 +1312,14 @@ function TVHome({ componentId }: { componentId: string }) {
                           {entry.id === 'love' ? (
                             <>
                               {entry.cover ? (
-                                <Image url={entry.cover} style={[styles.quickArtImg as ImageStyle, styles.quickArtLoveImg as ImageStyle]} resizeMode="cover" />
+                                <Image url={entry.cover} preferredSize={150} style={[styles.quickArtImg as ImageStyle, styles.quickArtLoveImg as ImageStyle]} resizeMode="cover" />
                               ) : null}
                               <View pointerEvents="none" style={styles.quickArtLoveGlowTop} />
                               <View pointerEvents="none" style={styles.quickArtLoveGlowBottom} />
                               <TVText style={styles.quickArtLoveHeart}>♥</TVText>
                             </>
                           ) : entry.cover ? (
-                            <Image url={entry.cover} style={styles.quickArtImg as ImageStyle} resizeMode="cover" />
+                            <Image url={entry.cover} preferredSize={150} style={styles.quickArtImg as ImageStyle} resizeMode="cover" />
                           ) : entry.id === 'recent' ? (
                             <View pointerEvents="none" style={styles.quickVinylDisc}>
                               <View style={styles.quickVinylRing} />

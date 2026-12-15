@@ -84,6 +84,10 @@ const TVSearchSonglistGrid = ({
       })}
       showsVerticalScrollIndicator={false}
       removeClippedSubviews={false}
+      initialNumToRender={4}
+      maxToRenderPerBatch={4}
+      windowSize={5}
+      updateCellsBatchingPeriod={50}
       contentContainerStyle={styles.content}
       ListEmptyComponent={loading ? (
         <TVPosterGridSkeleton
@@ -169,7 +173,7 @@ const TVSearchSonglistGrid = ({
                       ]}
                     >
                       {item.img
-                        ? <TVImage url={item.img} style={styles.artImg as ImageStyle} resizeMode="cover" />
+                        ? <TVImage url={item.img} preferredSize={280} style={styles.artImg as ImageStyle} resizeMode="cover" />
                         : <TVText style={styles.artGlyph}>♪</TVText>}
                       {!focused ? <View pointerEvents="none" style={styles.artOverlay} /> : null}
                       <View pointerEvents="none" style={styles.sourceBadge}>

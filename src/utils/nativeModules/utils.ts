@@ -163,23 +163,53 @@ export const onTVRemoteEvent = (handler: (event: TVRemoteEvent) => void): () => 
 }
 
 export const isIgnoringBatteryOptimization = async(): Promise<boolean> => {
-  return UtilsModule.isIgnoringBatteryOptimization()
+  try {
+    return Boolean(await UtilsModule.isIgnoringBatteryOptimization())
+  } catch {
+    return false
+  }
 }
 
-export const requestIgnoreBatteryOptimization = async() => new Promise<boolean>((resolve) => {
-  let subscription = AppState.addEventListener('change', (state) => {
-    if (state != 'active') return
-    subscription.remove()
-    setTimeout(() => {
-      void isIgnoringBatteryOptimization().then(resolve)
-    }, 1000)
+export const requestIgnoreBatteryOptimization = async(): Promise<boolean> => {
+  if (await isIgnoringBatteryOptimization()) return true
+  return new Promise<boolean>((resolve) => {
+    let settled = false
+    let subscription: { remove: () => void } | null = null
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null
+    const finish = (value: boolean) => {
+      if (settled) return
+      settled = true
+      subscription?.remove()
+      subscription = null
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer)
+        fallbackTimer = null
+      }
+      resolve(value)
+    }
+
+    subscription = AppState.addEventListener('change', (state) => {
+      if (state != 'active') return
+      subscription?.remove()
+      subscription = null
+      setTimeout(() => {
+        void isIgnoringBatteryOptimization().then(finish)
+      }, 600)
+    })
+
+    // 兜底超时：部分车机/TV 弹窗不会触发 AppState 切换，超时后主动复查真实状态并释放监听
+    fallbackTimer = setTimeout(() => {
+      void isIgnoringBatteryOptimization().then(finish)
+    }, 12_000)
+
+    UtilsModule.requestIgnoreBatteryOptimization().then((result: boolean) => {
+      if (result) return
+      finish(false)
+    }).catch(() => {
+      finish(false)
+    })
   })
-  UtilsModule.requestIgnoreBatteryOptimization().then((result: boolean) => {
-    if (result) return
-    subscription.remove()
-    resolve(false)
-  })
-})
+}
 
 export const startLanImportServer = (port: number) => UtilsModule.startLanImportServer(port) as Promise<{ ip: string, port: number, token: string }>
 

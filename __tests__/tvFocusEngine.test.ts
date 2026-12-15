@@ -236,3 +236,23 @@ test('保活隐藏子树（active=false）：不参与焦点移动与兜底，�
   ok(hiddenCard.focused() && !visibleCard.focused(), '重新激活后的保活 Tab 卡片应立刻恢复可聚焦')
   cleanup(scope, [topTab.id, hiddenCard.id, visibleCard.id])
 })
+
+test('O(1) 倒排句柄索引：卸载目标后清理索引且同名 ref 更新后可即时命中', async() => {
+  const scope = 'engine-t13'
+  setActiveTVFocusScope(scope)
+  const a = makeTarget(scope, 0, 0)
+  const b = makeTarget(scope, 200, 0)
+  updateTVFocusTarget(a.id, { nextFocusRight: b.ref.__tag })
+  ok(await focusTVTargetByRef(a.ref))
+  ok(await moveTVFocus('right'))
+  ok(b.focused())
+
+  // 卸载 b 后重新注册一个带新 tag 的目标并更新 a 的显式右邻居
+  unregisterTVFocusTarget(b.id)
+  const c = makeTarget(scope, 400, 0)
+  updateTVFocusTarget(a.id, { nextFocusRight: c.ref.__tag })
+  ok(await focusTVTargetByRef(a.ref))
+  ok(await moveTVFocus('right'))
+  ok(c.focused(), '更新索引后应零延迟命中新目标 c')
+  cleanup(scope, [a.id, c.id])
+})

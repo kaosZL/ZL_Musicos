@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
-import { ScrollView, View, findNodeHandle, useWindowDimensions, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
-import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
+import { FlatList, ScrollView, View, findNodeHandle, useWindowDimensions, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import TVStandaloneTabScaffold from '@/components/TV/TVStandaloneTabScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVButton from '@/components/TV/TVButton'
@@ -37,7 +37,7 @@ import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
-import { usePlayerMusicInfo } from '@/store/player/hook'
+import playerState from '@/store/player/state'
 import { getData, saveData } from '@/plugins/storage'
 import { getCachedTVBoardSource, setCachedTVBoardSource } from '@/core/tvBootCache'
 import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
@@ -123,6 +123,8 @@ const SINGER_GRID_MIN_CARD_W = tvSize(166)
 const SONGLIST_GRID_MIN_CARD_W = tvSize(196)
 const HISTORY_GRID_GAP = tvSize(18)
 const SINGER_GRID_INSET = tvSize(12) + 2
+const SINGER_CARD_HEIGHT = tvSize(214)
+const SINGER_ROW_STRIDE = SINGER_CARD_HEIGHT + HISTORY_GRID_GAP
 
 function TVHistory({
   componentId,
@@ -134,7 +136,6 @@ function TVHistory({
 }: TVTabPanelProps) {
   const palette = useTVTheme()
   const { width: windowWidth } = useWindowDimensions()
-  const currentMusicInfo = usePlayerMusicInfo()
   const [hallTab, setHallTab] = useState<MusicHallTab>(() => peekPendingMusicHallTarget()?.tab ?? lastHallTabCache)
   // 方案 A：顶栏 0ms 瞬切挂载时，在线请求延后 160ms 发起（掠过中间栏目卸载自动取消），已有缓存则 0ms 秒出
   const [mountSettled, setMountSettled] = useState(!embedded)
@@ -259,13 +260,21 @@ function TVHistory({
   const notifiedSonglistLoadMoreRef = useRef<FocusNode>(null)
 
   const contentScrollRef = useRef<ScrollView>(null)
+  const singerListRef = useRef<FlatList<TVSingerSummary[]>>(null)
+  const songlistListRef = useRef<FlatList<ListInfoItem[]>>(null)
   const scrollYRef = useRef(0)
   const viewportHRef = useRef(0)
+  const singerScrollYRef = useRef(0)
+  const singerViewportHRef = useRef(0)
+  const songlistScrollYRef = useRef(0)
+  const songlistViewportHRef = useRef(0)
   const sectionYRef = useRef<Record<string, number>>({})
   const itemBoxRef = useRef<Record<string, { y: number, height: number }>>({})
   const initialFocusDoneRef = useRef(false)
   const mountedRef = useRef(true)
   const queueFocusRefresh = useTVFocusRefresh()
+  const hallTabRef = useRef<MusicHallTab>(hallTab)
+  hallTabRef.current = hallTab
 
   const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
   primaryFocusCbRef.current = onPrimaryFocusNodeChange
@@ -314,14 +323,24 @@ function TVHistory({
     }
   }, [])
 
+  const scrollActiveToTop = useCallback((animated = true) => {
+    scrollYRef.current = 0
+    singerScrollYRef.current = 0
+    songlistScrollYRef.current = 0
+    if (hallTabRef.current === 'singer') {
+      singerListRef.current?.scrollToOffset({ offset: 0, animated })
+    } else if (hallTabRef.current === 'songlist') {
+      songlistListRef.current?.scrollToOffset({ offset: 0, animated })
+    } else {
+      contentScrollRef.current?.scrollTo({ y: 0, animated })
+    }
+  }, [])
+
   useEffect(() => {
     if (!onRegisterScrollTop || !tabActive) return
-    onRegisterScrollTop(() => {
-      scrollYRef.current = 0
-      contentScrollRef.current?.scrollTo({ y: 0, animated: true })
-    })
+    onRegisterScrollTop(() => { scrollActiveToTop(true) })
     return () => { onRegisterScrollTop(null) }
-  }, [onRegisterScrollTop, tabActive])
+  }, [onRegisterScrollTop, scrollActiveToTop, tabActive])
 
   useEffect(() => subscribeFollowedSingers(setFollowedSingers), [])
 
@@ -357,7 +376,11 @@ function TVHistory({
     setSonglistLoadingMore(false)
     setBoardLoadingText(tvText.loading + tvText.hotChart)
     scrollYRef.current = 0
+    singerScrollYRef.current = 0
+    songlistScrollYRef.current = 0
     contentScrollRef.current?.scrollTo({ y: 0, animated: false })
+    singerListRef.current?.scrollToOffset({ offset: 0, animated: false })
+    songlistListRef.current?.scrollToOffset({ offset: 0, animated: false })
     requestAnimationFrame(() => { queueFocusRefresh() })
     void saveData('tv_board_source', newSource).catch(() => { })
   }
@@ -367,6 +390,8 @@ function TVHistory({
     lastHallTabCache = nextTab
     setHallTab(nextTab)
     scrollYRef.current = 0
+    singerScrollYRef.current = 0
+    songlistScrollYRef.current = 0
     contentScrollRef.current?.scrollTo({ y: 0, animated: false })
     requestAnimationFrame(() => { queueFocusRefresh() })
   }
@@ -509,16 +534,27 @@ function TVHistory({
       if (!mountedRef.current || seq !== singerSessionSeqRef.current) return
       const seen = new Set(singersRef.current.map(item => `${item.source}_${item.id}`))
       const fresh = res.list.filter(item => !seen.has(`${item.source}_${item.id}`))
-      const prevLast = singersRef.current[singersRef.current.length - 1]
+      const prevCount = singersRef.current.length
+      const prevLast = singersRef.current[prevCount - 1]
       if (fresh.length) setSingers(prev => [...prev, ...fresh])
       setSingerPage(nextPage)
       const nextHasMore = fresh.length > 0 && res.hasMore
       setSingerHasMore(nextHasMore)
 
-      // 翻页回焦：有新歌手则聚焦新批次首位；无新增且按钮将卸载则回焦最后一位歌手防悬空
+      // 翻页回焦：虚拟化列表先滚入新批次首行确保已挂载，再把焦点送入首位歌手
       const targetKey = fresh.length > 0
         ? getSingerKey(fresh[0])
         : (!nextHasMore && prevLast ? getSingerKey(prevLast) : null)
+      if (fresh.length > 0) {
+        const targetRow = Math.floor(prevCount / Math.max(2, singerCols))
+        requestAnimationFrame(() => {
+          try {
+            singerListRef.current?.scrollToIndex({ index: targetRow, animated: false, viewPosition: 0.3 })
+          } catch {
+            singerListRef.current?.scrollToOffset({ offset: Math.max(0, targetRow * SINGER_ROW_STRIDE - SINGER_ROW_STRIDE), animated: false })
+          }
+        })
+      }
       if (targetKey) {
         if (singerFocusTimerRef.current) clearTimeout(singerFocusTimerRef.current)
         let tries = 0
@@ -640,10 +676,21 @@ function TVHistory({
       const nextHasMore = calcSonglistHasMore(res, nextPage, fresh.length)
       setSonglistHasMore(nextHasMore)
 
-      // 翻页回焦：有新歌单则聚焦新批次首位；无新增且按钮将卸载则回焦末尾卡片防丢焦点
+      // 翻页回焦：虚拟化列表先滚入新批次首行确保已挂载，再把焦点送入首位歌单
       const targetKey = fresh.length > 0
         ? getSonglistKey(fresh[0], prevCount)
         : (!nextHasMore && prevLast ? getSonglistKey(prevLast, prevCount - 1) : null)
+      if (fresh.length > 0) {
+        const targetRow = Math.floor(prevCount / Math.max(1, songlistCols))
+        const rowStride = Math.round(songlistCardWidth + tvSize(96) + HISTORY_GRID_GAP)
+        requestAnimationFrame(() => {
+          try {
+            songlistListRef.current?.scrollToIndex({ index: targetRow, animated: false, viewPosition: 0.3 })
+          } catch {
+            songlistListRef.current?.scrollToOffset({ offset: Math.max(0, targetRow * rowStride - rowStride), animated: false })
+          }
+        })
+      }
       if (targetKey) {
         if (singerFocusTimerRef.current) clearTimeout(singerFocusTimerRef.current)
         let tries = 0
@@ -752,7 +799,7 @@ function TVHistory({
 
   useTVRemoteActions({
     playPause: () => {
-      if (currentMusicInfo.id) {
+      if (playerState.musicInfo.id) {
         pushTVPlayerScreen(componentId)
         return
       }
@@ -760,89 +807,167 @@ function TVHistory({
     },
   }, componentId, { enabled: !embedded })
 
+  const sourceRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
+  const boardRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
+  const singerFilterRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
+  const singerRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
+  const tagRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
+  const songlistRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
+
   const getActiveTabHandle = () => {
     const node = embedded ? topTabRef?.current : activeTabFocus.current
     return node ? findNodeHandle(node) : null
   }
   const getSourceHandle = (id?: string | null) => (id && sourceRefs.current[id] ? findNodeHandle(sourceRefs.current[id]) : null)
-  const bindSourceRef = (id: string) => (node: FocusNode) => {
-    sourceRefs.current[id] = node
-    if (!node) return
-    if (notifiedSourceNodes.current[id] !== node) {
-      notifiedSourceNodes.current[id] = node
-      queueFocusRefresh()
+  const bindSourceRef = (id: string) => {
+    let cb = sourceRefCbs.current[id]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        sourceRefs.current[id] = node
+        if (!node) return
+        if (notifiedSourceNodes.current[id] !== node) {
+          notifiedSourceNodes.current[id] = node
+          queueFocusRefresh()
+        }
+      }
+      sourceRefCbs.current[id] = cb
     }
+    return cb
   }
   const getBoardKey = (item: BoardItem, index: number) => `${boardSource}_${item.bangid}_${index}`
   const getBoardHandle = (key?: string | null) => (key && boardRefs.current[key] ? findNodeHandle(boardRefs.current[key]) : null)
-  const bindBoardRef = (key: string, syncFirst = false) => (node: FocusNode) => {
-    boardRefs.current[key] = node
-    if (!node) return
-    const needSync = syncFirst && firstBoardFocus.ref.current !== node
-    if (needSync) firstBoardFocus.ref.current = node as any
-    const fresh = notifiedBoardNodes.current[key] !== node
-    if (fresh) notifiedBoardNodes.current[key] = node
-    if (fresh || needSync) queueFocusRefresh()
+  const bindBoardRef = (key: string, syncFirst = false) => {
+    const cacheKey = `${key}_${syncFirst ? 1 : 0}`
+    let cb = boardRefCbs.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        boardRefs.current[key] = node
+        if (!node) return
+        const needSync = syncFirst && firstBoardFocus.ref.current !== node
+        if (needSync) firstBoardFocus.ref.current = node as any
+        const fresh = notifiedBoardNodes.current[key] !== node
+        if (fresh) notifiedBoardNodes.current[key] = node
+        if (fresh || needSync) queueFocusRefresh()
+      }
+      boardRefCbs.current[cacheKey] = cb
+    }
+    return cb
   }
 
   const getSingerFilterHandle = (id?: string | null) => (id && singerFilterRefs.current[id] ? findNodeHandle(singerFilterRefs.current[id]) : null)
-  const bindSingerFilterRef = (id: string) => (node: FocusNode) => {
-    singerFilterRefs.current[id] = node
-    if (!node) return
-    if (notifiedSingerFilterNodes.current[id] !== node) {
-      notifiedSingerFilterNodes.current[id] = node
-      queueFocusRefresh()
+  const bindSingerFilterRef = (id: string) => {
+    let cb = singerFilterRefCbs.current[id]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        singerFilterRefs.current[id] = node
+        if (!node) return
+        if (notifiedSingerFilterNodes.current[id] !== node) {
+          notifiedSingerFilterNodes.current[id] = node
+          queueFocusRefresh()
+        }
+      }
+      singerFilterRefCbs.current[id] = cb
     }
+    return cb
   }
   const getSingerKey = (item: TVSingerSummary) => `${item.source}_${item.id}`
   const getSingerHandle = (key?: string | null) => (key && singerRefs.current[key] ? findNodeHandle(singerRefs.current[key]) : null)
-  const bindSingerRef = (key: string, syncFirst = false) => (node: FocusNode) => {
-    singerRefs.current[key] = node
-    if (!node) return
-    const needSync = syncFirst && firstSingerFocus.ref.current !== node
-    if (needSync) firstSingerFocus.ref.current = node as any
-    const fresh = notifiedSingerNodes.current[key] !== node
-    if (fresh) notifiedSingerNodes.current[key] = node
-    if (fresh || needSync) queueFocusRefresh()
+  const bindSingerRef = (key: string, syncFirst = false) => {
+    const cacheKey = `${key}_${syncFirst ? 1 : 0}`
+    let cb = singerRefCbs.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        singerRefs.current[key] = node
+        if (!node) return
+        const needSync = syncFirst && firstSingerFocus.ref.current !== node
+        if (needSync) firstSingerFocus.ref.current = node as any
+        const fresh = notifiedSingerNodes.current[key] !== node
+        if (fresh) notifiedSingerNodes.current[key] = node
+        if (fresh || needSync) queueFocusRefresh()
+      }
+      singerRefCbs.current[cacheKey] = cb
+    }
+    return cb
   }
 
   const getTagHandle = (id?: string | null) => {
     const key = id ?? '__all__'
     return tagRefs.current[key] ? findNodeHandle(tagRefs.current[key]) : null
   }
-  const bindTagRef = (key: string) => (node: FocusNode) => {
-    tagRefs.current[key] = node
-    if (!node) return
-    if (notifiedTagNodes.current[key] !== node) {
-      notifiedTagNodes.current[key] = node
-      queueFocusRefresh()
+  const bindTagRef = (key: string) => {
+    let cb = tagRefCbs.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        tagRefs.current[key] = node
+        if (!node) return
+        if (notifiedTagNodes.current[key] !== node) {
+          notifiedTagNodes.current[key] = node
+          queueFocusRefresh()
+        }
+      }
+      tagRefCbs.current[key] = cb
     }
+    return cb
   }
   const getSonglistKey = (item: ListInfoItem, idx: number) => `${item.source}_${item.id}_${idx}`
   const getSonglistHandle = (key?: string | null) => (key && songlistRefs.current[key] ? findNodeHandle(songlistRefs.current[key]) : null)
-  const bindSonglistRef = (key: string, syncFirst = false) => (node: FocusNode) => {
-    songlistRefs.current[key] = node
-    if (!node) return
-    const needSync = syncFirst && firstSonglistFocus.ref.current !== node
-    if (needSync) firstSonglistFocus.ref.current = node as any
-    const fresh = notifiedSonglistNodes.current[key] !== node
-    if (fresh) notifiedSonglistNodes.current[key] = node
-    if (fresh || needSync) queueFocusRefresh()
+  const bindSonglistRef = (key: string, syncFirst = false) => {
+    const cacheKey = `${key}_${syncFirst ? 1 : 0}`
+    let cb = songlistRefCbs.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        songlistRefs.current[key] = node
+        if (!node) return
+        const needSync = syncFirst && firstSonglistFocus.ref.current !== node
+        if (needSync) firstSonglistFocus.ref.current = node as any
+        const fresh = notifiedSonglistNodes.current[key] !== node
+        if (fresh) notifiedSonglistNodes.current[key] = node
+        if (fresh || needSync) queueFocusRefresh()
+      }
+      songlistRefCbs.current[cacheKey] = cb
+    }
+    return cb
   }
-  const bindSingerLoadMoreRef = (node: FocusNode) => {
+  const bindSingerLoadMoreRef = useCallback((node: FocusNode) => {
     singerLoadMoreFocus.ref.current = node as any
     if (node && notifiedSingerLoadMoreRef.current !== node) {
       notifiedSingerLoadMoreRef.current = node
       queueFocusRefresh()
     }
-  }
-  const bindSonglistLoadMoreRef = (node: FocusNode) => {
+  }, [queueFocusRefresh, singerLoadMoreFocus.ref])
+  const bindSonglistLoadMoreRef = useCallback((node: FocusNode) => {
     songlistLoadMoreFocus.ref.current = node as any
     if (node && notifiedSonglistLoadMoreRef.current !== node) {
       notifiedSonglistLoadMoreRef.current = node
       queueFocusRefresh()
     }
-  }
+  }, [queueFocusRefresh, songlistLoadMoreFocus.ref])
+
+  const revealGridRow = useCallback((
+    listRef: React.RefObject<FlatList<any>>,
+    scrollPosRef: React.MutableRefObject<number>,
+    viewportRef: React.MutableRefObject<number>,
+    rowIndex: number,
+    rowStride: number,
+  ) => {
+    const scroller = listRef.current
+    if (!scroller) return
+    if (rowIndex <= 0) {
+      if (scrollPosRef.current > 0) scroller.scrollToOffset({ offset: 0, animated: true })
+      return
+    }
+    const viewport = viewportRef.current
+    if (viewport <= 0) return
+    const margin = tvSize(16)
+    const top = rowIndex * rowStride
+    const bottom = top + rowStride - HISTORY_GRID_GAP
+    const y = scrollPosRef.current
+    if (bottom > y + viewport - margin) {
+      scroller.scrollToOffset({ offset: Math.max(0, bottom - viewport + margin), animated: true })
+    } else if (top < y + margin) {
+      scroller.scrollToOffset({ offset: Math.max(0, top - margin), animated: true })
+    }
+  }, [])
 
   const revealItem = useCallback((sectionKey: string, itemKey: string, isFirstRow: boolean, includeSectionHeader = false) => {
     const scroller = contentScrollRef.current
@@ -870,6 +995,23 @@ function TVHistory({
   const officialBoards = useMemo(() => boards.slice(0, 4), [boards])
   const featuredBoards = useMemo(() => boards.slice(4), [boards])
   const visibleSingers = singerFilter === 'followed' ? followedSingers : singers
+  const singerRows = useMemo(() => {
+    const cols = Math.max(2, singerCols)
+    const rows: TVSingerSummary[][] = []
+    for (let i = 0; i < visibleSingers.length; i += cols) {
+      rows.push(visibleSingers.slice(i, i + cols))
+    }
+    return rows
+  }, [singerCols, visibleSingers])
+  const songlistRows = useMemo(() => {
+    const cols = Math.max(1, songlistCols)
+    const rows: ListInfoItem[][] = []
+    for (let i = 0; i < songlists.length; i += cols) {
+      rows.push(songlists.slice(i, i + cols))
+    }
+    return rows
+  }, [songlistCols, songlists])
+  const songlistRowStride = Math.round(songlistCardWidth + tvSize(96) + HISTORY_GRID_GAP)
 
   const tabRankHandle = tabRankFocus.getNodeHandle() ?? undefined
   const tabSingerHandle = tabSingerFocus.getNodeHandle() ?? undefined
@@ -938,7 +1080,7 @@ function TVHistory({
               <View style={[styles.boardCoverBox, { backgroundColor: tint }]}>
                 {meta?.cover ? (
                   <>
-                    <Image url={meta.cover} style={styles.boardCoverImg as ImageStyle} resizeMode="cover" />
+                    <Image url={meta.cover} preferredSize={300} style={styles.boardCoverImg as ImageStyle} resizeMode="cover" />
                     <View style={styles.boardCoverScrim} />
                   </>
                 ) : (
@@ -1097,17 +1239,17 @@ function TVHistory({
         </View>
       </View>
 
-      <ScrollView
-        ref={contentScrollRef}
-        style={styles.scroll}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        scrollEventThrottle={16}
-        onScroll={e => { scrollYRef.current = e.nativeEvent.contentOffset.y }}
-        onLayout={e => { viewportHRef.current = e.nativeEvent.layout.height }}
-      >
-        {hallTab === 'rank' ? (
-          boards.length === 0 ? (
+      {hallTab === 'rank' ? (
+        <ScrollView
+          ref={contentScrollRef}
+          style={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          scrollEventThrottle={80}
+          onScroll={e => { scrollYRef.current = e.nativeEvent.contentOffset.y }}
+          onLayout={e => { viewportHRef.current = e.nativeEvent.layout.height }}
+        >
+          {boards.length === 0 ? (
             boardLoadingText.includes('失败')
               ? <TVText variant="meta" style={styles.emptyHint}>{boardLoadingText}</TVText>
               : <TVPosterGridSkeleton columns={3} rows={2} cardWidth={tvSize(340)} coverHeight={tvSize(120)} gap={tvSize(18)} />
@@ -1129,102 +1271,140 @@ function TVHistory({
                 </View>
               ) : null}
             </>
-          )
-        ) : hallTab === 'singer' ? (
-          <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterWrap} contentContainerStyle={styles.filterContent}>
-              {SINGER_FILTERS.map((flt, idx) => {
-                const selfHandle = getSingerFilterHandle(flt.id) ?? undefined
-                const active = singerFilter === flt.id
-                const label = flt.id === 'followed' && followedSingers.length > 0
-                  ? `${flt.label} (${followedSingers.length})`
-                  : flt.label
-                return (
-                  <Focusable
-                    key={flt.id}
-                    ref={bindSingerFilterRef(flt.id) as any}
-                    style={[
-                      styles.filterPill,
-                      { backgroundColor: palette.pillBg, borderColor: palette.border },
-                      active ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
-                    ]}
-                    focusStyle={[styles.pillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
-                    onPress={() => { setSingerFilter(flt.id) }}
-                    nextFocusUp={tabSingerHandle ?? selfHandle}
-                    nextFocusLeft={idx === 0 ? selfHandle : (getSingerFilterHandle(SINGER_FILTERS[idx - 1]?.id) ?? undefined)}
-                    nextFocusRight={idx === SINGER_FILTERS.length - 1 ? selfHandle : (getSingerFilterHandle(SINGER_FILTERS[idx + 1]?.id) ?? undefined)}
-                    nextFocusDown={hasSingers ? firstSingerHandle : selfHandle}
-                  >
-                    {focused => (
-                      <TVText
-                        variant="caption"
-                        color={focused ? palette.focusText : (active ? palette.accentText : palette.subtext)}
-                        style={[
-                          active ? styles.filterTextActive : styles.filterText,
-                          focused ? styles.pillTextFocused : null,
-                        ]}
-                      >
-                        {label}
-                      </TVText>
-                    )}
-                  </Focusable>
-                )
-              })}
-            </ScrollView>
+          )}
+        </ScrollView>
+      ) : hallTab === 'singer' ? (
+        <View style={styles.virtualBody}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterWrap} contentContainerStyle={styles.filterContent}>
+            {SINGER_FILTERS.map((flt, idx) => {
+              const selfHandle = getSingerFilterHandle(flt.id) ?? undefined
+              const active = singerFilter === flt.id
+              const label = flt.id === 'followed' && followedSingers.length > 0
+                ? `${flt.label} (${followedSingers.length})`
+                : flt.label
+              return (
+                <Focusable
+                  key={flt.id}
+                  ref={bindSingerFilterRef(flt.id) as any}
+                  style={[
+                    styles.filterPill,
+                    { backgroundColor: palette.pillBg, borderColor: palette.border },
+                    active ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
+                  ]}
+                  focusStyle={[styles.pillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
+                  onPress={() => {
+                    setSingerFilter(flt.id)
+                    singerScrollYRef.current = 0
+                    singerListRef.current?.scrollToOffset({ offset: 0, animated: false })
+                  }}
+                  nextFocusUp={tabSingerHandle ?? selfHandle}
+                  nextFocusLeft={idx === 0 ? selfHandle : (getSingerFilterHandle(SINGER_FILTERS[idx - 1]?.id) ?? undefined)}
+                  nextFocusRight={idx === SINGER_FILTERS.length - 1 ? selfHandle : (getSingerFilterHandle(SINGER_FILTERS[idx + 1]?.id) ?? undefined)}
+                  nextFocusDown={hasSingers ? firstSingerHandle : selfHandle}
+                >
+                  {focused => (
+                    <TVText
+                      variant="caption"
+                      color={focused ? palette.focusText : (active ? palette.accentText : palette.subtext)}
+                      style={[
+                        active ? styles.filterTextActive : styles.filterText,
+                        focused ? styles.pillTextFocused : null,
+                      ]}
+                    >
+                      {label}
+                    </TVText>
+                  )}
+                </Focusable>
+              )
+            })}
+          </ScrollView>
 
-            <View onLayout={e => { sectionYRef.current.singers = e.nativeEvent.layout.y }}>
-              {singersLoading && !visibleSingers.length ? (
-                <TVPosterGridSkeleton columns={singerCols} rows={2} cardWidth={singerCardWidth} coverHeight={tvSize(118)} gap={HISTORY_GRID_GAP} />
-              ) : !visibleSingers.length ? (
-                <TVText variant="meta" style={styles.emptyHint}>
-                  {singerFilter === 'followed' ? '还没有关注的歌手 · 可在歌手详情页或「搜索 → 歌手」中点击关注收藏到这里' : '暂无歌手数据'}
-                </TVText>
-              ) : (
-                <>
-                  <View
-                    style={styles.singerGrid}
-                    onLayout={e => {
-                      const layoutW = e.nativeEvent.layout.width
-                      if (layoutW <= 0) return
-                      measuredSingerGridByWinW.set(Math.round(windowWidth), layoutW)
-                      const next = computeResponsiveGridMetrics({
-                        containerWidth: layoutW,
-                        minCardWidth: SINGER_GRID_MIN_CARD_W,
-                        gap: HISTORY_GRID_GAP,
-                        inset: SINGER_GRID_INSET,
-                      })
-                      setSingerGridMetrics(prev => (
-                        prev.cols === next.cols && Math.abs(prev.cardWidth - next.cardWidth) <= 1 ? prev : next
-                      ))
-                    }}
-                  >
-                    {visibleSingers.map((singer, index) => {
-                      const key = getSingerKey(singer)
-                      const total = visibleSingers.length
-                      const cols = Math.max(2, singerCols)
-                      const row = Math.floor(index / cols)
-                      const col = index % cols
-                      const lastRow = Math.floor((total - 1) / cols)
-                      const selfHandle = getSingerHandle(key) ?? undefined
-                      const upKey = row === 0 ? null : getSingerKey(visibleSingers[index - cols])
-                      const downIndex = index + cols < total
-                        ? index + cols
-                        : (row < lastRow ? total - 1 : -1)
-                      const downKey = downIndex >= 0 ? getSingerKey(visibleSingers[downIndex]) : null
-                      const leftKey = col === 0 ? null : getSingerKey(visibleSingers[index - 1])
-                      const rightKey = (col === cols - 1 || index === total - 1) ? null : getSingerKey(visibleSingers[index + 1])
-                      const followed = isTVSingerFollowed(followedSingers, singer)
+          <View
+            style={styles.virtualListWrap}
+            onLayout={e => {
+              const layoutW = e.nativeEvent.layout.width
+              singerViewportHRef.current = e.nativeEvent.layout.height
+              if (layoutW <= 0) return
+              measuredSingerGridByWinW.set(Math.round(windowWidth), layoutW)
+              const next = computeResponsiveGridMetrics({
+                containerWidth: layoutW,
+                minCardWidth: SINGER_GRID_MIN_CARD_W,
+                gap: HISTORY_GRID_GAP,
+                inset: SINGER_GRID_INSET,
+              })
+              setSingerGridMetrics(prev => (
+                prev.cols === next.cols && Math.abs(prev.cardWidth - next.cardWidth) <= 1 ? prev : next
+              ))
+            }}
+          >
+            {singersLoading && !visibleSingers.length ? (
+              <TVPosterGridSkeleton columns={singerCols} rows={2} cardWidth={singerCardWidth} coverHeight={tvSize(118)} gap={HISTORY_GRID_GAP} />
+            ) : !visibleSingers.length ? (
+              <TVText variant="meta" style={styles.emptyHint}>
+                {singerFilter === 'followed' ? '还没有关注的歌手 · 可在歌手详情页或「搜索 → 歌手」中点击关注收藏到这里' : '暂无歌手数据'}
+              </TVText>
+            ) : (
+              <FlatList
+                ref={singerListRef}
+                data={singerRows}
+                keyExtractor={(row, rowIndex) => `srow_${rowIndex}_${row[0] ? getSingerKey(row[0]) : 'e'}`}
+                getItemLayout={(_, rowIndex) => ({
+                  length: SINGER_ROW_STRIDE,
+                  offset: SINGER_ROW_STRIDE * rowIndex,
+                  index: rowIndex,
+                })}
+                showsVerticalScrollIndicator={false}
+                removeClippedSubviews={false}
+                initialNumToRender={4}
+                maxToRenderPerBatch={4}
+                windowSize={5}
+                updateCellsBatchingPeriod={50}
+                scrollEventThrottle={80}
+                onScroll={e => { singerScrollYRef.current = e.nativeEvent.contentOffset.y }}
+                contentContainerStyle={styles.singerListContent}
+                ListFooterComponent={singerFilter !== 'followed' && singerHasMore ? (
+                  <View style={styles.loadMoreWrap}>
+                    <TVButton
+                      ref={bindSingerLoadMoreRef as any}
+                      label={singerLoadingMore ? tvText.loading : '加载更多歌手'}
+                      tone="dark"
+                      onTVFocusChange={focused => { if (focused) singerListRef.current?.scrollToEnd({ animated: true }) }}
+                      onPress={() => { void handleLoadMoreSingers() }}
+                      nextFocusUp={visibleSingers.length ? (getSingerHandle(getSingerKey(visibleSingers[visibleSingers.length - 1])) ?? undefined) : singerLoadMoreHandle}
+                      nextFocusLeft={singerLoadMoreHandle}
+                      nextFocusRight={singerLoadMoreHandle}
+                      nextFocusDown={singerLoadMoreHandle}
+                    />
+                  </View>
+                ) : null}
+                renderItem={({ item: rowItems, index: row }) => {
+                  const cols = Math.max(2, singerCols)
+                  const total = visibleSingers.length
+                  const lastRow = Math.floor((total - 1) / cols)
+                  return (
+                    <View style={[styles.singerRow, { height: SINGER_ROW_STRIDE, paddingBottom: HISTORY_GRID_GAP }]}>
+                      {rowItems.map((singer, col) => {
+                        const index = row * cols + col
+                        const key = getSingerKey(singer)
+                        const selfHandle = getSingerHandle(key) ?? undefined
+                        const upKey = row === 0 ? null : getSingerKey(visibleSingers[index - cols])
+                        const downIndex = index + cols < total
+                          ? index + cols
+                          : (row < lastRow ? total - 1 : -1)
+                        const downKey = downIndex >= 0 ? getSingerKey(visibleSingers[downIndex]) : null
+                        const leftKey = col === 0 ? null : getSingerKey(visibleSingers[index - 1])
+                        const rightKey = (col === cols - 1 || index === total - 1) ? null : getSingerKey(visibleSingers[index + 1])
+                        const followed = isTVSingerFollowed(followedSingers, singer)
 
-                      return (
-                        <View
-                          key={key}
-                          onLayout={e => { itemBoxRef.current[key] = { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height } }}
-                        >
+                        return (
                           <Focusable
+                            key={key}
                             ref={bindSingerRef(key, index === 0) as any}
-                            style={[styles.singerCard, { width: singerCardWidth, backgroundColor: palette.cardBg, borderColor: palette.isLight ? palette.line : 'transparent' }]}
+                            style={[styles.singerCard, { width: singerCardWidth, height: SINGER_CARD_HEIGHT, backgroundColor: palette.cardBg, borderColor: palette.isLight ? palette.line : 'transparent' }]}
                             focusStyle={[styles.singerCardFocused, { backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }]}
-                            onTVFocusChange={focused => { if (focused) revealItem('singers', key, row === 0) }}
+                            onTVFocusChange={focused => {
+                              if (focused) revealGridRow(singerListRef, singerScrollYRef, singerViewportHRef, row, SINGER_ROW_STRIDE)
+                            }}
                             onPress={() => { openSinger(singer) }}
                             onLongPress={() => { openSingerActionMenu(singer) }}
                             nextFocusUp={row === 0 ? (activeSingerFilterHandle ?? tabSingerHandle ?? selfHandle) : (getSingerHandle(upKey) ?? undefined)}
@@ -1242,7 +1422,7 @@ function TVHistory({
                                   ]}
                                 >
                                   {singer.avatar
-                                    ? <Image url={singer.avatar} style={styles.singerAvatar as ImageStyle} resizeMode="cover" />
+                                    ? <Image url={singer.avatar} preferredSize={240} style={styles.singerAvatar as ImageStyle} resizeMode="cover" />
                                     : <TVText variant="pageTitle" color={palette.accentText}>{singer.name.slice(0, 1)}</TVText>}
                                 </View>
                                 <TVText
@@ -1263,162 +1443,171 @@ function TVHistory({
                               </>
                             )}
                           </Focusable>
-                        </View>
-                      )
-                    })}
-                  </View>
-
-                  {singerFilter !== 'followed' && singerHasMore ? (
-                    <View style={styles.loadMoreWrap}>
-                      <TVButton
-                        ref={bindSingerLoadMoreRef as any}
-                        label={singerLoadingMore ? tvText.loading : '加载更多歌手'}
-                        tone="dark"
-                        onTVFocusChange={focused => { if (focused) contentScrollRef.current?.scrollToEnd({ animated: true }) }}
-                        onPress={() => { void handleLoadMoreSingers() }}
-                        nextFocusUp={visibleSingers.length ? (getSingerHandle(getSingerKey(visibleSingers[visibleSingers.length - 1])) ?? undefined) : singerLoadMoreHandle}
-                        nextFocusLeft={singerLoadMoreHandle}
-                        nextFocusRight={singerLoadMoreHandle}
-                        nextFocusDown={singerLoadMoreHandle}
-                      />
+                        )
+                      })}
                     </View>
-                  ) : null}
-                </>
-              )}
-            </View>
-          </>
-        ) : (
-          <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterWrap} contentContainerStyle={styles.filterContent}>
-              {tagOptions.map((tag, idx) => {
-                const mapKey = tag.id || '__all__'
-                const selfHandle = getTagHandle(mapKey) ?? undefined
-                const active = activeTagId === tag.id
-                const prevKey = idx > 0 ? (tagOptions[idx - 1].id || '__all__') : null
-                const nextKey = idx < tagOptions.length - 1 ? (tagOptions[idx + 1].id || '__all__') : null
-                return (
-                  <Focusable
-                    key={mapKey}
-                    ref={bindTagRef(mapKey) as any}
-                    style={[
-                      styles.filterPill,
-                      { backgroundColor: palette.pillBg, borderColor: palette.border },
-                      active ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
-                    ]}
-                    focusStyle={[styles.pillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
-                    onPress={() => { setActiveTagId(tag.id) }}
-                    nextFocusUp={tabSonglistHandle ?? selfHandle}
-                    nextFocusLeft={prevKey ? (getTagHandle(prevKey) ?? undefined) : selfHandle}
-                    nextFocusRight={nextKey ? (getTagHandle(nextKey) ?? undefined) : selfHandle}
-                    nextFocusDown={hasSonglists ? firstSonglistHandle : selfHandle}
-                  >
-                    {focused => (
-                      <TVText
-                        variant="caption"
-                        color={focused ? palette.focusText : (active ? palette.accentText : palette.subtext)}
-                        style={[
-                          active ? styles.filterTextActive : styles.filterText,
-                          focused ? styles.pillTextFocused : null,
-                        ]}
-                      >
-                        {tag.name}
-                      </TVText>
-                    )}
-                  </Focusable>
-                )
-              })}
-            </ScrollView>
+                  )
+                }}
+              />
+            )}
+          </View>
+        </View>
+      ) : (
+        <View style={styles.virtualBody}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterWrap} contentContainerStyle={styles.filterContent}>
+            {tagOptions.map((tag, idx) => {
+              const mapKey = tag.id || '__all__'
+              const selfHandle = getTagHandle(mapKey) ?? undefined
+              const active = activeTagId === tag.id
+              const prevKey = idx > 0 ? (tagOptions[idx - 1].id || '__all__') : null
+              const nextKey = idx < tagOptions.length - 1 ? (tagOptions[idx + 1].id || '__all__') : null
+              return (
+                <Focusable
+                  key={mapKey}
+                  ref={bindTagRef(mapKey) as any}
+                  style={[
+                    styles.filterPill,
+                    { backgroundColor: palette.pillBg, borderColor: palette.border },
+                    active ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
+                  ]}
+                  focusStyle={[styles.pillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
+                  onPress={() => {
+                    setActiveTagId(tag.id)
+                    songlistScrollYRef.current = 0
+                    songlistListRef.current?.scrollToOffset({ offset: 0, animated: false })
+                  }}
+                  nextFocusUp={tabSonglistHandle ?? selfHandle}
+                  nextFocusLeft={prevKey ? (getTagHandle(prevKey) ?? undefined) : selfHandle}
+                  nextFocusRight={nextKey ? (getTagHandle(nextKey) ?? undefined) : selfHandle}
+                  nextFocusDown={hasSonglists ? firstSonglistHandle : selfHandle}
+                >
+                  {focused => (
+                    <TVText
+                      variant="caption"
+                      color={focused ? palette.focusText : (active ? palette.accentText : palette.subtext)}
+                      style={[
+                        active ? styles.filterTextActive : styles.filterText,
+                        focused ? styles.pillTextFocused : null,
+                      ]}
+                    >
+                      {tag.name}
+                    </TVText>
+                  )}
+                </Focusable>
+              )
+            })}
+          </ScrollView>
 
-            <View onLayout={e => { sectionYRef.current.songlists = e.nativeEvent.layout.y }}>
-              {songlistLoading && !songlists.length ? (
-                <TVPosterGridSkeleton columns={songlistCols} rows={2} cardWidth={songlistCardWidth} coverHeight={Math.max(tvSize(130), songlistCardWidth - tvSize(16))} gap={HISTORY_GRID_GAP} />
-              ) : !songlists.length ? (
-                <TVText variant="meta" style={styles.emptyHint}>该分类暂无歌单</TVText>
-              ) : (
-                <>
-                  <View
-                    style={styles.songlistGrid}
-                    onLayout={e => {
-                      const layoutW = e.nativeEvent.layout.width
-                      if (layoutW <= 0) return
-                      measuredSonglistGridByWinW.set(Math.round(windowWidth), layoutW)
-                      const next = computeResponsiveGridMetrics({
-                        containerWidth: layoutW,
-                        minCardWidth: SONGLIST_GRID_MIN_CARD_W,
-                        gap: HISTORY_GRID_GAP,
-                      })
-                      setSonglistGridMetrics(prev => (
-                        prev.cols === next.cols && Math.abs(prev.cardWidth - next.cardWidth) <= 1 ? prev : next
-                      ))
-                    }}
-                  >
-                    {songlists.map((item, index) => {
-                      const key = getSonglistKey(item, index)
-                      const total = songlists.length
-                      const cols = Math.max(1, songlistCols)
-                      const row = Math.floor(index / cols)
-                      const col = index % cols
-                      const lastRow = Math.floor((total - 1) / cols)
-                      const selfHandle = getSonglistHandle(key) ?? undefined
-                      const upKey = row === 0 ? null : getSonglistKey(songlists[index - cols], index - cols)
-                      const downIndex = index + cols < total
-                        ? index + cols
-                        : (row < lastRow ? total - 1 : -1)
-                      const downKey = downIndex >= 0 ? getSonglistKey(songlists[downIndex], downIndex) : null
-                      const leftKey = col === 0 ? null : getSonglistKey(songlists[index - 1], index - 1)
-                      const rightKey = (col === cols - 1 || index === total - 1) ? null : getSonglistKey(songlists[index + 1], index + 1)
-
-                      return (
-                        <TVPosterCard
-                          key={key}
-                          ref={bindSonglistRef(key, index === 0) as any}
-                          title={item.name}
-                          subtitle={item.author || tvText.songlist}
-                          meta={item.play_count ? `🎧 ${item.play_count}` : tvText.openSonglist}
-                          image={item.img}
-                          size="medium"
-                          cardWidth={songlistCardWidth}
-                          tint={index % 2 ? tvColors.purple : tvColors.primary}
-                          onTVFocusChange={focused => { if (focused) revealItem('songlists', key, row === 0) }}
-                          onLayout={e => { itemBoxRef.current[key] = { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height } }}
-                          onPress={() => { openSonglist(item) }}
-                          nextFocusUp={row === 0 ? (activeTagHandle ?? tabSonglistHandle ?? selfHandle) : (getSonglistHandle(upKey) ?? undefined)}
-                          nextFocusDown={downKey ? (getSonglistHandle(downKey) ?? undefined) : (songlistHasMore ? songlistLoadMoreHandle : selfHandle)}
-                          nextFocusLeft={leftKey ? (getSonglistHandle(leftKey) ?? selfHandle) : selfHandle}
-                          nextFocusRight={rightKey ? (getSonglistHandle(rightKey) ?? selfHandle) : selfHandle}
-                        />
-                      )
-                    })}
+          <View
+            style={styles.virtualListWrap}
+            onLayout={e => {
+              const layoutW = e.nativeEvent.layout.width
+              songlistViewportHRef.current = e.nativeEvent.layout.height
+              if (layoutW <= 0) return
+              measuredSonglistGridByWinW.set(Math.round(windowWidth), layoutW)
+              const next = computeResponsiveGridMetrics({
+                containerWidth: layoutW,
+                minCardWidth: SONGLIST_GRID_MIN_CARD_W,
+                gap: HISTORY_GRID_GAP,
+              })
+              setSonglistGridMetrics(prev => (
+                prev.cols === next.cols && Math.abs(prev.cardWidth - next.cardWidth) <= 1 ? prev : next
+              ))
+            }}
+          >
+            {songlistLoading && !songlists.length ? (
+              <TVPosterGridSkeleton columns={songlistCols} rows={2} cardWidth={songlistCardWidth} coverHeight={Math.max(tvSize(130), songlistCardWidth - tvSize(16))} gap={HISTORY_GRID_GAP} />
+            ) : !songlists.length ? (
+              <TVText variant="meta" style={styles.emptyHint}>该分类暂无歌单</TVText>
+            ) : (
+              <FlatList
+                ref={songlistListRef}
+                data={songlistRows}
+                keyExtractor={(row, rowIndex) => `slrow_${rowIndex}_${row[0] ? `${row[0].source}_${row[0].id}` : 'e'}`}
+                getItemLayout={(_, rowIndex) => ({
+                  length: songlistRowStride,
+                  offset: songlistRowStride * rowIndex,
+                  index: rowIndex,
+                })}
+                showsVerticalScrollIndicator={false}
+                removeClippedSubviews={false}
+                initialNumToRender={4}
+                maxToRenderPerBatch={4}
+                windowSize={5}
+                updateCellsBatchingPeriod={50}
+                scrollEventThrottle={80}
+                onScroll={e => { songlistScrollYRef.current = e.nativeEvent.contentOffset.y }}
+                contentContainerStyle={styles.scrollContent}
+                ListFooterComponent={songlistHasMore ? (
+                  <View style={styles.loadMoreWrap}>
+                    <TVButton
+                      ref={bindSonglistLoadMoreRef as any}
+                      label={songlistLoadingMore ? tvText.loading : tvText.loadMore}
+                      tone="dark"
+                      onTVFocusChange={focused => { if (focused) songlistListRef.current?.scrollToEnd({ animated: true }) }}
+                      onPress={() => { void handleLoadMoreSonglists() }}
+                      nextFocusUp={songlists.length ? (getSonglistHandle(getSonglistKey(songlists[songlists.length - 1], songlists.length - 1)) ?? undefined) : songlistLoadMoreHandle}
+                      nextFocusLeft={songlistLoadMoreHandle}
+                      nextFocusRight={songlistLoadMoreHandle}
+                      nextFocusDown={songlistLoadMoreHandle}
+                    />
                   </View>
+                ) : null}
+                renderItem={({ item: rowItems, index: row }) => {
+                  const cols = Math.max(1, songlistCols)
+                  const total = songlists.length
+                  const lastRow = Math.floor((total - 1) / cols)
+                  return (
+                    <View style={[styles.songlistRow, { height: songlistRowStride, paddingBottom: HISTORY_GRID_GAP }]}>
+                      {rowItems.map((item, col) => {
+                        const index = row * cols + col
+                        const key = getSonglistKey(item, index)
+                        const selfHandle = getSonglistHandle(key) ?? undefined
+                        const upKey = row === 0 ? null : getSonglistKey(songlists[index - cols], index - cols)
+                        const downIndex = index + cols < total
+                          ? index + cols
+                          : (row < lastRow ? total - 1 : -1)
+                        const downKey = downIndex >= 0 ? getSonglistKey(songlists[downIndex], downIndex) : null
+                        const leftKey = col === 0 ? null : getSonglistKey(songlists[index - 1], index - 1)
+                        const rightKey = (col === cols - 1 || index === total - 1) ? null : getSonglistKey(songlists[index + 1], index + 1)
 
-                  {songlistHasMore ? (
-                    <View style={styles.loadMoreWrap}>
-                      <TVButton
-                        ref={bindSonglistLoadMoreRef as any}
-                        label={songlistLoadingMore ? tvText.loading : tvText.loadMore}
-                        tone="dark"
-                        onTVFocusChange={focused => { if (focused) contentScrollRef.current?.scrollToEnd({ animated: true }) }}
-                        onPress={() => { void handleLoadMoreSonglists() }}
-                        nextFocusUp={songlists.length ? (getSonglistHandle(getSonglistKey(songlists[songlists.length - 1], songlists.length - 1)) ?? undefined) : songlistLoadMoreHandle}
-                        nextFocusLeft={songlistLoadMoreHandle}
-                        nextFocusRight={songlistLoadMoreHandle}
-                        nextFocusDown={songlistLoadMoreHandle}
-                      />
+                        return (
+                          <TVPosterCard
+                            key={key}
+                            ref={bindSonglistRef(key, index === 0) as any}
+                            title={item.name}
+                            subtitle={item.author || tvText.songlist}
+                            meta={item.play_count ? `🎧 ${item.play_count}` : tvText.openSonglist}
+                            image={item.img}
+                            size="medium"
+                            cardWidth={songlistCardWidth}
+                            tint={index % 2 ? tvColors.purple : tvColors.primary}
+                            onTVFocusChange={focused => {
+                              if (focused) revealGridRow(songlistListRef, songlistScrollYRef, songlistViewportHRef, row, songlistRowStride)
+                            }}
+                            onPress={() => { openSonglist(item) }}
+                            nextFocusUp={row === 0 ? (activeTagHandle ?? tabSonglistHandle ?? selfHandle) : (getSonglistHandle(upKey) ?? undefined)}
+                            nextFocusDown={downKey ? (getSonglistHandle(downKey) ?? undefined) : (songlistHasMore ? songlistLoadMoreHandle : selfHandle)}
+                            nextFocusLeft={leftKey ? (getSonglistHandle(leftKey) ?? selfHandle) : selfHandle}
+                            nextFocusRight={rightKey ? (getSonglistHandle(rightKey) ?? selfHandle) : selfHandle}
+                          />
+                        )
+                      })}
                     </View>
-                  ) : null}
-                </>
-              )}
-            </View>
-          </>
-        )}
-      </ScrollView>
+                  )
+                }}
+              />
+            )}
+          </View>
+        </View>
+      )}
     </>
   )
 
   if (embedded) return contentBody
 
   return (
-    <TVAppleScaffold image={currentMusicInfo.pic}>
+    <TVStandaloneTabScaffold>
       <TVTopTabs
         items={createTVTabs(componentId, 'new')}
         activeId="new"
@@ -1428,7 +1617,7 @@ function TVHistory({
         onActiveTabReady={queueFocusRefresh}
       />
       {contentBody}
-    </TVAppleScaffold>
+    </TVStandaloneTabScaffold>
   )
 }
 
@@ -1509,7 +1698,12 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     fontWeight: '900',
   },
   scroll: { flex: 1 },
+  virtualBody: { flex: 1, minHeight: 0 },
+  virtualListWrap: { flex: 1, minHeight: 0 },
   scrollContent: { paddingBottom: tvSize(44) },
+  singerListContent: { paddingTop: tvSize(4), paddingBottom: tvSize(44) },
+  singerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: HISTORY_GRID_GAP, paddingHorizontal: tvSize(6) },
+  songlistRow: { flexDirection: 'row', alignItems: 'flex-start', gap: HISTORY_GRID_GAP },
   emptyHint: { marginTop: tvSize(24) },
   sectionHeading: {
     fontSize: tvFont(24),

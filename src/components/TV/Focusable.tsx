@@ -52,6 +52,12 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
   initialPreferredRef.current = Boolean(hasTVPreferredFocus) || Boolean(tvPreferredFallback)
   const focusedRef = useRef(false)
   const focusChangeRef = useRef(onTVFocusChange)
+  const onPressRef = useRef(onPress)
+  const onLongPressRef = useRef(onLongPress)
+  onPressRef.current = onPress
+  onLongPressRef.current = onLongPress
+  const hasOnPress = Boolean(onPress)
+  const hasOnLongPress = Boolean(onLongPress)
   const longPressFiredRef = useRef(false)
 
   useImperativeHandle(ref, () => nativeRef.current!, [])
@@ -68,21 +74,24 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
   }, [])
 
   const triggerTVPress = useCallback(() => {
-    if (!onPress) return
+    const pressFn = onPressRef.current
+    if (!pressFn) return
     if (longPressFiredRef.current) {
       longPressFiredRef.current = false
       return
     }
     // 长按检测已由 TVRemoteFocusController 通过 repeat 事件处理
     // 这里直接触发短按（无延迟）
-    ;(onPress as unknown as () => void)()
-  }, [onPress])
+    ;(pressFn as unknown as () => void)()
+  }, [])
 
   const handleLongPress = useCallback(() => {
+    const longPressFn = onLongPressRef.current
+    if (!longPressFn) return
     longPressFiredRef.current = true
     // TV 侧长按回调均不消费手势事件参数（类型来自 PressableProps，签名要求一个 event）
-    ;(onLongPress as unknown as () => void)()
-  }, [onLongPress])
+    ;(longPressFn as unknown as () => void)()
+  }, [])
 
   const handlePressIn = useCallback(() => {
     longPressFiredRef.current = false
@@ -137,10 +146,10 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       nextFocusDown,
       nextFocusLeft,
       nextFocusRight,
-      onPress: onPress ? triggerTVPress : undefined,
-      onLongPress: onLongPress ? handleLongPress : undefined,
+      onPress: hasOnPress ? triggerTVPress : undefined,
+      onLongPress: hasOnLongPress ? handleLongPress : undefined,
     })
-  }, [focusScopeId, hasTVPreferredFocus, tvPreferredFallback, isFocusSubtreeActive, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp, onPress, triggerTVPress, onLongPress, handleLongPress])
+  }, [focusScopeId, hasTVPreferredFocus, tvPreferredFallback, isFocusSubtreeActive, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp, hasOnPress, hasOnLongPress, triggerTVPress, handleLongPress])
 
   // RN 0.73 的 PressableProps 类型未收录 TV 焦点属性（hasTVPreferredFocus / nextFocus*，
   // 运行时有效——原生 View 层支持），这里整体断言绕过类型缺口
@@ -155,8 +164,8 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       accessible={isFocusSubtreeActive}
       accessibilityRole="button"
       {...tvFocusProps}
-      onPress={onPress ? triggerTVPress : undefined}
-      onLongPress={onLongPress ? handleLongPress : undefined}
+      onPress={hasOnPress ? triggerTVPress : undefined}
+      onLongPress={hasOnLongPress ? handleLongPress : undefined}
       onPressIn={handlePressIn}
       onFocus={handleFocus}
       onBlur={handleBlur}

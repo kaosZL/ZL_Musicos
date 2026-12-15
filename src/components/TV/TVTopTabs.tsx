@@ -9,7 +9,7 @@ import { useSettingValue } from '@/store/setting/hook'
 import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
 import { blurActiveTVTarget } from './tvFocusManager'
 import { tvFont, tvSize, tvTokens } from '@/theme/tv'
-import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
+import { useTVSmoothMode, useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 export interface TVTabItem {
   id: string
@@ -101,6 +101,7 @@ const TVTopTabs = ({
   const musicInfo = usePlayerMusicInfo()
   const isPlay = useIsPlay()
   const palette = useTVTheme()
+  const isSmoothMode = useTVSmoothMode()
   const { width: screenWidth } = useWindowDimensions()
   const compactNav = screenWidth < 960
   const showNowPlayingPill = Boolean(onOpenPlayer && musicInfo.id)
@@ -232,7 +233,7 @@ const TVTopTabs = ({
               <>
                 <View style={[styles.nowPlayingCoverWrap, { backgroundColor: palette.coverSurface, borderColor: focused ? palette.focusBorder : palette.border }]}>
                   {musicInfo.pic
-                    ? <Image url={musicInfo.pic} style={styles.nowPlayingCover as ImageStyle} resizeMode="cover" />
+                    ? <Image url={musicInfo.pic} style={styles.nowPlayingCover as ImageStyle} resizeMode="cover" preferredSize={120} />
                     : <TVText variant="caption" color={focused ? palette.focusText : palette.accentText} style={styles.nowPlayingGlyph}>♪</TVText>}
                 </View>
                 {!iconOnlyNowPlaying ? (
@@ -247,7 +248,7 @@ const TVTopTabs = ({
                   </TVText>
                 ) : null}
                 <TVEqualizerBars
-                  playing={isPlay}
+                  playing={isPlay && !isSmoothMode}
                   color={focused ? palette.focusText : palette.accent}
                   height={tvSize(13)}
                 />

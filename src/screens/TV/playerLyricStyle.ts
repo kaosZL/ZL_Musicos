@@ -53,8 +53,10 @@ const DARK_LYRIC_PALETTE: TVLyricVisualPalette = {
   pastFarText: 'rgba(245,247,250,0.18)',
   translationText: 'rgba(245,247,250,0.72)',
   fallbackGlow: 'rgba(138,173,255,0.46)',
-  splitGlowRadius: 16,
-  fullscreenGlowRadius: 22,
+  // 低端 TV Skia/Mali-G31 上过大的 textShadowRadius（16~22）会触发离屏高斯模糊缓冲激增，
+  // 收口到 6 / 8 既保留柔光质感又显著减轻 GPU 纹理压力
+  splitGlowRadius: 6,
+  fullscreenGlowRadius: 8,
   glowOffsetY: 0,
 }
 

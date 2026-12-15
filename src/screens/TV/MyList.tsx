@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import { ScrollView, View, findNodeHandle, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native'
-import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
+import TVStandaloneTabScaffold from '@/components/TV/TVStandaloneTabScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVPosterCard from '@/components/TV/TVPosterCard'
@@ -14,7 +14,7 @@ import { getPicUrl } from '@/core/music/online'
 import { getTVUserListCovers, resolvePlaylistCover, saveTVUserListCover, subscribeTVUserListCovers } from '@/core/tvListCovers'
 import { debugLog } from '@/utils/nativeModules/utils'
 import { LIST_IDS } from '@/config/constant'
-import { usePlayerMusicInfo } from '@/store/player/hook'
+import playerState from '@/store/player/state'
 import { pushTVDetailScreen, pushTVPlayerScreen, pushTVRenameScreen } from '@/navigation/navigation'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
@@ -53,7 +53,6 @@ function TVMyList({
 }: TVTabPanelProps) {
   const palette = useTVTheme()
   const { width: windowWidth } = useWindowDimensions()
-  const musicInfo = usePlayerMusicInfo()
   const allLists = useMyList()
   // 「我的歌单」只展示用户自己建的（含手机导入的）列表，试听列表/我的收藏不在这里重复出现
   const userSonglists = useMemo(
@@ -225,7 +224,7 @@ function TVMyList({
 
   useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({
-    playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) },
+    playPause: () => { if (playerState.musicInfo.id) pushTVPlayerScreen(componentId) },
   }, componentId, { enabled: !embedded })
 
   const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
@@ -300,7 +299,7 @@ function TVMyList({
       style={styles.scroll}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.content}
-      scrollEventThrottle={16}
+      scrollEventThrottle={80}
       onScroll={(e) => { scrollYRef.current = e.nativeEvent.contentOffset.y }}
       onLayout={(e) => { viewportHRef.current = e.nativeEvent.layout.height }}
     >
@@ -412,10 +411,10 @@ function TVMyList({
   if (embedded) return contentBody
 
   return (
-    <TVAppleScaffold image={musicInfo.pic}>
+    <TVStandaloneTabScaffold>
       <TVTopTabs items={createTVTabs(componentId, 'mylist')} activeId="mylist" backComponentId={componentId} hasTVPreferredFocus nextFocusDown={firstCardFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus} onActiveTabReady={listRefresh} />
       {contentBody}
-    </TVAppleScaffold>
+    </TVStandaloneTabScaffold>
   )
 }
 
