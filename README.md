@@ -2,6 +2,8 @@
 
 <h1 align="center">ZL-Music TV</h1>
 
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
+
 <p align="center"><em>把客厅变成音乐厅 —— 大屏沉浸播放 · 手机扫码掌控 · 五大平台歌单直导 · 洛雪生态互通</em></p>
 
 <div align="center">
@@ -12,6 +14,7 @@
 [![Release](https://img.shields.io/github/v/release/kaosZL/ZL_Musicos?style=flat-square&color=1F6FEB)](https://github.com/kaosZL/ZL_Musicos/releases)
 [![Stars](https://img.shields.io/github/stars/kaosZL/ZL_Musicos?style=flat-square&color=F59E0B)](https://github.com/kaosZL/ZL_Musicos/stargazers)
 
+[![🌐 官网与选包](https://img.shields.io/badge/🌐_官网与选包-0A84FF?style=for-the-badge)](https://kaoszl.github.io/ZL_Musicos/)
 [![⬇️ Releases 下载](https://img.shields.io/badge/⬇️_Releases_下载-1F6FEB?style=for-the-badge)](https://github.com/kaosZL/ZL_Musicos/releases)
 [![🎬 观看演示](https://img.shields.io/badge/🎬_观看演示-8B5CF6?style=for-the-badge)](#demo)
 [![⭐ 点个 Star 支持一下](https://img.shields.io/badge/⭐_点个_Star_支持一下-F59E0B?style=for-the-badge)](https://github.com/kaosZL/ZL_Musicos)
@@ -59,8 +62,8 @@ ZL-Music TV 是面向 Android TV / 电视盒子（并兼容横屏平板与车机
 | 📱 **手机互联控制台** | 手机扫码即达的网页控制台：远程搜歌、音源、歌单、同步、日志——会话全局常驻，收码不断连 |
 | 🎚 **四档无损音质** | 128K / 320K / FLAC / Hi-Res 24bit；逐首自动匹配，取链失败自动降档并回退换源，设一次不用管 |
 | ⬆️ **应用内在线更新** | 冷启动 10 秒静默检查新版本（偏好页可开关），国内镜像直连下载、包体校验后一键安装，告别 U 盘侧载 |
-| 🎮 **遥控与触控双栖** | 自研空间焦点导航引擎（横向边界截停、长按菜单、全键位语义化，**81 项单测护航**）；偏好页支持**平板 / 车机触控返回模式** |
-| 🖥 **4K 恒定版式** | 1080p 观感基准，任意密度 4K 比例完全一致，只更清晰；`arm64-v8a` 安装包精简至约 **14 MB** |
+| 🎮 **遥控与触控双栖** | 自研空间焦点导航引擎（横向边界截停、长按菜单、全键位语义化，**122 项单测护航**）；偏好页支持**平板 / 车机触控返回模式** |
+| 🖥 **4K 恒定版式** | 1080p 观感基准，任意密度 4K 比例完全一致，只更清晰；默认**流畅模式**（偏好可切标准流光特效），`arm64-v8a` 仅约 **16 MB** |
 
 ---
 
@@ -121,7 +124,7 @@ ZL-Music TV 是面向 Android TV / 电视盒子（并兼容横屏平板与车机
 
 ## 🚀 快速上手
 
-1. **安装**：前往 [Releases](https://github.com/kaosZL/ZL_Musicos/releases) 下载最新 APK（大多数 64 位电视选 `arm64-v8a`，仅约 14 MB；不确定设备架构直接选 `universal`），U 盘或局域网传输安装
+1. **安装**：前往 [官网智能选包页](https://kaoszl.github.io/ZL_Musicos/#download)（内置国内加速镜像切换）或 [Releases](https://github.com/kaosZL/ZL_Musicos/releases) 下载最新 APK（主流 64 位电视选 `arm64-v8a`，约 16 MB；若 TCL Q10K 等 64 位芯片电视运行 32 位系统导致装不上，改选 `armeabi-v7a` 约 15 MB；不确定直接选 `universal` 约 30.5 MB），U 盘或局域网传输安装。也支持在 [Obtainium](https://github.com/ImranR98/Obtainium) 中添加本仓库地址自动追踪更新
 2. **导音源**：进入 **设置 → 手机扫码导入** → 手机浏览器打开控制台，粘贴洛雪音源脚本链接一键导入
 3. **导歌单（可选）**：在手机音乐 App（QQ / 网易云 / 酷狗 / 酷我 / 咪咕）复制公开歌单链接 → 粘贴到手机页「导入歌单」提交，整张歌单瞬间同步到电视
 4. **开始听**：首页听推荐、去**音乐馆**逛排行 / 歌手 / 分类歌单、或在搜索页输 `zjl` 试试——之后 App 会自动提示新版本，直接在线升级
@@ -179,8 +182,8 @@ ZL-Music TV 是面向 Android TV / 电视盒子（并兼容横屏平板与车机
 
 **系统与工程质量**
 - **在线更新闭环**：冷启动 10 秒静默检查新版，国内镜像链自动重试下载并严格校验 HTTP 状态与包体体积，支持 Android 5.1+ 至最新系统一键安装。
-- **自研焦点与返回键引擎**：空间方向打分 + 同排优先 + 横向边界截停 + 显式导航链 + 按键合并排队 + z 级返回键路由；**81 项纯逻辑单元测试 + CI TypeScript 零错误门禁**护航。
-- **轻量构建**：R8 混淆 + 分 ABI 打包，`arm64-v8a` 安装包仅约 **14 MB**，`universal` 约 **29 MB**。
+- **自研焦点与返回键引擎**：空间方向打分 + 同排优先 + 横向边界截停 + 显式导航链 + 按键合并排队 + z 级返回键路由；**122 项纯逻辑单元测试 + CI TypeScript 零错误门禁**护航。
+- **轻量构建**：R8 混淆 + 分 ABI 打包，`arm64-v8a` 安装包仅约 **16 MB**，`armeabi-v7a` 约 **15 MB**，`universal` 约 **30.5 MB**。
 
 </details>
 
@@ -219,7 +222,7 @@ android/app/build/outputs/apk/release/zl-music-<版本>-lulu-universal.apk
 ```bash
 npx tsc --noEmit  # TypeScript 零错误门禁
 npm run tv:lint   # ESLint 检查
-npm test          # 81 项单元测试（焦点引擎 / 歌词与逐字 / 音乐馆与歌手 / 主题色板 / 外部歌单导入 / 更新镜像链）
+npm test          # 122 项单元测试（焦点引擎 / 歌词与逐字 / 音乐馆与歌手 / 主题色板 / 外部歌单导入 / 更新镜像链等）
 ```
 
 **ADB 模拟遥控器**：
@@ -240,7 +243,7 @@ adb shell input keyevent 82   # 模拟 Menu 键
 
 - **安卓电视 / 电视盒子**：全分辨率等比适配，已在 75 寸 4K Android TV 与多品牌电视 / 盒子实测
 - **横屏平板 / 车机设备**：在「偏好设置」开启 **平板 / 车机触控模式**，各页面左上角常驻返回按钮，无遥控器也能顺手操作
-- **架构选择**：`arm64-v8a`（推荐，约 14 MB，适配绝大多数 64 位设备） · `armeabi-v7a`（老款 32 位设备） · `universal`（拿不准选它） · `x86_64` / `x86`（模拟器） · 常见问题见 [FAQ](FAQ.md)
+- **架构选择**：`arm64-v8a`（推荐，约 16 MB，适配绝大多数 64 位设备） · `armeabi-v7a`（约 15 MB，32 位系统电视/老盒子） · `universal`（约 30.5 MB，拿不准选它） · `x86_64` / `x86`（模拟器） · 常见问题见 [FAQ 置顶指南 #28](https://github.com/kaosZL/ZL_Musicos/issues/28)
 
 ---
 
