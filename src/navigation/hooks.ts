@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { type EmitterSubscription } from 'react-native'
 import { Navigation } from 'react-native-navigation'
 
@@ -53,4 +53,17 @@ export const useNavigationComponentDidDisappear = (componentId: string, callback
       unsubscribe.remove()
     }
   }, [callback, componentId])
+}
+
+/** 追踪导航屏是否处于栈顶可见态，供压栈底屏暂停无谓的播放器/列表重渲染 */
+export const useNavigationScreenVisible = (componentId: string) => {
+  const [visible, setVisible] = useState(true)
+  useEffect(() => {
+    const sub = Navigation.events().registerComponentListener({
+      componentDidAppear: () => { setVisible(true) },
+      componentDidDisappear: () => { setVisible(false) },
+    }, componentId)
+    return () => { sub.remove() }
+  }, [componentId])
+  return visible
 }

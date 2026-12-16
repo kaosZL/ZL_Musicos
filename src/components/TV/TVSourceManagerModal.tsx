@@ -557,9 +557,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     fontSize: tvFont(16),
     fontWeight: '800',
   },
-  manageTextFocused: {
-    fontWeight: '900',
-  },
+  manageTextFocused: {},
   footer: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -582,9 +580,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     fontSize: tvFont(17),
     fontWeight: '800',
   },
-  footerBtnTextFocused: {
-    fontWeight: '900',
-  },
+  footerBtnTextFocused: {},
 }
 
 export default memo(TVSourceManagerModal)

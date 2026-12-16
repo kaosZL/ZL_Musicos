@@ -558,9 +558,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     fontSize: tvFont(15),
     fontWeight: '700',
   },
-  actionTextFocused: {
-    fontWeight: '900',
-  },
+  actionTextFocused: {},
   divider: {
     height: 1,
     marginTop: tvSize(14),
@@ -599,9 +597,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     fontSize: tvFont(14),
     fontWeight: '700',
   },
-  indexTextBold: {
-    fontWeight: '900',
-  },
+  indexTextBold: {},
   infoCol: {
     flex: 1,
     minWidth: 0,

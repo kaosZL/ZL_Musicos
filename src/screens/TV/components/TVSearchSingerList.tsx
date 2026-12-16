@@ -150,6 +150,7 @@ const TVSearchSingerList = ({
           <View style={[styles.rowWrap, { height: itemSize }]}>
             <Focusable
               ref={bindSingerRowRef(key, index === 0) as any}
+              skipNativeFocus
               style={[
                 styles.mainCard,
                 { backgroundColor: palette.rowBg, borderColor: palette.isLight ? palette.line : 'transparent' },
@@ -160,8 +161,8 @@ const TVSearchSingerList = ({
               onLongPress={() => { onLongPressSinger(item) }}
               nextFocusLeft={searchButtonHandle ?? selfMainHandle}
               nextFocusRight={selfFollowHandle ?? selfMainHandle}
-              nextFocusUp={index === 0 ? (modeSingerHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfMainHandle) : (getSingerRowHandle(prevKey) ?? undefined)}
-              nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfMainHandle) : (getSingerRowHandle(nextKey) ?? undefined)}
+              nextFocusUp={index === 0 ? (modeSingerHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfMainHandle) : (getSingerRowHandle(prevKey) ?? selfMainHandle)}
+              nextFocusDown={isLast ? (hasMore ? (loadMoreHandle ?? selfMainHandle) : selfMainHandle) : (getSingerRowHandle(nextKey) ?? selfMainHandle)}
             >
               {focused => (
                 <>
@@ -184,6 +185,7 @@ const TVSearchSingerList = ({
 
             <Focusable
               ref={bindSingerFollowRef(key) as any}
+              skipNativeFocus
               style={[
                 styles.followBtn,
                 followed
@@ -201,8 +203,8 @@ const TVSearchSingerList = ({
               onPress={() => { onToggleFollow(item) }}
               nextFocusLeft={selfMainHandle ?? selfFollowHandle}
               nextFocusRight={selfFollowHandle}
-              nextFocusUp={index === 0 ? (modeSingerHandle ?? activeSourceHandle ?? selfFollowHandle) : (getSingerFollowHandle(prevKey) ?? getSingerRowHandle(prevKey) ?? undefined)}
-              nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfFollowHandle) : (getSingerFollowHandle(nextKey) ?? getSingerRowHandle(nextKey) ?? undefined)}
+              nextFocusUp={index === 0 ? (modeSingerHandle ?? activeSourceHandle ?? selfFollowHandle) : (getSingerFollowHandle(prevKey) ?? getSingerRowHandle(prevKey) ?? selfFollowHandle)}
+              nextFocusDown={isLast ? (hasMore ? (loadMoreHandle ?? selfFollowHandle) : selfFollowHandle) : (getSingerFollowHandle(nextKey) ?? getSingerRowHandle(nextKey) ?? selfFollowHandle)}
             >
               {focused => (
                 <TVText
@@ -229,14 +231,14 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   footer: { alignItems: 'center', paddingVertical: tvSize(18) },
   rowWrap: { paddingBottom: tvSize(10), flexDirection: 'row', alignItems: 'center', gap: tvSize(12) },
   mainCard: { flex: 1, height: tvSize(78), borderRadius: tvSize(18), paddingHorizontal: tvSize(16), flexDirection: 'row', alignItems: 'center', gap: tvSize(14), borderWidth: 2 },
-  avatarBox: { width: tvSize(54), height: tvSize(54), borderRadius: tvSize(27), overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 2, flexShrink: 0 },
-  avatarImg: { width: '100%', height: '100%' },
+  avatarBox: { width: tvSize(54), height: tvSize(54), borderRadius: tvSize(27), alignItems: 'center', justifyContent: 'center', borderWidth: 2, flexShrink: 0 },
+  avatarImg: { width: '100%', height: '100%', borderRadius: tvSize(25) },
   infoCol: { flex: 1, minWidth: 0, gap: tvSize(4) },
   metaText: { fontSize: tvFont(14) },
   followBtn: { minWidth: tvSize(112), height: tvSize(44), borderRadius: 999, paddingHorizontal: tvSize(16), alignItems: 'center', justifyContent: 'center', borderWidth: 2, flexShrink: 0 },
   followFocused: { transform: [{ scale: 1.04 }] },
   followText: { fontWeight: '800' },
-  followTextFocused: { fontWeight: '900' },
+  followTextFocused: {},
 }
 
 export default memo(TVSearchSingerList)

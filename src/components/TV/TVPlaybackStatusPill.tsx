@@ -4,6 +4,7 @@ import TVText from '@/components/TV/TVText'
 import { useStatusText } from '@/store/player/hook'
 import { classifyTVPlaybackStatus } from '@/screens/TV/playerLyricStyle'
 import { tvFont, tvSize } from '@/theme/tv'
+import { useTVSmoothMode } from '@/theme/tvTheme'
 
 interface Props {
   isLight: boolean
@@ -16,12 +17,13 @@ interface Props {
  * 仅在 statusText 变化时局部重渲染，绝不拖累播放页或歌词舞台重绘。
  */
 const TVPlaybackStatusPill = ({ isLight, compact = false, style }: Props) => {
+  const isSmoothMode = useTVSmoothMode()
   const statusText = useStatusText()
   const display = classifyTVPlaybackStatus(statusText)
   const pulseAnim = useRef(new Animated.Value(1)).current
 
   useEffect(() => {
-    if (!display || display.tone !== 'loading') {
+    if (isSmoothMode || !display || display.tone !== 'loading') {
       pulseAnim.setValue(1)
       return
     }
@@ -43,7 +45,7 @@ const TVPlaybackStatusPill = ({ isLight, compact = false, style }: Props) => {
     )
     loop.start()
     return () => { loop.stop() }
-  }, [display, pulseAnim])
+  }, [display, isSmoothMode, pulseAnim])
 
   if (!display) return null
 

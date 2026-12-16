@@ -15,6 +15,7 @@ interface FocusTarget {
   cachedHandle: number | null
   preferred: boolean
   active: boolean
+  skipNativeFocus?: boolean
   rect: FocusRect | null
   nextFocusUp?: number
   nextFocusDown?: number
@@ -37,6 +38,8 @@ export const TVFocusScopeContext = createContext('tv-root')
 /** 保活隐藏 Tab 子树开关：为 false 时对应子树内的 Focusable 自动对焦点引擎与原生聚焦隐身 */
 export const TVFocusActiveContext = createContext(true)
 const targets = new Map<number, FocusTarget>()
+/** 作用域 -> 目标集合倒排索引，避免 getScopedTargets 每次全量复制所有压栈屏目标 */
+const scopeTargetIndex = new Map<string, Set<FocusTarget>>()
 /** 原生 view tag -> FocusTarget 倒排索引，让显式 nextFocus* 与 focusTVTargetByRef 保持真正 O(1) 查找 */
 const nativeHandleIndex = new Map<number, FocusTarget>()
 const focusListeners = new Map<number, FocusStateListener>()
@@ -101,30 +104,50 @@ const clearActiveTarget = () => {
 
 export const blurActiveTVTarget = clearActiveTarget
 
+const addTargetToScope = (target: FocusTarget) => {
+  let set = scopeTargetIndex.get(target.scopeId)
+  if (!set) {
+    set = new Set<FocusTarget>()
+    scopeTargetIndex.set(target.scopeId, set)
+  }
+  set.add(target)
+}
+
+const removeTargetFromScope = (scopeId: string, target: FocusTarget) => {
+  const set = scopeTargetIndex.get(scopeId)
+  if (!set) return
+  set.delete(target)
+  if (set.size === 0) scopeTargetIndex.delete(scopeId)
+}
+
 const setActiveTarget = (target: FocusTarget) => {
   if (activeTargetId && activeTargetId !== target.id) emitFocusState(activeTargetId, false)
   activeTargetId = target.id
   lastProgrammaticFocusAt = Date.now()
   emitFocusState(target.id, true)
-  requestNativeFocus(target)
+  if (!target.skipNativeFocus) requestNativeFocus(target)
 }
 
 const getScopedTargets = () => {
-  const list = Array.from(targets.values())
-  return list.filter(target => target.active && (!activeScopeId || target.scopeId === activeScopeId))
+  const source = activeScopeId ? scopeTargetIndex.get(activeScopeId) : targets.values()
+  if (!source) return []
+  const result: FocusTarget[] = []
+  for (const target of source) {
+    if (target.active) result.push(target)
+  }
+  return result
 }
 
 const findScopedTargetByHandle = (handle: number): FocusTarget | null => {
   const indexed = nativeHandleIndex.get(handle)
-  if (indexed) {
-    if (indexed.active && (!activeScopeId || indexed.scopeId === activeScopeId)) {
-      const actual = syncTargetHandle(indexed)
-      if (actual === handle) return indexed
-    }
+  if (indexed && indexed.active && indexed.ref && (!activeScopeId || indexed.scopeId === activeScopeId)) {
+    if (indexed.cachedHandle === handle) return indexed
+    if (syncTargetHandle(indexed) === handle) return indexed
   }
-  for (const target of targets.values()) {
+  const source = activeScopeId ? scopeTargetIndex.get(activeScopeId) : targets.values()
+  if (!source) return null
+  for (const target of source) {
     if (!target.active) continue
-    if (activeScopeId && target.scopeId !== activeScopeId) continue
     if (target.cachedHandle != null && target.cachedHandle !== handle) continue
     if (syncTargetHandle(target) === handle) return target
   }
@@ -291,6 +314,7 @@ export const registerTVFocusTarget = (scopeId: string, ref: FocusTargetRef | nul
   const id = nextTargetId++
   const target: FocusTarget = { id, scopeId, ref, cachedHandle: null, preferred, active, rect: null, onPress }
   targets.set(id, target)
+  addTargetToScope(target)
   syncTargetHandle(target)
 
   if (active && preferred && (!activeScopeId || activeScopeId === scopeId)) scheduleTVInitialFocus()
@@ -302,8 +326,13 @@ export const updateTVFocusTarget = (id: number, patch: Partial<Omit<FocusTarget,
   const target = targets.get(id)
   if (!target) return
   const prevRef = target.ref
+  const prevScopeId = target.scopeId
   const nextActive = patch.active ?? target.active
   Object.assign(target, patch, { active: nextActive })
+  if (target.scopeId !== prevScopeId) {
+    removeTargetFromScope(prevScopeId, target)
+    addTargetToScope(target)
+  }
   if (target.ref !== prevRef || target.cachedHandle == null) {
     syncTargetHandle(target)
   }
@@ -316,7 +345,10 @@ export const updateTVFocusTarget = (id: number, patch: Partial<Omit<FocusTarget,
 export const unregisterTVFocusTarget = (id: number) => {
   if (activeTargetId === id) emitFocusState(id, false)
   const target = targets.get(id)
-  if (target) unlinkTargetHandle(target)
+  if (target) {
+    unlinkTargetHandle(target)
+    removeTargetFromScope(target.scopeId, target)
+  }
   focusListeners.delete(id)
   targets.delete(id)
   if (activeTargetId === id) activeTargetId = null

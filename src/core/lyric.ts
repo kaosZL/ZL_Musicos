@@ -27,6 +27,10 @@ export const init = async() => {
   return lrcInit()
 }
 
+const isNativeLyricEnabled = () => (
+  Boolean(settingState.setting['desktopLyric.enable'] || settingState.setting['player.isShowBluetoothLyric'])
+)
+
 /**
  * set lyric
  * @param lyric lyric str
@@ -34,7 +38,7 @@ export const init = async() => {
  */
 const handleSetLyric = async(lyric: string, translation = '', romalrc = '') => {
   lrcSetLyric(lyric, translation, romalrc)
-  await setDesktopLyric(lyric, translation, romalrc)
+  if (isNativeLyricEnabled()) await setDesktopLyric(lyric, translation, romalrc)
   if (settingState.setting['player.isShowBluetoothFullLyric']) {
     void updateNowPlayingTitles({
       lyric,
@@ -48,7 +52,7 @@ const handleSetLyric = async(lyric: string, translation = '', romalrc = '') => {
  */
 export const handlePlay = (time: number) => {
   lrcPlay(time)
-  void playDesktopLyric(time)
+  if (isNativeLyricEnabled()) void playDesktopLyric(time)
 }
 
 /**
@@ -56,7 +60,7 @@ export const handlePlay = (time: number) => {
  */
 export const pause = () => {
   lrcPause()
-  void pauseDesktopLyric()
+  if (isNativeLyricEnabled()) void pauseDesktopLyric()
 }
 
 /**
@@ -72,7 +76,7 @@ export const stop = () => {
  */
 export const setPlaybackRate = async(playbackRate: number) => {
   lrcSetPlaybackRate(playbackRate)
-  await setDesktopLyricPlaybackRate(playbackRate)
+  if (isNativeLyricEnabled()) await setDesktopLyricPlaybackRate(playbackRate)
   if (playerState.isPlay) {
     setTimeout(() => {
       void getPosition().then((position) => {
@@ -88,7 +92,7 @@ export const setPlaybackRate = async(playbackRate: number) => {
  */
 export const toggleTranslation = async(isShowTranslation: boolean) => {
   lrcToggleTranslation(isShowTranslation)
-  await toggleDesktopLyricTranslation(isShowTranslation)
+  if (isNativeLyricEnabled()) await toggleDesktopLyricTranslation(isShowTranslation)
   if (playerState.isPlay) play()
 }
 
@@ -98,7 +102,7 @@ export const toggleTranslation = async(isShowTranslation: boolean) => {
  */
 export const toggleRoma = async(isShowLyricRoma: boolean) => {
   lrcToggleRoma(isShowLyricRoma)
-  await toggleDesktopLyricRoma(isShowLyricRoma)
+  if (isNativeLyricEnabled()) await toggleDesktopLyricRoma(isShowLyricRoma)
   if (playerState.isPlay) play()
 }
 

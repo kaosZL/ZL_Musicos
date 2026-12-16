@@ -2,7 +2,7 @@ import { forwardRef, memo, type ComponentProps } from 'react'
 import { Text, View, type TextStyle, type ViewStyle } from 'react-native'
 import Focusable from './Focusable'
 import { tvFont, tvSize, tvTokens } from '@/theme/tv'
-import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
+import { useTVSmoothMode, useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 interface Props extends Omit<ComponentProps<typeof Focusable>, 'children'> {
   label: string
@@ -22,14 +22,15 @@ const getToneStyle = (tone: Props['tone'], p: TVPalette): ViewStyle => {
   }
 }
 
-const getFocusToneStyle = (tone: Props['tone'], p: TVPalette): ViewStyle => {
+const getFocusToneStyle = (tone: Props['tone'], p: TVPalette, isSmoothMode: boolean): ViewStyle => {
+  const scaleStyle = isSmoothMode ? undefined : styles.focusedScale
   switch (tone) {
-    case 'danger': return { backgroundColor: p.focusDangerBg, borderColor: p.focusBorder, transform: [{ scale: 1.03 }] }
-    case 'warning': return { backgroundColor: p.focusWarnBg, borderColor: p.focusBorder, transform: [{ scale: 1.03 }] }
+    case 'danger': return { backgroundColor: p.focusDangerBg, borderColor: p.focusBorder, ...scaleStyle }
+    case 'warning': return { backgroundColor: p.focusWarnBg, borderColor: p.focusBorder, ...scaleStyle }
     case 'primary':
     case 'dark':
     case 'ghost':
-    default: return { backgroundColor: p.focusBg, borderColor: p.focusBorder, transform: [{ scale: 1.03 }] }
+    default: return { backgroundColor: p.focusBg, borderColor: p.focusBorder, ...scaleStyle }
   }
 }
 
@@ -49,11 +50,12 @@ const getTextColor = (tone: Props['tone'], focused: boolean, p: TVPalette): stri
 
 const TVButtonBase = forwardRef<any, Props>(({ label, tone = 'primary', style, focusStyle, onPress, hasTVPreferredFocus, ...rest }, ref) => {
   const palette = useTVTheme()
+  const isSmoothMode = useTVSmoothMode()
   return (
     <Focusable
       ref={ref}
       style={[styles.root, getToneStyle(tone, palette), style]}
-      focusStyle={focusStyle ?? getFocusToneStyle(tone, palette)}
+      focusStyle={focusStyle ?? getFocusToneStyle(tone, palette, isSmoothMode)}
       onPress={onPress}
       hasTVPreferredFocus={hasTVPreferredFocus}
       {...rest}
@@ -64,7 +66,6 @@ const TVButtonBase = forwardRef<any, Props>(({ label, tone = 'primary', style, f
             style={[
               styles.text,
               { color: getTextColor(tone, focused, palette) },
-              focused ? styles.focusedText : null,
             ]}
             numberOfLines={1}
           >
@@ -90,12 +91,12 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     alignItems: 'center',
     justifyContent: 'center',
   },
+  focusedScale: {
+    transform: [{ scale: 1.03 }],
+  },
   text: {
     fontWeight: '800',
     fontSize: tvFont(18),
-  },
-  focusedText: {
-    fontWeight: '900',
   },
 }
 

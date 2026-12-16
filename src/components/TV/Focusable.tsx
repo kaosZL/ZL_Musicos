@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type ReactNode } from 'react'
+import { forwardRef, memo, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Pressable, type NativeSyntheticEvent, type PressableProps, type StyleProp, type TargetedEvent, type ViewStyle } from 'react-native'
 import { tvColors, tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
@@ -13,6 +13,8 @@ export interface FocusableProps extends Omit<PressableProps, 'children'> {
   hasTVPreferredFocus?: boolean
   /** 仅标记为 JS 焦点引擎兜底 preferred（不下发原生 hasTVPreferredFocus，避免切 Tab 时原生抢焦） */
   tvPreferredFallback?: boolean
+  /** 已由 JS 显式控制滚屏的列表项跳过原生 requestFocus，避免与 scrollToOffset 冲突及回传 onFocus/onBlur 回声 */
+  skipNativeFocus?: boolean
   forceFocused?: boolean
   nextFocusUp?: number
   nextFocusDown?: number
@@ -30,6 +32,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
   onLongPress,
   hasTVPreferredFocus,
   tvPreferredFallback,
+  skipNativeFocus,
   forceFocused,
   nextFocusUp,
   nextFocusDown,
@@ -143,6 +146,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       ref: nativeRef.current,
       preferred: Boolean(hasTVPreferredFocus) || Boolean(tvPreferredFallback),
       active: isFocusSubtreeActive,
+      skipNativeFocus: Boolean(skipNativeFocus),
       nextFocusUp,
       nextFocusDown,
       nextFocusLeft,
@@ -150,18 +154,26 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       onPress: hasOnPress ? triggerTVPress : undefined,
       onLongPress: hasOnLongPress ? handleLongPress : undefined,
     })
-  }, [focusScopeId, hasTVPreferredFocus, tvPreferredFallback, isFocusSubtreeActive, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp, hasOnPress, hasOnLongPress, triggerTVPress, handleLongPress])
+  }, [focusScopeId, hasTVPreferredFocus, tvPreferredFallback, isFocusSubtreeActive, skipNativeFocus, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp, hasOnPress, hasOnLongPress, triggerTVPress, handleLongPress])
 
   // RN 0.73 的 PressableProps 类型未收录 TV 焦点属性（hasTVPreferredFocus / nextFocus*，
   // 运行时有效——原生 View 层支持），这里整体断言绕过类型缺口
   const tvFocusProps = { hasTVPreferredFocus: isFocusSubtreeActive ? hasTVPreferredFocus : false, nextFocusDown, nextFocusLeft, nextFocusRight, nextFocusUp } as unknown as PressableProps
 
   const isFocused = (focused || !!forceFocused) && isFocusSubtreeActive
+  const resolvedStyle = useMemo<PressableProps['style']>(() => {
+    const focusBase = isFocused ? (palette.isLight ? styles.focusedLight : styles.focused) : null
+    const focusExtra = isFocused ? focusStyle : null
+    if (typeof style === 'function') {
+      return state => [styles.base, style(state), focusBase, focusExtra]
+    }
+    return [styles.base, style, focusBase, focusExtra]
+  }, [focusStyle, isFocused, palette.isLight, style])
 
   return (
     <Pressable
       ref={nativeRef}
-      focusable={isFocusSubtreeActive}
+      focusable={isFocusSubtreeActive && !skipNativeFocus}
       accessible={isFocusSubtreeActive}
       accessibilityRole="button"
       {...tvFocusProps}
@@ -170,12 +182,7 @@ const Focusable = forwardRef<ComponentRef<typeof Pressable>, FocusableProps>(({
       onPressIn={handlePressIn}
       onFocus={handleFocus}
       onBlur={handleBlur}
-      style={state => [
-        styles.base,
-        typeof style === 'function' ? style(state) : style,
-        isFocused ? (palette.isLight ? styles.focusedLight : styles.focused) : null,
-        isFocused ? focusStyle : null,
-      ]}
+      style={resolvedStyle}
       {...rest}
     >
       {typeof children === 'function' ? children(isFocused) : children}
@@ -201,4 +208,4 @@ const styles: Record<string, ViewStyle> = {
   },
 }
 
-export default Focusable
+export default memo(Focusable)

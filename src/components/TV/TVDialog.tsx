@@ -664,9 +664,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     fontWeight: '800',
     fontSize: tvFont(17),
   },
-  btnTextFocused: {
-    fontWeight: '900',
-  },
+  btnTextFocused: {},
 }
 
 export default TVDialog

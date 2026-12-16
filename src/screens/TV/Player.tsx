@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
-import { Animated, Easing, ImageBackground, Pressable, useWindowDimensions, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import { Animated, Easing, ImageBackground, Pressable, useWindowDimensions, View, type ImageStyle, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import Image, { defaultHeaders } from '@/components/common/Image'
 import { optimizeTVCoverUrl } from '@/utils/tvImageUrl'
 import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
@@ -68,19 +68,29 @@ const getPlayModeIconName = (mode?: LX.AppSetting['player.togglePlayMethod']) =>
   }
 }
 
-/** 独立订阅播放进度的极简环境进度条：每秒仅重绘这 2 个 View，彻底解放整棵播放页组件树 */
+/** 独立订阅播放进度的极简环境进度条：每秒仅重绘这 2 个 View，scaleX 跳过 Yoga 布局 */
 const TVPlayerAmbientProgress = memo(({ isLight }: { isLight: boolean }) => {
   const progress = useProgress(true)
-  const progressPercent = Math.max(0, Math.min(progress.progress * 100, 100))
+  const [trackWidth, setTrackWidth] = useState(0)
+  const ratio = Math.max(0, Math.min(progress.progress, 1))
+  const handleLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width
+    if (w > 0) setTrackWidth(prev => (Math.abs(prev - w) > 0.5 ? w : prev))
+  }, [])
   return (
-    <View pointerEvents="none" style={[styles.ambientProgressTrack, isLight ? styles.ambientProgressTrackLight : null]}>
-      <View
-        style={[
-          styles.ambientProgressFill,
-          isLight ? styles.ambientProgressFillLight : null,
-          { width: `${progressPercent}%` },
-        ]}
-      />
+    <View pointerEvents="none" onLayout={handleLayout} style={[styles.ambientProgressTrack, isLight ? styles.ambientProgressTrackLight : null]}>
+      {trackWidth > 0 ? (
+        <View
+          style={[
+            styles.ambientProgressFill,
+            isLight ? styles.ambientProgressFillLight : null,
+            {
+              width: trackWidth,
+              transform: [{ translateX: -trackWidth * (1 - ratio) * 0.5 }, { scaleX: ratio }],
+            },
+          ]}
+        />
+      ) : null}
     </View>
   )
 })
@@ -439,6 +449,11 @@ function TVPlayer({ componentId }: { componentId: string }) {
     () => buildPlayerLayout(screenWidth, screenHeight, getTVLayoutMetrics(screenWidth, screenHeight)),
     [screenHeight, screenWidth],
   )
+  const coverImageRadius = appleLayout.cover.borderRadius
+  const coverImageStyle = useMemo<ImageStyle>(
+    () => ({ width: '100%', height: '100%', borderRadius: coverImageRadius }),
+    [coverImageRadius],
+  )
 
   useTVNavigationBack(componentId)
   useEffect(() => {
@@ -622,7 +637,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
   return (
     <TVAppleScaffold bareBackdrop image={null} immersive themeMode={isLightTheme ? 'light' : 'dark'} contentStyle={styles.scaffoldContent}>
       {!fullscreenLyrics ? (
-        <View style={[styles.playbackBackdrop, { backgroundColor: auroraPalette.baseBg }]}>
+        <View style={[styles.playbackBackdrop, { backgroundColor: isSmoothMode ? auroraPalette.smoothBg : auroraPalette.baseBg }]}>
           {backdropSource ? (
             <ImageBackground
               source={backdropSource}
@@ -635,17 +650,17 @@ function TVPlayer({ componentId }: { componentId: string }) {
               <View style={[styles.backdropImageScrim, isLightTheme ? styles.backdropImageScrimLight : null]} />
             </ImageBackground>
           ) : null}
-          <TVAuroraBackdrop
-            dominantColor={dominant}
-            isLight={isLightTheme}
-            isPlaying={isPlay}
-            animated={!isSmoothMode}
-            intensity="normal"
-          />
-          {isLightTheme ? (
+          {!isSmoothMode ? (
+            <TVAuroraBackdrop
+              dominantColor={dominant}
+              isLight={isLightTheme}
+              isPlaying={isPlay}
+              animated
+              intensity="normal"
+            />
+          ) : null}
+          {isSmoothMode ? null : isLightTheme ? (
             <View style={styles.backdropLightWash} />
-          ) : isSmoothMode ? (
-            <View style={styles.backdropDeepWash} />
           ) : (
             <>
               <View style={styles.backdropDeepWash} />
@@ -663,14 +678,14 @@ function TVPlayer({ componentId }: { componentId: string }) {
                 {!isSmoothMode ? (
                   <View style={[styles.coverGlow, isLightTheme ? styles.coverGlowLight : null, appleLayout.coverGlow]} />
                 ) : null}
-                <View style={[styles.coverWrap, isLightTheme ? styles.coverWrapLight : null, appleLayout.coverWrap]}>
+                <View style={[styles.coverWrap, isLightTheme ? styles.coverWrapLight : null, isSmoothMode ? styles.coverWrapSmooth : null, appleLayout.coverWrap]}>
                   <View style={[styles.cover, isLightTheme ? styles.coverLight : null, appleLayout.cover]}>
                     {musicInfo.pic ? (
                       <Image
                         url={musicInfo.pic}
                         preferredSize={600}
                         resizeMode="cover"
-                        style={styles.coverImage as ImageStyle}
+                        style={coverImageStyle}
                         fallback={coverFallback}
                       />
                     ) : coverFallback}
@@ -740,18 +755,20 @@ function TVPlayer({ componentId }: { componentId: string }) {
             style={[
               styles.fsLyricsRoot,
               {
-                backgroundColor: auroraPalette.baseBg,
+                backgroundColor: isSmoothMode ? auroraPalette.smoothBg : auroraPalette.baseBg,
                 paddingHorizontal: fsLyricMetrics.horizontalPadding,
               },
             ]}
           >
-            <TVAuroraBackdrop
-              dominantColor={dominant}
-              isLight={isLightTheme}
-              isPlaying={isPlay}
-              animated={!isSmoothMode}
-              intensity="fullscreen"
-            />
+            {!isSmoothMode ? (
+              <TVAuroraBackdrop
+                dominantColor={dominant}
+                isLight={isLightTheme}
+                isPlaying={isPlay}
+                animated
+                intensity="fullscreen"
+              />
+            ) : null}
             {musicInfo.name ? (
               <View pointerEvents="none" style={styles.fsTopHeader}>
                 <TVText
@@ -1127,7 +1144,11 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     shadowOffset: { width: 0, height: 18 },
     elevation: 28,
   },
-  cover: { flex: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: tvColors.surfaceWarm },
+  coverWrapSmooth: {
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  cover: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: tvColors.surfaceWarm },
   coverImage: { width: '100%', height: '100%' },
   coverStatusPill: {
     position: 'absolute',

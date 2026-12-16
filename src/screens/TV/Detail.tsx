@@ -15,6 +15,7 @@ import { tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 import { computeTVListRevealOffset } from './tvListScrollLogic'
 import { pushTVPlayerScreen, pushTVRenameScreen, pushTVSingerScreen } from '@/navigation/navigation'
+import { useNavigationScreenVisible } from '@/navigation/hooks'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
@@ -95,6 +96,7 @@ const DetailSongRow = memo(({
   return (
     <Focusable
       ref={bindRef as any}
+      skipNativeFocus
       style={[
         styles.songRow,
         {
@@ -181,7 +183,8 @@ interface DetailMetaState {
 function TVDetail({ componentId, payload }: Props) {
   const palette = useTVTheme()
   const showTouchBack = !!useSettingValue('tv.showTouchBackButton')
-  const currentMusicInfo = usePlayerMusicInfo()
+  const screenVisible = useNavigationScreenVisible(componentId)
+  const currentMusicInfo = usePlayerMusicInfo(screenVisible)
   const userLists = useMyList()
   const [list, setList] = useState<LX.Music.MusicInfoOnline[]>([])
   const [loading, setLoading] = useState(true)
@@ -519,6 +522,7 @@ function TVDetail({ componentId, payload }: Props) {
       viewportHeight: listViewportHRef.current,
     })
     if (nextOffset !== null) {
+      listScrollYRef.current = nextOffset
       listRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
     }
   }, [])
@@ -1133,10 +1137,10 @@ function TVDetail({ componentId, payload }: Props) {
                 palette={palette}
                 bindRef={bindRowRef(key, index === 0)}
                 actionsRef={rowActionsRef}
-                nextFocusUp={index === 0 ? (playAllHandle ?? headerBackHandle ?? selfHandle) : (getRowHandle(prevKey) ?? undefined)}
+                nextFocusUp={index === 0 ? (playAllHandle ?? headerBackHandle ?? selfHandle) : (getRowHandle(prevKey) ?? selfHandle)}
                 nextFocusLeft={selfHandle}
                 nextFocusRight={selfHandle}
-                nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfHandle) : (getRowHandle(nextKey) ?? undefined)}
+                nextFocusDown={isLast ? (hasMore ? (loadMoreHandle ?? selfHandle) : selfHandle) : (getRowHandle(nextKey) ?? selfHandle)}
               />
             )
           }}
@@ -1271,7 +1275,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   indexText: { fontWeight: '800' },
   colSong: { flex: 3.6, minWidth: 0, paddingRight: tvSize(14) },
   songName: { fontSize: tvFont(18), fontWeight: '700' },
-  songNameFocused: { fontWeight: '900' },
+  songNameFocused: {},
   colSinger: { flex: 2.0, minWidth: 0, paddingRight: tvSize(14) },
   colAlbum: { flex: 2.3, minWidth: 0, paddingRight: tvSize(14) },
   colTime: { width: tvSize(74), textAlign: 'right' },

@@ -12,7 +12,11 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
@@ -70,6 +74,9 @@ public class TVSplashOverlayView extends View {
   private final Matrix iconMatrix = new Matrix();
 
   private ValueAnimator ticker;
+  private final Handler mainHandler = new Handler(Looper.getMainLooper());
+  private final Runnable failsafeFinish = this::finishAndDetach;
+  private boolean animatorsDisabled;
   private long startUptimeMs;
   private long exitStartUptimeMs = -1L;
   private boolean homeReady;
@@ -166,11 +173,41 @@ public class TVSplashOverlayView extends View {
     textPaint.setTextAlign(Paint.Align.LEFT);
   }
 
+  private boolean checkAnimatorsDisabled() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      return !ValueAnimator.areAnimatorsEnabled();
+    }
+    try {
+      return Settings.Global.getFloat(
+        getContext().getContentResolver(),
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f
+      ) == 0f;
+    } catch (Throwable ignored) {
+      return false;
+    }
+  }
+
   public void start() {
     if (dismissed) return;
     startUptimeMs = SystemClock.uptimeMillis();
     exitStartUptimeMs = -1L;
+    animatorsDisabled = checkAnimatorsDisabled();
     stopTicker();
+    if (animatorsDisabled) {
+      // 系统关闭了动画缩放（animator_duration_scale=0）时 ValueAnimator 不会持续回调；
+      // 首页就绪后直接退场，避免开屏层永久卡死并吞掉所有遥控按键。
+      if (isPreview) {
+        invalidate();
+        mainHandler.postDelayed(failsafeFinish, 1200L);
+      } else if (homeReady) {
+        mainHandler.post(failsafeFinish);
+      } else {
+        mainHandler.postDelayed(failsafeFinish, MAX_COLD_HOLD_MS);
+      }
+      return;
+    }
+    mainHandler.postDelayed(failsafeFinish, MAX_COLD_HOLD_MS + EXIT_DURATION_MS + 400L);
     ticker = ValueAnimator.ofFloat(0f, 1f);
     ticker.setDuration(1000L);
     ticker.setRepeatCount(ValueAnimator.INFINITE);
@@ -195,10 +232,17 @@ public class TVSplashOverlayView extends View {
 
   public void markHomeReady() {
     homeReady = true;
+    if (animatorsDisabled && !isPreview && !dismissed) {
+      mainHandler.post(failsafeFinish);
+    }
   }
 
   public void dismissImmediately() {
     if (dismissed) return;
+    if (animatorsDisabled) {
+      finishAndDetach();
+      return;
+    }
     long now = SystemClock.uptimeMillis();
     if (exitStartUptimeMs < 0L) {
       exitStartUptimeMs = now;
@@ -214,6 +258,7 @@ public class TVSplashOverlayView extends View {
   }
 
   private void stopTicker() {
+    mainHandler.removeCallbacks(failsafeFinish);
     if (ticker != null) {
       ticker.cancel();
       ticker = null;

@@ -24,6 +24,7 @@ import { getList as getSonglistList, getTags as getSonglistTags } from '@/core/s
 import {
   getTVSingersPage,
   isTVSingerFollowed,
+  normalizeSingerNameKey,
   subscribeFollowedSingers,
   toggleFollowSinger,
   type TVSingerArea,
@@ -41,7 +42,7 @@ import playerState from '@/store/player/state'
 import { getData, saveData } from '@/plugins/storage'
 import { getCachedTVBoardSource, setCachedTVBoardSource } from '@/core/tvBootCache'
 import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
-import { useTVTheme } from '@/theme/tvTheme'
+import { useTVSmoothMode, useTVTheme, type TVPalette } from '@/theme/tvTheme'
 import { dot, tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
 import { computeResponsiveGridMetrics, estimateGridContainerWidth } from './tvGridLayoutLogic'
@@ -126,6 +127,155 @@ const SINGER_GRID_INSET = tvSize(12) + 2
 const SINGER_CARD_HEIGHT = tvSize(214)
 const SINGER_ROW_STRIDE = SINGER_CARD_HEIGHT + HISTORY_GRID_GAP
 
+interface HistoryGridActions {
+  onSingerRowFocus: (row: number) => void
+  onSingerPress: (singer: TVSingerSummary) => void
+  onSingerLongPress: (singer: TVSingerSummary) => void
+  onSonglistRowFocus: (row: number) => void
+  onSonglistPress: (item: ListInfoItem) => void
+}
+
+const HistorySingerCard = memo(({
+  singer,
+  row,
+  cardWidth,
+  followed,
+  palette,
+  isSmoothMode,
+  bindRef,
+  actionsRef,
+  nextFocusUp,
+  nextFocusDown,
+  nextFocusLeft,
+  nextFocusRight,
+}: {
+  singer: TVSingerSummary
+  row: number
+  cardWidth: number
+  followed: boolean
+  palette: TVPalette
+  isSmoothMode: boolean
+  bindRef: (node: FocusNode) => void
+  actionsRef: React.MutableRefObject<HistoryGridActions>
+  nextFocusUp?: number
+  nextFocusDown?: number
+  nextFocusLeft?: number
+  nextFocusRight?: number
+}) => {
+  const handleFocusChange = useCallback((focused: boolean) => {
+    if (focused) actionsRef.current.onSingerRowFocus(row)
+  }, [actionsRef, row])
+  const handlePress = useCallback(() => {
+    actionsRef.current.onSingerPress(singer)
+  }, [actionsRef, singer])
+  const handleLongPress = useCallback(() => {
+    actionsRef.current.onSingerLongPress(singer)
+  }, [actionsRef, singer])
+  const cardStyle = useMemo(
+    () => [styles.singerCard, { width: cardWidth, height: SINGER_CARD_HEIGHT, backgroundColor: palette.cardBg, borderColor: palette.isLight ? palette.line : 'transparent' }],
+    [cardWidth, palette.cardBg, palette.isLight, palette.line],
+  )
+  const focusStyle = useMemo(
+    () => [isSmoothMode ? null : styles.singerCardFocused, { backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }],
+    [isSmoothMode, palette.focusSurfaceBg, palette.focusSurfaceBorder],
+  )
+  return (
+    <Focusable
+      ref={bindRef as any}
+      skipNativeFocus
+      style={cardStyle}
+      focusStyle={focusStyle}
+      onTVFocusChange={handleFocusChange}
+      onPress={handlePress}
+      onLongPress={handleLongPress}
+      nextFocusUp={nextFocusUp}
+      nextFocusDown={nextFocusDown}
+      nextFocusLeft={nextFocusLeft}
+      nextFocusRight={nextFocusRight}
+    >
+      {focused => (
+        <>
+          <View
+            style={[
+              styles.singerAvatarWrap,
+              { backgroundColor: palette.coverSurface, borderColor: focused ? palette.focusSurfaceBorder : palette.border },
+            ]}
+          >
+            {singer.avatar
+              ? <Image url={singer.avatar} preferredSize={240} style={styles.singerAvatar as ImageStyle} resizeMode="cover" />
+              : <TVText variant="pageTitle" color={palette.accentText}>{singer.name.slice(0, 1)}</TVText>}
+          </View>
+          <TVText
+            variant="cardTitle"
+            color={focused ? palette.focusSurfaceText : palette.text}
+            style={styles.singerName}
+            numberOfLines={1}
+          >
+            {singer.name}
+          </TVText>
+          <TVText
+            variant="caption"
+            color={followed ? '#EF4444' : (focused ? palette.focusSurfaceAccent : palette.dimText)}
+            numberOfLines={1}
+          >
+            {followed ? '♥ 已关注' : (singer.musicCount ? `${singer.musicCount} 首歌曲` : '查看主页')}
+          </TVText>
+        </>
+      )}
+    </Focusable>
+  )
+})
+
+const HistorySonglistCard = memo(({
+  item,
+  index,
+  row,
+  cardWidth,
+  bindRef,
+  actionsRef,
+  nextFocusUp,
+  nextFocusDown,
+  nextFocusLeft,
+  nextFocusRight,
+}: {
+  item: ListInfoItem
+  index: number
+  row: number
+  cardWidth: number
+  bindRef: (node: FocusNode) => void
+  actionsRef: React.MutableRefObject<HistoryGridActions>
+  nextFocusUp?: number
+  nextFocusDown?: number
+  nextFocusLeft?: number
+  nextFocusRight?: number
+}) => {
+  const handleFocusChange = useCallback((focused: boolean) => {
+    if (focused) actionsRef.current.onSonglistRowFocus(row)
+  }, [actionsRef, row])
+  const handlePress = useCallback(() => {
+    actionsRef.current.onSonglistPress(item)
+  }, [actionsRef, item])
+  return (
+    <TVPosterCard
+      ref={bindRef as any}
+      skipNativeFocus
+      title={item.name}
+      subtitle={item.author || tvText.songlist}
+      meta={item.play_count ? `🎧 ${item.play_count}` : tvText.openSonglist}
+      image={item.img}
+      size="medium"
+      cardWidth={cardWidth}
+      tint={index % 2 ? tvColors.purple : tvColors.primary}
+      onTVFocusChange={handleFocusChange}
+      onPress={handlePress}
+      nextFocusUp={nextFocusUp}
+      nextFocusDown={nextFocusDown}
+      nextFocusLeft={nextFocusLeft}
+      nextFocusRight={nextFocusRight}
+    />
+  )
+})
+
 function TVHistory({
   componentId,
   embedded,
@@ -135,6 +285,7 @@ function TVHistory({
   onRegisterScrollTop,
 }: TVTabPanelProps) {
   const palette = useTVTheme()
+  const isSmoothMode = useTVSmoothMode()
   const { width: windowWidth } = useWindowDimensions()
   const [hallTab, setHallTab] = useState<MusicHallTab>(() => peekPendingMusicHallTarget()?.tab ?? lastHallTabCache)
   // 方案 A：顶栏 0ms 瞬切挂载时，在线请求延后 160ms 发起（掠过中间栏目卸载自动取消），已有缓存则 0ms 秒出
@@ -953,7 +1104,10 @@ function TVHistory({
     const scroller = listRef.current
     if (!scroller) return
     if (rowIndex <= 0) {
-      if (scrollPosRef.current > 0) scroller.scrollToOffset({ offset: 0, animated: true })
+      if (scrollPosRef.current > 0) {
+        scrollPosRef.current = 0
+        scroller.scrollToOffset({ offset: 0, animated: true })
+      }
       return
     }
     const viewport = viewportRef.current
@@ -963,9 +1117,13 @@ function TVHistory({
     const bottom = top + rowStride - HISTORY_GRID_GAP
     const y = scrollPosRef.current
     if (bottom > y + viewport - margin) {
-      scroller.scrollToOffset({ offset: Math.max(0, bottom - viewport + margin), animated: true })
+      const targetY = Math.max(0, bottom - viewport + margin)
+      scrollPosRef.current = targetY
+      scroller.scrollToOffset({ offset: targetY, animated: true })
     } else if (top < y + margin) {
-      scroller.scrollToOffset({ offset: Math.max(0, top - margin), animated: true })
+      const targetY = Math.max(0, top - margin)
+      scrollPosRef.current = targetY
+      scroller.scrollToOffset({ offset: targetY, animated: true })
     }
   }, [])
 
@@ -1220,6 +1378,31 @@ function TVHistory({
     )
   }
 
+  const followedSingerLookup = useMemo(() => {
+    const idKeys = new Set<string>()
+    const nameKeys = new Set<string>()
+    for (const s of followedSingers) {
+      const id = (s.id ?? '').trim()
+      if (id) idKeys.add(`${s.source}_${id}`)
+      const nk = normalizeSingerNameKey(s.name ?? '')
+      if (nk) nameKeys.add(nk)
+    }
+    return { idKeys, nameKeys }
+  }, [followedSingers])
+
+  const historyGridActionsRef = useRef<HistoryGridActions>({
+    onSingerRowFocus: row => { revealGridRow(singerListRef, singerScrollYRef, singerViewportHRef, row, SINGER_ROW_STRIDE) },
+    onSingerPress: singer => { openSinger(singer) },
+    onSingerLongPress: singer => { openSingerActionMenu(singer) },
+    onSonglistRowFocus: row => { revealGridRow(songlistListRef, songlistScrollYRef, songlistViewportHRef, row, songlistRowStride) },
+    onSonglistPress: item => { openSonglist(item) },
+  })
+  historyGridActionsRef.current.onSingerRowFocus = row => { revealGridRow(singerListRef, singerScrollYRef, singerViewportHRef, row, SINGER_ROW_STRIDE) }
+  historyGridActionsRef.current.onSingerPress = openSinger
+  historyGridActionsRef.current.onSingerLongPress = openSingerActionMenu
+  historyGridActionsRef.current.onSonglistRowFocus = row => { revealGridRow(songlistListRef, songlistScrollYRef, songlistViewportHRef, row, songlistRowStride) }
+  historyGridActionsRef.current.onSonglistPress = openSonglist
+
   const contentBody = (
     <>
       <View style={styles.headerBlock}>
@@ -1452,55 +1635,27 @@ function TVHistory({
                         const downKey = downIndex >= 0 ? getSingerKey(visibleSingers[downIndex]) : null
                         const leftKey = col === 0 ? null : getSingerKey(visibleSingers[index - 1])
                         const rightKey = (col === cols - 1 || index === total - 1) ? null : getSingerKey(visibleSingers[index + 1])
-                        const followed = isTVSingerFollowed(followedSingers, singer)
+                        const targetId = (singer.id ?? '').trim()
+                        const targetNameKey = normalizeSingerNameKey(singer.name ?? '')
+                        const followed = (!!targetId && followedSingerLookup.idKeys.has(`${singer.source}_${targetId}`)) ||
+                          (!!targetNameKey && followedSingerLookup.nameKeys.has(targetNameKey))
 
                         return (
-                          <Focusable
+                          <HistorySingerCard
                             key={key}
-                            ref={bindSingerRef(key, index === 0) as any}
-                            style={[styles.singerCard, { width: singerCardWidth, height: SINGER_CARD_HEIGHT, backgroundColor: palette.cardBg, borderColor: palette.isLight ? palette.line : 'transparent' }]}
-                            focusStyle={[styles.singerCardFocused, { backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }]}
-                            onTVFocusChange={focused => {
-                              if (focused) revealGridRow(singerListRef, singerScrollYRef, singerViewportHRef, row, SINGER_ROW_STRIDE)
-                            }}
-                            onPress={() => { openSinger(singer) }}
-                            onLongPress={() => { openSingerActionMenu(singer) }}
-                            nextFocusUp={row === 0 ? (activeSingerFilterHandle ?? tabSingerHandle ?? selfHandle) : (getSingerHandle(upKey) ?? undefined)}
-                            nextFocusDown={downKey ? (getSingerHandle(downKey) ?? undefined) : (singerLoadMoreHandle ?? selfHandle)}
+                            singer={singer}
+                            row={row}
+                            cardWidth={singerCardWidth}
+                            followed={followed}
+                            palette={palette}
+                            isSmoothMode={isSmoothMode}
+                            bindRef={bindSingerRef(key, index === 0)}
+                            actionsRef={historyGridActionsRef}
+                            nextFocusUp={row === 0 ? (activeSingerFilterHandle ?? tabSingerHandle ?? selfHandle) : (getSingerHandle(upKey) ?? selfHandle)}
+                            nextFocusDown={downKey ? (getSingerHandle(downKey) ?? selfHandle) : (singerLoadMoreHandle ?? selfHandle)}
                             nextFocusLeft={leftKey ? (getSingerHandle(leftKey) ?? selfHandle) : selfHandle}
                             nextFocusRight={rightKey ? (getSingerHandle(rightKey) ?? selfHandle) : selfHandle}
-                          >
-                            {focused => (
-                              <>
-                                <View
-                                  style={[
-                                    styles.singerAvatarWrap,
-                                    { backgroundColor: palette.coverSurface, borderColor: palette.border },
-                                    focused ? [styles.singerAvatarFocused, { borderColor: palette.focusSurfaceBorder }] : null,
-                                  ]}
-                                >
-                                  {singer.avatar
-                                    ? <Image url={singer.avatar} preferredSize={240} style={styles.singerAvatar as ImageStyle} resizeMode="cover" />
-                                    : <TVText variant="pageTitle" color={palette.accentText}>{singer.name.slice(0, 1)}</TVText>}
-                                </View>
-                                <TVText
-                                  variant="cardTitle"
-                                  color={focused ? palette.focusSurfaceText : palette.text}
-                                  style={[styles.singerName, focused ? styles.singerNameFocused : null]}
-                                  numberOfLines={1}
-                                >
-                                  {singer.name}
-                                </TVText>
-                                <TVText
-                                  variant="caption"
-                                  color={followed ? '#EF4444' : (focused ? palette.focusSurfaceAccent : palette.dimText)}
-                                  numberOfLines={1}
-                                >
-                                  {followed ? '♥ 已关注' : (singer.musicCount ? `${singer.musicCount} 首歌曲` : '查看主页')}
-                                </TVText>
-                              </>
-                            )}
-                          </Focusable>
+                          />
                         )
                       })}
                     </View>
@@ -1612,22 +1767,16 @@ function TVHistory({
                         const rightKey = (col === cols - 1 || index === total - 1) ? null : getSonglistKey(songlists[index + 1], index + 1)
 
                         return (
-                          <TVPosterCard
+                          <HistorySonglistCard
                             key={key}
-                            ref={bindSonglistRef(key, index === 0) as any}
-                            title={item.name}
-                            subtitle={item.author || tvText.songlist}
-                            meta={item.play_count ? `🎧 ${item.play_count}` : tvText.openSonglist}
-                            image={item.img}
-                            size="medium"
+                            item={item}
+                            index={index}
+                            row={row}
                             cardWidth={songlistCardWidth}
-                            tint={index % 2 ? tvColors.purple : tvColors.primary}
-                            onTVFocusChange={focused => {
-                              if (focused) revealGridRow(songlistListRef, songlistScrollYRef, songlistViewportHRef, row, songlistRowStride)
-                            }}
-                            onPress={() => { openSonglist(item) }}
-                            nextFocusUp={row === 0 ? (activeTagHandle ?? tabSonglistHandle ?? selfHandle) : (getSonglistHandle(upKey) ?? undefined)}
-                            nextFocusDown={downKey ? (getSonglistHandle(downKey) ?? undefined) : (songlistHasMore ? songlistLoadMoreHandle : selfHandle)}
+                            bindRef={bindSonglistRef(key, index === 0)}
+                            actionsRef={historyGridActionsRef}
+                            nextFocusUp={row === 0 ? (activeTagHandle ?? tabSonglistHandle ?? selfHandle) : (getSonglistHandle(upKey) ?? selfHandle)}
+                            nextFocusDown={downKey ? (getSonglistHandle(downKey) ?? selfHandle) : (songlistHasMore ? (songlistLoadMoreHandle ?? selfHandle) : selfHandle)}
                             nextFocusLeft={leftKey ? (getSonglistHandle(leftKey) ?? selfHandle) : selfHandle}
                             nextFocusRight={rightKey ? (getSonglistHandle(rightKey) ?? selfHandle) : selfHandle}
                           />
@@ -1707,9 +1856,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   hallTabTextActive: {
     fontWeight: '800',
   },
-  hallTabTextFocused: {
-    fontWeight: '900',
-  },
+  hallTabTextFocused: {},
   hallTabUnderline: {
     width: tvSize(24),
     height: tvSize(3),
@@ -1734,9 +1881,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   pillFocused: {
     transform: [{ scale: 1.04 }],
   },
-  pillTextFocused: {
-    fontWeight: '900',
-  },
+  pillTextFocused: {},
   scroll: { flex: 1 },
   virtualBody: { flex: 1, minHeight: 0 },
   virtualListWrap: { flex: 1, minHeight: 0 },
@@ -1879,24 +2024,18 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
     width: tvSize(116),
     height: tvSize(116),
     borderRadius: tvSize(58),
-    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
   },
-  singerAvatarFocused: {
-    borderWidth: 3.5,
-  },
   singerAvatar: {
     width: '100%',
     height: '100%',
+    borderRadius: tvSize(56),
   },
   singerName: {
     fontSize: tvFont(18),
     textAlign: 'center',
-  },
-  singerNameFocused: {
-    fontWeight: '900',
   },
   songlistGrid: {
     flexDirection: 'row',

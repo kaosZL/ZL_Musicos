@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import { Animated, Easing, Text, View, type TextStyle, type ViewStyle } from 'react-native'
 import TVKaraokeLyricLine from '@/components/TV/TVKaraokeLyricLine'
 import type { DisplayLyricRow } from '@/screens/TV/playerLyrics'
@@ -153,8 +153,10 @@ const TVLyricStage = ({
     runningPlainRef.current?.stop()
   }, [])
 
-  const plainActiveOpacity = plainActiveAnim.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] })
-  const plainActiveScale = plainActiveAnim.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] })
+  const { plainActiveOpacity, plainActiveScale } = useMemo(() => ({
+    plainActiveOpacity: plainActiveAnim.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] }),
+    plainActiveScale: plainActiveAnim.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }),
+  }), [plainActiveAnim])
   const activeShadowStyle: TextStyle | null = smoothMode
     ? null
     : {

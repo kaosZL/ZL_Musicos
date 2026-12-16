@@ -210,7 +210,7 @@ export const parseTxSmartboxSingers = (body: any): TVSingerSummary[] => {
   return result
 }
 
-const normalizeSingerNameKey = (name: string): string => (
+export const normalizeSingerNameKey = (name: string): string => (
   name.trim().toLowerCase().replace(/\s+/g, ' ')
 )
 

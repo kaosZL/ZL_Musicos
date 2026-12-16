@@ -127,6 +127,7 @@ const SearchSongRow = memo(({
   return (
     <TVMusicRow
       ref={bindRef as any}
+      skipNativeFocus
       hasTVPreferredFocus={hasTVPreferredFocus}
       index={index}
       title={item.name}
@@ -649,11 +650,15 @@ function TVSearch({
     const cacheKey = `src_${id}`
     let cb = refCbCache.current[cacheKey]
     if (!cb) {
-      cb = (node: FocusNode) => { sourceRefs.current[id] = node }
+      cb = (node: FocusNode) => {
+        const prev = sourceRefs.current[id]
+        sourceRefs.current[id] = node
+        if (node && prev !== node) queueFocusRefresh()
+      }
       refCbCache.current[cacheKey] = cb
     }
     return cb
-  }, [])
+  }, [queueFocusRefresh])
 
   const handleSourceChange = (newSource: typeof source) => {
     if (newSource === source) return
@@ -668,7 +673,6 @@ function TVSearch({
     playPause: () => { if (playerState.musicInfo.id) pushTVPlayerScreen(componentId) },
   }, componentId, { enabled: !embedded })
 
-  const getInputHandle = () => inputRef.current ? findNodeHandle(inputRef.current) : null
   const getKeyboardHandle = () => firstKeyboardKeyFocus.current ? findNodeHandle(firstKeyboardKeyFocus.current) : null
   const getHotHandle = (id?: string | null) => getHandleFromMap(hotRefs, id)
   const getResultHandle = (key?: string | null) => getHandleFromMap(resultRefs, key)
@@ -1400,6 +1404,7 @@ function TVSearch({
       viewportHeight: resultViewportHRef.current,
     })
     if (nextOffset !== null) {
+      resultScrollYRef.current = nextOffset
       listRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
     }
   }, [])
@@ -1591,6 +1596,7 @@ function TVSearch({
       viewportHeight: songlistViewportHRef.current,
     })
     if (nextOffset !== null) {
+      songlistScrollYRef.current = nextOffset
       songlistListRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
     }
   }, [songlistGridLayout.rowStride])
@@ -1643,6 +1649,7 @@ function TVSearch({
       viewportHeight: singerViewportHRef.current,
     })
     if (nextOffset !== null) {
+      singerScrollYRef.current = nextOffset
       singerListRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
     }
   }, [])
@@ -1887,7 +1894,7 @@ function TVSearch({
                 }
               }} />
             )}
-            <TVButton ref={searchButtonFocus.ref as any} label={activeSearchLoading ? tvText.searching : tvText.search} tone="dark" onPress={() => { void handleSearch() }} hasTVPreferredFocus={!embedded} nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? searchButtonHandle} nextFocusLeft={inputBoxHandle ?? getInputHandle() ?? searchButtonHandle} nextFocusRight={rightEntryHandle ?? searchButtonHandle} nextFocusDown={firstHotHandle ?? searchButtonHandle} />
+            <TVButton ref={searchButtonFocus.ref as any} label={activeSearchLoading ? tvText.searching : tvText.search} tone="dark" onPress={() => { void handleSearch() }} hasTVPreferredFocus={!embedded} nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? searchButtonHandle} nextFocusLeft={searchSystemIme ? (inputBoxHandle ?? searchButtonHandle) : searchButtonHandle} nextFocusRight={rightEntryHandle ?? searchButtonHandle} nextFocusDown={firstHotHandle ?? searchButtonHandle} />
           </View>
           <TVText variant="cardTitle" style={styles.blockTitle}>{showSuggest ? '猜你想搜' : tvText.hotSearch}</TVText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hotWrap} contentContainerStyle={styles.hotContent}>
@@ -2145,8 +2152,8 @@ function TVSearch({
                       actionsRef={resultRowActionsRef}
                       nextFocusLeft={searchButtonHandle ?? selfHandle}
                       nextFocusRight={selfHandle}
-                      nextFocusUp={index === 0 ? (modeSongHandle ?? playAllHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfHandle) : (getResultHandle(prevKey) ?? undefined)}
-                      nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfHandle) : (getResultHandle(nextKey) ?? undefined)}
+                      nextFocusUp={index === 0 ? (modeSongHandle ?? playAllHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfHandle) : (getResultHandle(prevKey) ?? selfHandle)}
+                      nextFocusDown={isLast ? (hasMore ? (loadMoreHandle ?? selfHandle) : selfHandle) : (getResultHandle(nextKey) ?? selfHandle)}
                     />
                   )
                 }}
@@ -2254,7 +2261,7 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
   hotContent: { flexDirection: 'row', gap: tvSize(8), alignItems: 'center', minHeight: tvSize(42), paddingHorizontal: tvSize(4), paddingRight: tvSize(10) },
   hotItem: { minHeight: tvSize(34), borderRadius: 999, paddingHorizontal: tvSize(13), alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
   chipFocused: { transform: [{ scale: 1.04 }] },
-  chipTextFocused: { fontWeight: '900' },
+  chipTextFocused: {},
   resultPanel: { flex: 1, paddingHorizontal: tvSize(30), paddingVertical: tvSize(22) },
   resultHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tvSize(12), marginBottom: tvSize(12), minHeight: tvSize(58) },
   resultHeaderLeft: { flex: 1, minWidth: 0 },
@@ -2270,7 +2277,7 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
   sourceTab: { minHeight: tvSize(34), borderRadius: 999, paddingHorizontal: tvSize(15), alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
   sourceTabText: { fontWeight: '700' },
   sourceTabTextActive: { fontWeight: '800' },
-  sourceTabTextFocused: { fontWeight: '900' },
+  sourceTabTextFocused: {},
 }
 
 export default memo(TVSearch)

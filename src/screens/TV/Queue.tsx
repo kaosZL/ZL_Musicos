@@ -19,6 +19,7 @@ import { useSettingValue } from '@/store/setting/hook'
 import { playList } from '@/core/player/player'
 import { LIST_IDS, MUSIC_TOGGLE_MODE_LIST } from '@/config/constant'
 import { pushTVPlayerScreen } from '@/navigation/navigation'
+import { useNavigationScreenVisible } from '@/navigation/hooks'
 import { updateSetting } from '@/core/common'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
@@ -78,6 +79,7 @@ const QueueSongRow = memo(({
   return (
     <TVMusicRow
       ref={bindRef as any}
+      skipNativeFocus
       index={index}
       title={item.name ?? tvText.unknownSong}
       subtitle={getMusicSubtitle(item)}
@@ -105,7 +107,8 @@ const PLAY_MODE_LABELS: Record<string, string> = {
 }
 
 function TVQueue({ componentId }: { componentId: string }) {
-  const currentMusicInfo = usePlayerMusicInfo()
+  const screenVisible = useNavigationScreenVisible(componentId)
+  const currentMusicInfo = usePlayerMusicInfo(screenVisible)
   const fetchedMusicList = useTVFetchedMusicList()
   const playMode = useSettingValue('player.togglePlayMethod')
   const showTouchBack = !!useSettingValue('tv.showTouchBackButton')
@@ -201,6 +204,7 @@ function TVQueue({ componentId }: { componentId: string }) {
       viewportHeight: listViewportHRef.current,
     })
     if (nextOffset !== null) {
+      listScrollYRef.current = nextOffset
       listRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
     }
   }, [])
@@ -327,10 +331,10 @@ function TVQueue({ componentId }: { componentId: string }) {
                   isCurrentPlaying={currentMusicInfo.id === item.id}
                   bindRef={bindQueueRef(itemKey, index === 0)}
                   actionsRef={rowActionsRef}
-                  nextFocusUp={index === 0 ? (playModeHandle ?? headerBackHandle ?? selfHandle) : (getQueueHandle(prevKey) ?? undefined)}
+                  nextFocusUp={index === 0 ? (playModeHandle ?? headerBackHandle ?? selfHandle) : (getQueueHandle(prevKey) ?? selfHandle)}
                   nextFocusLeft={selfHandle}
                   nextFocusRight={selfHandle}
-                  nextFocusDown={isLast ? selfHandle : (getQueueHandle(nextKey) ?? undefined)}
+                  nextFocusDown={isLast ? selfHandle : (getQueueHandle(nextKey) ?? selfHandle)}
                 />
               )
             }}

@@ -34,6 +34,10 @@ public class MainActivity extends NavigationActivity {
   // 杜绝 Sony Bravia / Android TV 将前台硬杀误判为崩溃并自动重启应用（Issue #29）
   private static volatile boolean pendingProcessExit = false;
 
+  public static boolean isImePassthrough() {
+    return imePassthrough;
+  }
+
   public static void setImePassthrough(boolean enabled) {
     imePassthrough = enabled;
   }
@@ -249,6 +253,12 @@ public class MainActivity extends NavigationActivity {
         break;
       default:
         return false;
+    }
+
+    // up/down 全站仅消费 ACTION_DOWN（left/right 在播放页需 ACTION_UP 判定短按切歌），
+    // 跳过无用的 up/down ACTION_UP 跨桥事件，仍返回 true 由 dispatchKeyEvent 吞掉防泄漏给系统。
+    if (event.getAction() == KeyEvent.ACTION_UP && ("up".equals(eventType) || "down".equals(eventType))) {
+      return true;
     }
 
     UtilsEvent.sendTVRemoteEvent(

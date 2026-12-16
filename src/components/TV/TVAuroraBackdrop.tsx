@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
-import { Animated, Easing, Image, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Animated, Easing, StyleSheet, useWindowDimensions } from 'react-native'
 import { buildAuroraPalette } from '@/screens/TV/playerAurora'
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -85,65 +85,30 @@ const TVAuroraBackdrop = ({
     }
   }, [animated, driftA, driftB, driftC, isPlaying])
 
+  const orbTransforms = useMemo(() => ({
+    tx1: driftA.interpolate({ inputRange: [0, 1], outputRange: [-width * 0.12, width * 0.14] }),
+    ty1: driftA.interpolate({ inputRange: [0, 1], outputRange: [-height * 0.10, height * 0.08] }),
+    sc1: driftA.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.96, 1.10, 0.98] }),
+    tx2: driftB.interpolate({ inputRange: [0, 1], outputRange: [width * 0.20, -width * 0.08] }),
+    ty2: driftB.interpolate({ inputRange: [0, 1], outputRange: [height * 0.12, -height * 0.12] }),
+    sc2: driftB.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1.05, 0.93, 1.06] }),
+    tx3: driftC.interpolate({ inputRange: [0, 1], outputRange: [-width * 0.04, width * 0.22] }),
+    ty3: driftC.interpolate({ inputRange: [0, 1], outputRange: [height * 0.20, -height * 0.04] }),
+    sc3: driftC.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.94, 1.12, 0.96] }),
+  }), [driftA, driftB, driftC, height, width])
+
+  if (!animated) {
+    // 流畅模式由外层直接渲染 auroraPalette.smoothBg 纯色氛围底，跳过超大双光球半透明混合过绘
+    return null
+  }
+
   const longEdge = Math.max(width, height, 960)
   const boost = intensity === 'fullscreen' ? 1.18 : 1
   const scaleOpacity = (base: number) => Math.min(0.88, base * palette.orbOpacityScale * boost)
 
-  if (!animated) {
-    const orbPrimary = Math.round(longEdge * 0.70)
-    const orbSecondary = Math.round(longEdge * 0.62)
-    return (
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.container]}>
-        <Image
-          source={AURORA_ORB_SOURCE}
-          resizeMode="contain"
-          fadeDuration={0}
-          style={[
-            styles.orb,
-            {
-              width: orbPrimary,
-              height: orbPrimary,
-              left: -orbPrimary * 0.24,
-              top: -orbPrimary * 0.26,
-              tintColor: palette.orb1,
-              opacity: scaleOpacity(0.56),
-            },
-          ]}
-        />
-        <Image
-          source={AURORA_ORB_SOURCE}
-          resizeMode="contain"
-          fadeDuration={0}
-          style={[
-            styles.orb,
-            {
-              width: orbSecondary,
-              height: orbSecondary,
-              right: -orbSecondary * 0.20,
-              bottom: -orbSecondary * 0.24,
-              tintColor: palette.orb2,
-              opacity: scaleOpacity(0.50),
-            },
-          ]}
-        />
-      </View>
-    )
-  }
-
   const orbLarge = Math.round(longEdge * 0.76)
   const orbMedium = Math.round(longEdge * 0.64)
-
-  const tx1 = driftA.interpolate({ inputRange: [0, 1], outputRange: [-width * 0.12, width * 0.14] })
-  const ty1 = driftA.interpolate({ inputRange: [0, 1], outputRange: [-height * 0.10, height * 0.08] })
-  const sc1 = driftA.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.96, 1.10, 0.98] })
-
-  const tx2 = driftB.interpolate({ inputRange: [0, 1], outputRange: [width * 0.20, -width * 0.08] })
-  const ty2 = driftB.interpolate({ inputRange: [0, 1], outputRange: [height * 0.12, -height * 0.12] })
-  const sc2 = driftB.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1.05, 0.93, 1.06] })
-
-  const tx3 = driftC.interpolate({ inputRange: [0, 1], outputRange: [-width * 0.04, width * 0.22] })
-  const ty3 = driftC.interpolate({ inputRange: [0, 1], outputRange: [height * 0.20, -height * 0.04] })
-  const sc3 = driftC.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.94, 1.12, 0.96] })
+  const { tx1, ty1, sc1, tx2, ty2, sc2, tx3, ty3, sc3 } = orbTransforms
 
   return (
     <Animated.View

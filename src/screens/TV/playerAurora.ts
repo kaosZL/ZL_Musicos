@@ -8,6 +8,8 @@
 
 export interface AuroraPalette {
   baseBg: string
+  /** 流畅模式纯色氛围底：保留封面主色倾向，仅需单层不透明绘制，免去全屏半透明光球过绘 */
+  smoothBg: string
   orb1: string
   orb2: string
   orb3: string
@@ -98,6 +100,7 @@ export const buildAuroraPalette = (dominantHex?: string | null, isLight = false)
     const orb4 = hslToHex(baseHue + 135, clamp(baseSat * 0.56, 0.28, 0.62), 0.80)
     return {
       baseBg: '#F2F4F8',
+      smoothBg: parsed ? hslToHex(baseHue, clamp(baseSat * 0.28, 0.08, 0.24), 0.94) : '#F2F4F8',
       orb1,
       orb2,
       orb3,
@@ -113,6 +116,7 @@ export const buildAuroraPalette = (dominantHex?: string | null, isLight = false)
   const orb4 = hslToHex(baseHue + 148, clamp(baseSat * 0.72, 0.34, 0.72), 0.36)
   return {
     baseBg: '#070911',
+    smoothBg: parsed ? hslToHex(baseHue, clamp(baseSat * 0.44, 0.16, 0.38), 0.09) : '#0B1020',
     orb1,
     orb2,
     orb3,
