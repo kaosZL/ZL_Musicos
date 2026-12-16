@@ -1,10 +1,11 @@
 import { useTheme } from '@/store/theme/hook'
 import { useTVTheme } from '@/theme/tvTheme'
 import { getCachedIsTV } from '@/utils/tvMode'
+import { optimizeTVCoverUrl } from '@/utils/tvImageUrl'
 import { BorderRadius } from '@/theme'
 import { createStyle } from '@/utils/tools'
 import { type ComponentProps, type ReactNode, memo, useCallback, useEffect, useMemo, useState } from 'react'
-import { View, type ViewProps, StyleSheet, Image as FastImage } from 'react-native'
+import { Platform, View, type ViewProps, StyleSheet, Image as FastImage } from 'react-native'
 import Text from './Text'
 import { useLayout } from '@/utils/hooks'
 
@@ -16,6 +17,8 @@ export interface ImageProps extends ViewProps {
   onError?: (url: string | number) => void
   /** 图片为空或加载失败时优先展示的自定义兜底视图（供 TV 卡片与封面替代默认占位图） */
   fallback?: ReactNode
+  /** TV 端优先解码/请求的目标像素边长（默认 300px；头像/迷你图传 120~150，播放大封面传 600） */
+  preferredSize?: number
 }
 
 
@@ -64,7 +67,7 @@ const EmptyPic = memo(({ style, nativeID }: { style: ImageProps['style'], native
     : <MobileEmptyPic style={style} nativeID={nativeID} />
 ))
 
-const Image = memo(({ url, cache, resizeMode = 'cover', style, onError, nativeID, fallback }: ImageProps) => {
+const Image = memo(({ url, cache, resizeMode = 'cover', style, onError, nativeID, fallback, preferredSize = 300 }: ImageProps) => {
   const [isError, setError] = useState(false)
   const handleError = useCallback(() => {
     setError(true)
@@ -73,12 +76,21 @@ const Image = memo(({ url, cache, resizeMode = 'cover', style, onError, nativeID
   useEffect(() => {
     setError(false)
   }, [url])
-  const uri = typeof url == 'number'
-    ? FastImage.resolveAssetSource(url).uri
-    : url?.startsWith('/')
-      ? 'file://' + url
-      : url
-  const showDefault = useMemo(() => !uri || isError, [isError, uri])
+  const uri = useMemo(() => {
+    if (typeof url == 'number') return FastImage.resolveAssetSource(url).uri
+    if (!url) return null
+    if (url.startsWith('/')) return 'file://' + url
+    return getCachedIsTV() ? (optimizeTVCoverUrl(url, preferredSize) ?? url) : url
+  }, [preferredSize, url])
+  const source = useMemo(() => {
+    if (!uri) return null
+    return {
+      uri,
+      headers: defaultHeaders,
+      cache: cache === false ? 'reload' as const : 'force-cache' as const,
+    }
+  }, [cache, uri])
+  const showDefault = !source || isError
   if (showDefault) {
     if (fallback !== undefined) return <>{fallback}</>
     return <EmptyPic style={style} nativeID={nativeID} />
@@ -86,13 +98,13 @@ const Image = memo(({ url, cache, resizeMode = 'cover', style, onError, nativeID
   return (
     <FastImage
       style={style}
-      source={{
-        uri: uri!,
-        headers: defaultHeaders,
-        cache: cache === false ? 'reload' : 'force-cache',
-      }}
+      source={source}
       onError={handleError}
       resizeMode={resizeMode}
+      // Android 关键优化：RN 0.73 默认 resizeMethod="auto" 对 http/https 永不降采样，
+      // 显式 resize 让 Fresco 按控件尺寸解码 + fadeDuration=0 省掉每张图 300ms alpha 动画
+      resizeMethod={Platform.OS === 'android' ? 'resize' : 'auto'}
+      fadeDuration={Platform.OS === 'android' ? 0 : undefined}
       nativeID={nativeID}
     />
   )
@@ -100,6 +112,7 @@ const Image = memo(({ url, cache, resizeMode = 'cover', style, onError, nativeID
   return prevProps.url == nextProps.url &&
     prevProps.style == nextProps.style &&
     prevProps.nativeID == nextProps.nativeID &&
+    prevProps.preferredSize == nextProps.preferredSize &&
     prevProps.fallback === nextProps.fallback
 })
 

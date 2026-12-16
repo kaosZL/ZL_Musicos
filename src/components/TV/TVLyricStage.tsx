@@ -32,7 +32,8 @@ interface Props {
   rows: readonly DisplayLyricRow[]
   activeWordTokens: LyricWordToken[]
   enableKaraoke: boolean
-  nowPlayTimeSec: number
+  /** 流畅模式关闭逐字扫光与文字柔光阴影，仅保留 GPU 原生整列上滑推进，极致省 CPU/GPU */
+  smoothMode?: boolean
   isPlay: boolean
   playbackRate: number
   isLight: boolean
@@ -57,7 +58,7 @@ const TVLyricStage = ({
   rows,
   activeWordTokens,
   enableKaraoke,
-  nowPlayTimeSec,
+  smoothMode = false,
   isPlay,
   playbackRate,
   isLight,
@@ -154,11 +155,13 @@ const TVLyricStage = ({
 
   const plainActiveOpacity = plainActiveAnim.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] })
   const plainActiveScale = plainActiveAnim.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] })
-  const activeShadowStyle: TextStyle = {
-    textShadowColor: glowColor || palette.fallbackGlow,
-    textShadowRadius: isFullscreen ? palette.fullscreenGlowRadius : palette.splitGlowRadius,
-    textShadowOffset: { width: 0, height: palette.glowOffsetY },
-  }
+  const activeShadowStyle: TextStyle | null = smoothMode
+    ? null
+    : {
+        textShadowColor: glowColor || palette.fallbackGlow,
+        textShadowRadius: isFullscreen ? palette.fullscreenGlowRadius : palette.splitGlowRadius,
+        textShadowOffset: { width: 0, height: palette.glowOffsetY },
+      }
 
   return (
     <View pointerEvents="none" style={styles.viewport}>
@@ -189,7 +192,7 @@ const TVLyricStage = ({
             relativeOffset: item.relativeOffset,
           })
           const itemTimeMs = item.timeMs
-          const useKaraoke = enableKaraoke && item.active && activeWordTokens.length > 0 && typeof itemTimeMs === 'number'
+          const useKaraoke = !smoothMode && enableKaraoke && item.active && activeWordTokens.length > 0 && typeof itemTimeMs === 'number'
 
           const fontSize = item.active
             ? metrics.activeFontSize
@@ -229,7 +232,6 @@ const TVLyricStage = ({
                   text={item.text}
                   tokens={activeWordTokens}
                   lineStartMs={itemTimeMs}
-                  nowPlayTimeSec={nowPlayTimeSec}
                   isPlay={isPlay}
                   playbackRate={playbackRate}
                   isLight={isLight}

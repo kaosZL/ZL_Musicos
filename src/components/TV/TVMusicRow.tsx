@@ -113,7 +113,7 @@ const TVMusicRow = forwardRef<any, Props>(({
               ]}
             >
               {resolvedImage
-                ? <Image url={resolvedImage} resizeMode="cover" style={styles.artImage as ImageStyle} />
+                ? <Image url={resolvedImage} resizeMode="cover" preferredSize={150} style={styles.artImage as ImageStyle} />
                 : <TVText variant="body" color={focused ? palette.focusSurfaceAccent : palette.accentText} style={styles.artPlaceholder}>{artFallback === 'icon' ? '♪' : title.slice(0, 1)}</TVText>}
             </View>
           ) : null}

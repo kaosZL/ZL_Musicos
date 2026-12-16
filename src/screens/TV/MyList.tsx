@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import { ScrollView, View, findNodeHandle, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native'
-import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
+import TVStandaloneTabScaffold from '@/components/TV/TVStandaloneTabScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVPosterCard from '@/components/TV/TVPosterCard'
@@ -14,7 +14,7 @@ import { getPicUrl } from '@/core/music/online'
 import { getTVUserListCovers, resolvePlaylistCover, saveTVUserListCover, subscribeTVUserListCovers } from '@/core/tvListCovers'
 import { debugLog } from '@/utils/nativeModules/utils'
 import { LIST_IDS } from '@/config/constant'
-import { usePlayerMusicInfo } from '@/store/player/hook'
+import playerState from '@/store/player/state'
 import { pushTVDetailScreen, pushTVPlayerScreen, pushTVRenameScreen } from '@/navigation/navigation'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
@@ -23,6 +23,8 @@ import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { tvText } from './labels'
 import { createTVTabs, getSourceName } from './utils'
 import { computeResponsiveGridMetrics, estimateGridContainerWidth } from './tvGridLayoutLogic'
+import { TV_TAB_NETWORK_DEFER_MS } from './tvTabShellLogic'
+import { shallowEqualRecord } from './tvListScrollLogic'
 import type { TVTabPanelProps } from './tvTabShell'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
@@ -53,7 +55,6 @@ function TVMyList({
 }: TVTabPanelProps) {
   const palette = useTVTheme()
   const { width: windowWidth } = useWindowDimensions()
-  const musicInfo = usePlayerMusicInfo()
   const allLists = useMyList()
   // 「我的歌单」只展示用户自己建的（含手机导入的）列表，试听列表/我的收藏不在这里重复出现
   const userSonglists = useMemo(
@@ -93,8 +94,8 @@ function TVMyList({
       const nextCovers = Object.fromEntries(results.map(([id, , pic]) => [id, pic]))
       lastMyListCountsCache = nextCounts
       lastMyListCoversCache = nextCovers
-      setSongCounts(nextCounts)
-      setCardCovers(nextCovers)
+      setSongCounts(prev => (shallowEqualRecord(prev, nextCounts) ? prev : nextCounts))
+      setCardCovers(prev => (shallowEqualRecord(prev, nextCovers) ? prev : nextCovers))
       // 对歌单内歌曲不自带 picUrl 的平台（如部分 KW/KG 收藏歌单），静默补拉首曲真实专辑图并缓存
       for (const entry of missingOnline.slice(0, 6)) {
         void getPicUrl({ musicInfo: entry.music, listId: entry.listId, isRefresh: false, allowToggleSource: false })
@@ -113,7 +114,10 @@ function TVMyList({
           .catch(() => {})
       }
     }
-    void load()
+    // 首次挂载延后 160ms 再批量读 SQLite 歌单数组，避免 JSON.parse 与按 OK 切入首帧渲染争抢 JS 线程
+    const deferTimer = setTimeout(() => {
+      if (mounted) void load()
+    }, embedded ? TV_TAB_NETWORK_DEFER_MS : 0)
     const handleMusicUpdate = (ids: string[]) => {
       if (ids.some(id => id === LIST_IDS.LOVE || userSonglists.some(list => list.id === id))) void load()
     }
@@ -122,10 +126,11 @@ function TVMyList({
     global.state_event.on('mylistUpdated', handleListsChanged)
     return () => {
       mounted = false
+      clearTimeout(deferTimer)
       global.app_event.off('myListMusicUpdate', handleMusicUpdate)
       global.state_event.off('mylistUpdated', handleListsChanged)
     }
-  }, [userSonglists])
+  }, [embedded, userSonglists])
   // 手机端操作歌单的结果（由设置页广播），直接显示在本页
   const [importResult, setImportResult] = useState<SonglistResult | null>(() => lastSonglistResultCache)
   const firstCardFocus = useTVFocusRef()
@@ -225,7 +230,7 @@ function TVMyList({
 
   useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({
-    playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) },
+    playPause: () => { if (playerState.musicInfo.id) pushTVPlayerScreen(componentId) },
   }, componentId, { enabled: !embedded })
 
   const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
@@ -300,7 +305,7 @@ function TVMyList({
       style={styles.scroll}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.content}
-      scrollEventThrottle={16}
+      scrollEventThrottle={80}
       onScroll={(e) => { scrollYRef.current = e.nativeEvent.contentOffset.y }}
       onLayout={(e) => { viewportHRef.current = e.nativeEvent.layout.height }}
     >
@@ -412,10 +417,10 @@ function TVMyList({
   if (embedded) return contentBody
 
   return (
-    <TVAppleScaffold image={musicInfo.pic}>
+    <TVStandaloneTabScaffold>
       <TVTopTabs items={createTVTabs(componentId, 'mylist')} activeId="mylist" backComponentId={componentId} hasTVPreferredFocus nextFocusDown={firstCardFocus.getNodeHandle() ?? undefined} activeTabRef={activeTabFocus} onActiveTabReady={listRefresh} />
       {contentBody}
-    </TVAppleScaffold>
+    </TVStandaloneTabScaffold>
   )
 }
 

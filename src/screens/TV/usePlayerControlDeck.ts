@@ -64,12 +64,16 @@ export const usePlayerControlDeck = ({
   isFullscreenLyricAtMaxRef.current = isFullscreenLyricAtMax
   // ── 控制栏显隐（v1.9.24 老板拍板）：不自动隐藏——呼出后常驻，按返回键收起 ──
   const [controlsVisible, setControlsVisible] = useState(false)
+  const controlsVisibleRef = useRef(controlsVisible)
+  useEffect(() => { controlsVisibleRef.current = controlsVisible }, [controlsVisible])
   const [hideKey, setHideKey] = useState(0)
   const controlFocusCountRef = useRef(0)
   const controlFocusTimeRef = useRef(0)
   const holdFiredRef = useRef({ left: false, right: false })
 
   const revealControls = useCallback(() => {
+    if (controlsVisibleRef.current) return
+    controlsVisibleRef.current = true
     debugLog('呼出控制栏')
     setControlsVisible(true)
   }, [])
@@ -83,7 +87,6 @@ export const usePlayerControlDeck = ({
       revealControls()
     } else {
       controlFocusCountRef.current = Math.max(0, controlFocusCountRef.current - 1)
-      revealControls()
     }
   }, [revealControls])
 
@@ -227,8 +230,6 @@ export const usePlayerControlDeck = ({
 
   // ── 返回键（统一管线 z=100 屏级拦截，单处理器单优先级）：
   //    全屏工具条 > 全屏歌词 > 收起控制栏 > 交给导航返回（z=10） ──
-  const controlsVisibleRef = useRef(controlsVisible)
-  useEffect(() => { controlsVisibleRef.current = controlsVisible }, [controlsVisible])
   const fullscreenLyricsRef = useRef(fullscreenLyrics)
   useEffect(() => { fullscreenLyricsRef.current = fullscreenLyrics }, [fullscreenLyrics])
   useEffect(() => {
@@ -251,6 +252,7 @@ export const usePlayerControlDeck = ({
           debugLog('back键: 控制栏已隐藏 → 交给导航返回')
           return false
         }
+        controlsVisibleRef.current = false
         setControlsVisible(false)
         controlFocusCountRef.current = 0
         debugLog('back键: 收起控制栏')
@@ -297,8 +299,6 @@ export const usePlayerControlDeck = ({
   // ── 直控层：OK=暂停/播放（松键）、左右=切歌（松键、长按只记账防误触）──
   const canPlayRef = useRef(canPlay)
   useEffect(() => { canPlayRef.current = canPlay }, [canPlay])
-  const controlsVisibleRefForGate = useRef(controlsVisible)
-  useEffect(() => { controlsVisibleRefForGate.current = controlsVisible }, [controlsVisible])
   useEffect(() => {
     return onTVRemoteEvent(({ eventType, eventKeyAction, repeatCount }) => {
       const isSeekKey = eventType === 'left' || eventType === 'right'
@@ -318,7 +318,7 @@ export const usePlayerControlDeck = ({
         canPlay: canPlayRef.current,
         focusOnControl: controlFocusCountRef.current > 0,
         isSeekKey,
-        controlsVisible: controlsVisibleRefForGate.current,
+        controlsVisible: controlsVisibleRef.current,
         msSinceControlFocus: Date.now() - controlFocusTimeRef.current,
         isActiveScreen: isActiveTVFocusScope(componentId),
         dialogActive: isTVDialogActive(),

@@ -3,12 +3,14 @@ import {
   DEFAULT_TV_HOME_QUICK_SLOTS,
   TV_FULLSCREEN_LYRIC_SIZE_OPTIONS,
   TV_HOME_QUICK_SLOT_OPTIONS,
+  TV_PERFORMANCE_MODE_OPTIONS,
   TV_PREFERENCE_GROUPS,
   TV_STARTUP_TAB_OPTIONS,
   resolvePlayerSourceLabel,
   resolveStartupTabAction,
   resolveTVFullscreenLyricSize,
   resolveTVHomeQuickSlots,
+  resolveTVPerformanceMode,
   resolveTVStartupApiSource,
   resolveTVStartupTab,
   shouldAutoPauseOnBackground,
@@ -25,23 +27,34 @@ import {
   resolveEffectiveTVTheme,
 } from '../src/theme/tvPalette'
 
-test('偏好注册表：包含全部 11 项配置且 key 唯一无重复', () => {
+test('偏好注册表：包含全部 13 项配置且 key 唯一无重复（含默认流畅模式与电池白名单）', () => {
   const keys = TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key))
-  eq(keys.length, 11)
-  eq(new Set(keys).size, 11)
+  eq(keys.length, 13)
+  eq(new Set(keys).size, 13)
   eq(keys, [
     'tv.themeMode',
+    'tv.performanceMode',
     'tv.fullscreenLyricSize',
     'tv.showPlayerSource',
     'tv.backgroundPlay',
     'tv.showHomeQuickCards',
     'tv.homeQuickSlots',
     'tv.showTouchBackButton',
+    'tv.batteryWhitelist',
     'tv.searchSystemIme',
     'tv.startupTab',
     'tv.rememberLastSource',
     'tv.autoCheckUpdate',
   ])
+
+  // 电视端默认一律走流畅模式，仅显式选择 standard 才开启完整流光特效
+  eq(TV_PERFORMANCE_MODE_OPTIONS.map(o => o.id), ['smooth', 'standard'])
+  eq(resolveTVPerformanceMode(undefined), 'smooth')
+  eq(resolveTVPerformanceMode(null), 'smooth')
+  eq(resolveTVPerformanceMode(''), 'smooth')
+  eq(resolveTVPerformanceMode('unknown'), 'smooth')
+  eq(resolveTVPerformanceMode('smooth'), 'smooth')
+  eq(resolveTVPerformanceMode('standard'), 'standard')
 })
 
 test('首页快捷入口 4 槽位配置：非法/缺项/重复自动补齐，重复选目标自动互换不冲突', () => {

@@ -12,6 +12,7 @@ interface FocusTarget {
   id: number
   scopeId: string
   ref: FocusTargetRef | null
+  cachedHandle: number | null
   preferred: boolean
   active: boolean
   rect: FocusRect | null
@@ -36,11 +37,35 @@ export const TVFocusScopeContext = createContext('tv-root')
 /** 保活隐藏 Tab 子树开关：为 false 时对应子树内的 Focusable 自动对焦点引擎与原生聚焦隐身 */
 export const TVFocusActiveContext = createContext(true)
 const targets = new Map<number, FocusTarget>()
+/** 原生 view tag -> FocusTarget 倒排索引，让显式 nextFocus* 与 focusTVTargetByRef 保持真正 O(1) 查找 */
+const nativeHandleIndex = new Map<number, FocusTarget>()
 const focusListeners = new Map<number, FocusStateListener>()
 let activeTargetId: number | null = null
 let activeScopeId: string | null = null
+let lastProgrammaticFocusAt = 0
 let fallbackTimer: ReturnType<typeof setTimeout> | null = null
 let nextTargetId = 1
+
+const unlinkTargetHandle = (target: FocusTarget) => {
+  if (target.cachedHandle != null && nativeHandleIndex.get(target.cachedHandle) === target) {
+    nativeHandleIndex.delete(target.cachedHandle)
+  }
+  target.cachedHandle = null
+}
+
+const syncTargetHandle = (target: FocusTarget): number | null => {
+  const nextHandle = target.ref ? findNodeHandle(target.ref) : null
+  if (target.cachedHandle !== nextHandle) {
+    if (target.cachedHandle != null && nativeHandleIndex.get(target.cachedHandle) === target) {
+      nativeHandleIndex.delete(target.cachedHandle)
+    }
+    target.cachedHandle = nextHandle
+  }
+  if (nextHandle != null) {
+    nativeHandleIndex.set(nextHandle, target)
+  }
+  return nextHandle
+}
 
 const centerX = (rect: FocusRect) => rect.x + rect.width / 2
 const centerY = (rect: FocusRect) => rect.y + rect.height / 2
@@ -56,8 +81,11 @@ const isVisibleRect = (rect: FocusRect | null): rect is FocusRect => {
 }
 
 const requestNativeFocus = (target: FocusTarget) => {
-  const tag = target.ref ? findNodeHandle(target.ref) : null
-  if (tag) requestTVFocus(tag)
+  const tag = getNativeHandle(target)
+  if (tag) {
+    requestTVFocus(tag)
+    return
+  }
   target.ref?.focus?.()
 }
 
@@ -76,6 +104,7 @@ export const blurActiveTVTarget = clearActiveTarget
 const setActiveTarget = (target: FocusTarget) => {
   if (activeTargetId && activeTargetId !== target.id) emitFocusState(activeTargetId, false)
   activeTargetId = target.id
+  lastProgrammaticFocusAt = Date.now()
   emitFocusState(target.id, true)
   requestNativeFocus(target)
 }
@@ -86,10 +115,18 @@ const getScopedTargets = () => {
 }
 
 const findScopedTargetByHandle = (handle: number): FocusTarget | null => {
+  const indexed = nativeHandleIndex.get(handle)
+  if (indexed) {
+    if (indexed.active && (!activeScopeId || indexed.scopeId === activeScopeId)) {
+      const actual = syncTargetHandle(indexed)
+      if (actual === handle) return indexed
+    }
+  }
   for (const target of targets.values()) {
     if (!target.active) continue
     if (activeScopeId && target.scopeId !== activeScopeId) continue
-    if (getNativeHandle(target) === handle) return target
+    if (target.cachedHandle != null && target.cachedHandle !== handle) continue
+    if (syncTargetHandle(target) === handle) return target
   }
   return null
 }
@@ -132,7 +169,14 @@ const getActiveTarget = (measured: FocusTarget[]) => {
   return measured.find(target => target.preferred) ?? measured[0] ?? null
 }
 
-const getNativeHandle = (target: FocusTarget) => target.ref ? findNodeHandle(target.ref) : null
+const getNativeHandle = (target: FocusTarget) => {
+  if (!target.ref) {
+    if (target.cachedHandle != null) unlinkTargetHandle(target)
+    return null
+  }
+  if (target.cachedHandle != null) return target.cachedHandle
+  return syncTargetHandle(target)
+}
 
 const getExplicitNextFocusHandle = (target: FocusTarget, direction: Direction) => {
   switch (direction) {
@@ -245,7 +289,9 @@ export const isTVTargetRefFocused = (ref: FocusTargetRef | null): boolean => {
 
 export const registerTVFocusTarget = (scopeId: string, ref: FocusTargetRef | null, preferred: boolean, onPress?: () => void, active = true) => {
   const id = nextTargetId++
-  targets.set(id, { id, scopeId, ref, preferred, active, rect: null, onPress })
+  const target: FocusTarget = { id, scopeId, ref, cachedHandle: null, preferred, active, rect: null, onPress }
+  targets.set(id, target)
+  syncTargetHandle(target)
 
   if (active && preferred && (!activeScopeId || activeScopeId === scopeId)) scheduleTVInitialFocus()
 
@@ -255,8 +301,12 @@ export const registerTVFocusTarget = (scopeId: string, ref: FocusTargetRef | nul
 export const updateTVFocusTarget = (id: number, patch: Partial<Omit<FocusTarget, 'id'>>) => {
   const target = targets.get(id)
   if (!target) return
+  const prevRef = target.ref
   const nextActive = patch.active ?? target.active
-  targets.set(id, { ...target, ...patch, active: nextActive })
+  Object.assign(target, patch, { active: nextActive })
+  if (target.ref !== prevRef || target.cachedHandle == null) {
+    syncTargetHandle(target)
+  }
   if (!nextActive && activeTargetId === id) {
     emitFocusState(id, false)
     activeTargetId = null
@@ -265,15 +315,34 @@ export const updateTVFocusTarget = (id: number, patch: Partial<Omit<FocusTarget,
 
 export const unregisterTVFocusTarget = (id: number) => {
   if (activeTargetId === id) emitFocusState(id, false)
+  const target = targets.get(id)
+  if (target) unlinkTargetHandle(target)
   focusListeners.delete(id)
   targets.delete(id)
   if (activeTargetId === id) activeTargetId = null
 }
 
-export const notifyTVTargetFocused = (id: number) => {
+// 慢速 Android TV 上 requestTVFocus 的异步 onFocus 回声可能在 50~180ms 后才跨桥回到 JS；
+// 此时若用户已连续按下方向键切到下一个目标，旧回声不得把焦点倒拽回去
+const STALE_NATIVE_FOCUS_ECHO_MS = 250
+
+export const notifyTVTargetFocused = (id: number): boolean => {
+  if (activeTargetId === id) return true
+  if (activeTargetId !== null && Date.now() - lastProgrammaticFocusAt < STALE_NATIVE_FOCUS_ECHO_MS) {
+    return false
+  }
   if (activeTargetId && activeTargetId !== id) emitFocusState(activeTargetId, false)
   activeTargetId = id
   emitFocusState(id, true)
+  return true
+}
+
+/** 拦截快速往返按键时旧 requestTVFocus 延迟回传的 onBlur 回声，避免刚切回的当前目标焦点框闪灭 */
+export const notifyTVTargetBlurred = (id: number): boolean => {
+  if (activeTargetId === id && Date.now() - lastProgrammaticFocusAt < STALE_NATIVE_FOCUS_ECHO_MS) {
+    return false
+  }
+  return true
 }
 
 export const subscribeTVTargetFocusState = (id: number, listener: FocusStateListener) => {
@@ -334,20 +403,49 @@ export const scheduleTVInitialFocus = () => {
 let moveInFlight = false
 let queuedMoveDirection: Direction | null = null
 
+/**
+ * 同步零定时器 O(1) 显式邻居快路径：
+ * 命中显式 nextFocus* 或自锁边界时直接返回 boolean，完全跳过 async Promise.race 与 650ms 原生 Timing 定时器创建；
+ * 返回 null 表示需要走异步 measureTargets 空间回退。
+ */
+const tryMoveTVFocusSync = (direction: Direction): boolean | null => {
+  const currentActive = activeTargetId ? targets.get(activeTargetId) ?? null : null
+  if (!currentActive?.active || (activeScopeId && currentActive.scopeId !== activeScopeId)) {
+    return null
+  }
+  const explicitHandle = getExplicitNextFocusHandle(currentActive, direction)
+  if (!explicitHandle) return null
+  if (explicitHandle === getNativeHandle(currentActive)) return false
+  const directTarget = findScopedTargetByHandle(explicitHandle)
+  if (directTarget?.ref) {
+    setActiveTarget(directTarget)
+    return true
+  }
+  return null
+}
+
 export const moveTVFocus = async(direction: Direction): Promise<boolean> => {
+  if (!moveInFlight) {
+    const syncResult = tryMoveTVFocusSync(direction)
+    if (syncResult !== null) return syncResult
+  }
   if (moveInFlight) {
     queuedMoveDirection = direction
     return false
   }
   moveInFlight = true
+  let watchdogTimer: ReturnType<typeof setTimeout> | null = null
   try {
     // 总看门狗：即便某个环节意外挂起（measure 超时之外的路径），moveInFlight 也必须
     // 在有限时间内复位，否则一次卡顿就演变成「焦点永久死锁、重启才能恢复」
     return await Promise.race([
       moveTVFocusInner(direction),
-      new Promise<boolean>(resolve => setTimeout(() => { resolve(false) }, 650)),
+      new Promise<boolean>(resolve => {
+        watchdogTimer = setTimeout(() => { resolve(false) }, 650)
+      }),
     ])
   } finally {
+    if (watchdogTimer) clearTimeout(watchdogTimer)
     // eslint-disable-next-line require-atomic-updates
     moveInFlight = false
     if (queuedMoveDirection) {
@@ -359,22 +457,8 @@ export const moveTVFocus = async(direction: Direction): Promise<boolean> => {
 }
 
 const moveTVFocusInner = async(direction: Direction) => {
-  // O(1) 显式邻居快路径（v1.9.34 根治真机顶栏切换卡数秒）：
-  // 顶栏 Tab 与绝大多数按钮均已声明显式 nextFocusUp/Down/Left/Right；
-  // 优先同步直查已注册的显式邻居，跳过对全屏 50+ 节点的 measureInWindow 跨桥测量往返，
-  // 杜绝任意一个刚挂载/卸载的卡片无回调触发 900ms 全队列超时阻塞。
-  const currentActive = activeTargetId ? targets.get(activeTargetId) ?? null : null
-  if (currentActive?.active && (!activeScopeId || currentActive.scopeId === activeScopeId)) {
-    const explicitHandle = getExplicitNextFocusHandle(currentActive, direction)
-    if (explicitHandle) {
-      if (explicitHandle === getNativeHandle(currentActive)) return false
-      const directTarget = findScopedTargetByHandle(explicitHandle)
-      if (directTarget?.ref) {
-        setActiveTarget(directTarget)
-        return true
-      }
-    }
-  }
+  const syncResult = tryMoveTVFocusSync(direction)
+  if (syncResult !== null) return syncResult
 
   const measured = await measureTargets()
   const active = getActiveTarget(measured)

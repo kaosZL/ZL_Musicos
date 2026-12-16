@@ -1,22 +1,14 @@
 import type { TVStartupTab } from './tvPreferences'
 
 /**
- * 顶栏横向移动聚焦自动切页延迟（毫秒）：
- * - 已访问过并处于保活缓存的 Tab：0ms 一帧切换（纯原生 View 显隐，零重建开销）；
- * - 尚未访问过的重页面首次挂载：留 110ms 掠过合并窗口，连续快按 ←/→ 跨多栏时不白挂载中间 Tab。
+ * 顶栏焦点移动是否自动切换下方页面：
+ * 关闭（false）——低端电视上连续按 ←/→ 经过多个栏目时，若自动挂载/卸载重页面会严重卡顿；
+ * 改为仅移动顶栏高亮焦点框，用户按下 OK 键（或触屏点击）后再正式切换显示对应界面。
  */
-export const TV_TAB_FOCUS_DEBOUNCE_MS = 0
+export const TV_TAB_AUTO_SWITCH_ON_FOCUS = false
 
-/** 首次挂载未访问 Tab 时的掠过合并窗口（毫秒）；按 OK / ↓ 立即 0ms 冲刷 */
-export const TV_TAB_UNVISITED_MOUNT_DELAY_MS = 110
-
-/** 重联网页面（如音乐馆）在顶栏瞬切挂载后的首次在线请求延后窗口（毫秒） */
+/** 重联网页面（如音乐馆）在按 OK 切换挂载后的首次在线请求延后窗口（毫秒），避免网络解析与首帧渲染争抢 CPU */
 export const TV_TAB_NETWORK_DEFER_MS = 160
-
-/** 根据目标 Tab 是否已保活挂载，决定顶栏聚焦自动切换的延迟毫秒数 */
-export const resolveTVTabSwitchDelayMs = (alreadyMounted: boolean): number => (
-  alreadyMounted ? TV_TAB_FOCUS_DEBOUNCE_MS : TV_TAB_UNVISITED_MOUNT_DELAY_MS
-)
 
 export type TVShellBackAction =
   | { type: 'focusTopBar' }
@@ -63,20 +55,57 @@ export const resolveTVTopBarPressAction = (params: {
 }
 
 export type TVTopBarDownAction =
-  | { type: 'flushAndFocusContent', targetTab: TVStartupTab }
   | { type: 'normalDown' }
 
 /**
- * 防抖窗口早按 ↓ 守卫：
- * 用户按 → 移到新 Tab 后不足 140ms 立刻按 ↓ 时，旧 Tab 尚未卸载、新 Tab 尚未挂载；
- * 此时直接刷掉防抖并切入目标 Tab + 落焦新 Tab 首焦点，绝不踩进即将卸载的旧页面造成焦点悬空。
+ * 顶栏按 ↓ 动作：
+ * 严格遵守「按 OK 键再切换界面」契约——即使焦点停在尚未切换的其他 Tab 上，
+ * 按 ↓ 也不会静默切页，而是直接向下进入当前正在显示的页面内容区。
  */
-export const resolveTVTopBarDownAction = (params: {
+export const resolveTVTopBarDownAction = (_params?: {
   activeTab: TVStartupTab
   focusedTabId: TVStartupTab | null
-}): TVTopBarDownAction => {
-  if (params.focusedTabId && params.focusedTabId !== params.activeTab) {
-    return { type: 'flushAndFocusContent', targetTab: params.focusedTabId }
+}): TVTopBarDownAction => ({ type: 'normalDown' })
+
+const ALL_STARTUP_TABS: readonly TVStartupTab[] = [
+  'home',
+  'new',
+  'mylist',
+  'search',
+  'preferences',
+  'settings',
+]
+
+/**
+ * 计算切 Tab 后的挂载状态表：
+ * - 标准模式（smoothMode = false）：保留所有已访问过的 Tab 在内存中，回切 0ms 瞬显；
+ * - 流畅模式（smoothMode = true，电视默认）：常驻保留「推荐」主 Tab（若已挂载）+ 当前目标 Tab，
+ *   自动卸载其余隐藏重页面（如 80 位歌手/歌单网格），防止 1.5~2GB 内存电视累积多页原生视图与位图触发 OOM/卡顿。
+ */
+export const resolveNextMountedTabs = (params: {
+  prev: Record<TVStartupTab, boolean>
+  nextTab: TVStartupTab
+  smoothMode: boolean
+}): Record<TVStartupTab, boolean> => {
+  const { prev, nextTab, smoothMode } = params
+  if (!smoothMode) {
+    if (prev[nextTab]) return prev
+    return { ...prev, [nextTab]: true }
   }
-  return { type: 'normalDown' }
+  const keepHome = prev.home || nextTab === 'home'
+  let changed = false
+  const next: Record<TVStartupTab, boolean> = {
+    home: false,
+    new: false,
+    mylist: false,
+    search: false,
+    preferences: false,
+    settings: false,
+  }
+  for (const tab of ALL_STARTUP_TABS) {
+    const shouldMount = tab === nextTab || (tab === 'home' && keepHome)
+    next[tab] = shouldMount
+    if (Boolean(prev[tab]) !== shouldMount) changed = true
+  }
+  return changed ? next : prev
 }

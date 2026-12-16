@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { FlatList, Pressable, Text, View, type TextStyle, type ViewStyle } from 'react-native'
 import { onTVRemoteEvent, setImePassthrough } from '@/utils/nativeModules/utils'
 import { isActiveTVFocusScope, setTVDialogActive } from './tvFocusManager'
@@ -7,7 +7,7 @@ import { isTVDialogVisible } from './TVDialog'
 import { isTVPactModalVisible } from './TVPactModal'
 import TVText from './TVText'
 import { tvFont, tvSize } from '@/theme/tv'
-import { useTVTheme } from '@/theme/tvTheme'
+import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 import { getMusicSubtitle, getSourceName } from '@/screens/TV/utils'
 
 interface Props {
@@ -30,6 +30,79 @@ const ROW_HEIGHT = tvSize(64)
 const ROW_GAP = tvSize(6)
 const ROW_STRIDE = ROW_HEIGHT + ROW_GAP
 const LONG_PRESS_FALLBACK_MS = 550
+
+interface QueueDrawerRowProps {
+  item: LX.Music.MusicInfo
+  index: number
+  focused: boolean
+  isPlaying: boolean
+  palette: TVPalette
+  onPlayIndex: (index: number) => void
+  onManageItem: (item: LX.Music.MusicInfo, index: number) => void
+}
+
+/** 独立 memo 行组件：抽屉上下移动焦点时仅重绘离开/进入的那 2 行，其余可见行直接跳过 diff */
+const QueueDrawerRow = memo(({
+  item,
+  index,
+  focused,
+  isPlaying,
+  palette,
+  onPlayIndex,
+  onManageItem,
+}: QueueDrawerRowProps) => {
+  const titleColor = focused
+    ? palette.focusSurfaceText
+    : (isPlaying ? palette.accentText : palette.text)
+  const subColor = focused ? palette.focusSurfaceSubtext : palette.subtext
+  const metaColor = focused
+    ? palette.focusSurfaceSubtext
+    : (isPlaying ? palette.accentText : palette.dimText)
+  const handlePress = useCallback(() => { onPlayIndex(index) }, [index, onPlayIndex])
+  const handleLongPress = useCallback(() => { onManageItem(item, index) }, [index, item, onManageItem])
+
+  return (
+    <Pressable
+      onPress={handlePress}
+      onLongPress={handleLongPress}
+      style={[
+        styles.row,
+        { backgroundColor: palette.cardBg, borderColor: 'transparent' },
+        isPlaying ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
+        focused ? { backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder } : null,
+      ]}
+    >
+      <View style={styles.indexCol}>
+        <Text
+          style={[
+            styles.indexText,
+            { color: focused ? palette.focusSurfaceAccent : (isPlaying ? palette.accentText : palette.dimText) },
+            isPlaying || focused ? styles.indexTextBold : null,
+          ]}
+          numberOfLines={1}
+        >
+          {isPlaying ? '▶' : String(index + 1).padStart(2, '0')}
+        </Text>
+      </View>
+      <View style={styles.infoCol}>
+        <TVText
+          variant="body"
+          color={titleColor}
+          style={[styles.songTitle, isPlaying || focused ? styles.songTitleBold : null]}
+          numberOfLines={1}
+        >
+          {item.name || '未知歌曲'}
+        </TVText>
+        <TVText variant="caption" color={subColor} style={styles.songSub} numberOfLines={1}>
+          {getMusicSubtitle(item)}
+        </TVText>
+      </View>
+      <Text style={[styles.metaText, { color: metaColor }]} numberOfLines={1}>
+        {isPlaying ? '播放中' : (item.interval ? item.interval : getSourceName(item.source))}
+      </Text>
+    </Pressable>
+  )
+})
 
 /**
  * 播放页右侧毛玻璃「播放列表」抽屉（方案 C）：
@@ -380,7 +453,11 @@ const TVPlayerQueueDrawer = ({
             keyExtractor={(item, index) => `${item.id}_${index}`}
             getItemLayout={(_, index) => ({ length: ROW_STRIDE, offset: ROW_STRIDE * index, index })}
             showsVerticalScrollIndicator={queue.length > 7}
-            scrollEventThrottle={16}
+            scrollEventThrottle={80}
+            initialNumToRender={10}
+            maxToRenderPerBatch={8}
+            windowSize={5}
+            updateCellsBatchingPeriod={50}
             onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
             contentContainerStyle={styles.listContent}
             extraData={`${zone}_${rowIdx}_${currentMusicId ?? ''}`}
@@ -390,58 +467,17 @@ const TVPlayerQueueDrawer = ({
                 <TVText variant="caption" color={palette.dimText}>去推荐、音乐馆或搜索页挑首歌开始播放吧</TVText>
               </View>
             )}
-            renderItem={({ item, index }) => {
-              const focused = zone === 'list' && rowIdx === index
-              const isPlaying = !!currentMusicId && item.id === currentMusicId
-              const titleColor = focused
-                ? palette.focusSurfaceText
-                : (isPlaying ? palette.accentText : palette.text)
-              const subColor = focused ? palette.focusSurfaceSubtext : palette.subtext
-              const metaColor = focused
-                ? palette.focusSurfaceSubtext
-                : (isPlaying ? palette.accentText : palette.dimText)
-              return (
-                <Pressable
-                  onPress={() => { onPlayIndex(index) }}
-                  onLongPress={() => { onManageItem(item, index) }}
-                  style={[
-                    styles.row,
-                    { backgroundColor: palette.cardBg, borderColor: 'transparent' },
-                    isPlaying ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
-                    focused ? { backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder } : null,
-                  ]}
-                >
-                  <View style={styles.indexCol}>
-                    <Text
-                      style={[
-                        styles.indexText,
-                        { color: focused ? palette.focusSurfaceAccent : (isPlaying ? palette.accentText : palette.dimText) },
-                        isPlaying || focused ? styles.indexTextBold : null,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {isPlaying ? '▶' : String(index + 1).padStart(2, '0')}
-                    </Text>
-                  </View>
-                  <View style={styles.infoCol}>
-                    <TVText
-                      variant="body"
-                      color={titleColor}
-                      style={[styles.songTitle, isPlaying || focused ? styles.songTitleBold : null]}
-                      numberOfLines={1}
-                    >
-                      {item.name || '未知歌曲'}
-                    </TVText>
-                    <TVText variant="caption" color={subColor} style={styles.songSub} numberOfLines={1}>
-                      {getMusicSubtitle(item)}
-                    </TVText>
-                  </View>
-                  <Text style={[styles.metaText, { color: metaColor }]} numberOfLines={1}>
-                    {isPlaying ? '播放中' : (item.interval ? item.interval : getSourceName(item.source))}
-                  </Text>
-                </Pressable>
-              )
-            }}
+            renderItem={({ item, index }) => (
+              <QueueDrawerRow
+                item={item}
+                index={index}
+                focused={zone === 'list' && rowIdx === index}
+                isPlaying={Boolean(currentMusicId && item.id === currentMusicId)}
+                palette={palette}
+                onPlayIndex={onPlayIndex}
+                onManageItem={onManageItem}
+              />
+            )}
           />
         </View>
       </View>

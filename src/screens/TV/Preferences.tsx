@@ -1,6 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, type ComponentRef } from 'react'
-import { ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
-import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
+import { AppState, ScrollView, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
+import TVStandaloneTabScaffold from '@/components/TV/TVStandaloneTabScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
@@ -10,6 +10,7 @@ import Focusable from '@/components/TV/Focusable'
 import { tvFont, tvSize } from '@/theme/tv'
 import {
   TV_THEME_MODE_OPTIONS,
+  useTVPerformanceMode,
   useTVTheme,
   useTVThemeMode,
   type TVPalette,
@@ -17,12 +18,17 @@ import {
 } from '@/theme/tvTheme'
 import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
-import { usePlayerMusicInfo } from '@/store/player/hook'
+import playerState from '@/store/player/state'
 import { pushTVPlayerScreen } from '@/navigation/navigation'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
-import { debugLog, syncBootSplashPrefs } from '@/utils/nativeModules/utils'
+import {
+  debugLog,
+  isIgnoringBatteryOptimization,
+  requestIgnoreBatteryOptimization,
+  syncBootSplashPrefs,
+} from '@/utils/nativeModules/utils'
 import { createTVTabs } from './utils'
 import { tvText } from './labels'
 import type { TVTabPanelProps } from './tvTabShell'
@@ -34,11 +40,13 @@ import {
   resolveTVStartupTab,
   TV_FULLSCREEN_LYRIC_SIZE_OPTIONS,
   TV_HOME_QUICK_SLOT_OPTIONS,
+  TV_PERFORMANCE_MODE_OPTIONS,
   TV_PREFERENCE_GROUPS,
   TV_STARTUP_TAB_OPTIONS,
   updateTVHomeQuickSlot,
   type TVFullscreenLyricSize,
   type TVHomeQuickSlotId,
+  type TVPerformanceMode,
   type TVPreferenceItem,
   type TVPreferenceKey,
   type TVStartupTab,
@@ -46,7 +54,7 @@ import {
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
-type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.startupTab' | 'tv.fullscreenLyricSize' | 'tv.homeQuickSlots'>
+type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.performanceMode' | 'tv.startupTab' | 'tv.fullscreenLyricSize' | 'tv.homeQuickSlots' | 'tv.batteryWhitelist'>
 
 interface SwitchRowProps {
   groupId: string
@@ -143,8 +151,12 @@ function TVPreferences({
 }: TVTabPanelProps) {
   const palette = useTVTheme()
   const themeMode = useTVThemeMode()
+  const performanceMode = useTVPerformanceMode()
   const initialThemeModeRef = useRef<TVThemeMode>(themeMode)
-  const musicInfo = usePlayerMusicInfo()
+  const [batteryIgnoring, setBatteryIgnoring] = useState<boolean | null>(null)
+  const [batteryRequesting, setBatteryRequesting] = useState(false)
+  const batteryBusyRef = useRef(false)
+  const mountedRef = useRef(true)
   const showPlayerSource = useSettingValue('tv.showPlayerSource')
   const backgroundPlay = useSettingValue('tv.backgroundPlay')
   const showHomeQuickCards = useSettingValue('tv.showHomeQuickCards')
@@ -191,6 +203,8 @@ function TVPreferences({
   const notifiedNodes = useRef<FocusRefMap>({})
   const themePillRefs = useRef<Record<TVThemeMode, FocusNode>>({ dark: null, light: null, system: null })
   const notifiedThemePills = useRef<Record<TVThemeMode, FocusNode>>({ dark: null, light: null, system: null })
+  const perfPillRefs = useRef<Record<TVPerformanceMode, FocusNode>>({ smooth: null, standard: null })
+  const notifiedPerfPills = useRef<Record<TVPerformanceMode, FocusNode>>({ smooth: null, standard: null })
   const startupPillRefs = useRef<Record<TVStartupTab, FocusNode>>({
     home: null,
     new: null,
@@ -233,6 +247,7 @@ function TVPreferences({
     return node ? findNodeHandle(node) : null
   }
   const getThemePillHandle = (mode: TVThemeMode) => (themePillRefs.current[mode] ? findNodeHandle(themePillRefs.current[mode]) : null)
+  const getPerfPillHandle = (mode: TVPerformanceMode) => (perfPillRefs.current[mode] ? findNodeHandle(perfPillRefs.current[mode]) : null)
   const getStartupPillHandle = (tab: TVStartupTab) => (startupPillRefs.current[tab] ? findNodeHandle(startupPillRefs.current[tab]) : null)
   const getLyricSizePillHandle = (size: TVFullscreenLyricSize) => (lyricSizePillRefs.current[size] ? findNodeHandle(lyricSizePillRefs.current[size]) : null)
   const getQuickSlotPillHandle = (index: number) => (quickSlotPillRefs.current[index] ? findNodeHandle(quickSlotPillRefs.current[index]) : null)
@@ -240,6 +255,9 @@ function TVPreferences({
     if (!key) return null
     if (key === 'tv.themeMode') {
       return getThemePillHandle(themeMode) ?? getThemePillHandle('dark')
+    }
+    if (key === 'tv.performanceMode') {
+      return getPerfPillHandle(performanceMode) ?? getPerfPillHandle('smooth')
     }
     if (key === 'tv.fullscreenLyricSize') {
       return getLyricSizePillHandle(fullscreenLyricSize) ?? getLyricSizePillHandle('standard')
@@ -255,8 +273,33 @@ function TVPreferences({
 
   useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({
-    playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) },
+    playPause: () => { if (playerState.musicInfo.id) pushTVPlayerScreen(componentId) },
   }, componentId, { enabled: !embedded })
+
+  const refreshBatteryStatus = useCallback(async() => {
+    try {
+      const ignored = await isIgnoringBatteryOptimization()
+      if (mountedRef.current) setBatteryIgnoring(ignored)
+    } catch {
+      if (mountedRef.current) setBatteryIgnoring(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    mountedRef.current = true
+    void refreshBatteryStatus()
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') void refreshBatteryStatus()
+    })
+    return () => {
+      mountedRef.current = false
+      sub.remove()
+    }
+  }, [refreshBatteryStatus])
+
+  useEffect(() => {
+    if (tabActive) void refreshBatteryStatus()
+  }, [refreshBatteryStatus, tabActive])
 
   const primaryFocusCbRef = useRef(onPrimaryFocusNodeChange)
   primaryFocusCbRef.current = onPrimaryFocusNodeChange
@@ -276,15 +319,72 @@ function TVPreferences({
     return () => { onRegisterScrollTop(null) }
   }, [onRegisterScrollTop, tabActive])
 
+  const handleRequestBatteryWhitelist = useCallback(async() => {
+    if (batteryBusyRef.current) return
+    batteryBusyRef.current = true
+    try {
+      const already = await isIgnoringBatteryOptimization()
+      if (already) {
+        if (mountedRef.current) setBatteryIgnoring(true)
+        showTVToast('ZL-Music 已在系统电池白名单中，后台播放受保护', { tone: 'success' })
+        return
+      }
+      if (mountedRef.current) setBatteryRequesting(true)
+      const granted = await requestIgnoreBatteryOptimization()
+      const finalStatus = granted || await isIgnoringBatteryOptimization()
+      if (mountedRef.current) setBatteryIgnoring(finalStatus)
+      debugLog(`[偏好] 忽略电池优化申请结果: ${finalStatus ? '已加入' : '未授予/不支持'}`)
+      if (finalStatus) {
+        showTVToast('已加入系统电池优化白名单，车机与后台播放更稳定', { tone: 'success' })
+      } else {
+        showTVToast('未完成白名单授权（部分电视/车机需在系统设置中手动放行后台）', { tone: 'warn' })
+      }
+    } catch {
+      showTVToast('当前设备暂不支持自动跳转电池优化设置', { tone: 'warn' })
+    } finally {
+      batteryBusyRef.current = false
+      if (mountedRef.current) setBatteryRequesting(false)
+    }
+  }, [])
+
   const handleToggle = useCallback((item: TVPreferenceItem, next: boolean) => {
-    if (item.key === 'tv.themeMode' || item.key === 'tv.startupTab' || item.key === 'tv.fullscreenLyricSize' || item.key === 'tv.homeQuickSlots') return
+    if (
+      item.key === 'tv.themeMode' ||
+      item.key === 'tv.performanceMode' ||
+      item.key === 'tv.startupTab' ||
+      item.key === 'tv.fullscreenLyricSize' ||
+      item.key === 'tv.homeQuickSlots' ||
+      item.key === 'tv.batteryWhitelist'
+    ) return
     const patch: Partial<LX.AppSetting> = { [item.key]: next }
     updateSetting(patch)
     debugLog(`[偏好] ${item.title}: ${next ? '开启' : '关闭'}`)
     if (item.key === 'tv.showHomeQuickCards') {
       showTVToast(next ? '已开启首页快捷入口卡片' : '已隐藏首页快捷入口卡片')
+      return
     }
-  }, [])
+    // Issue #36：开启车机/平板触屏模式或后台继续播放时，若尚未加入电池白名单则友好引导授权
+    if (next && (item.key === 'tv.showTouchBackButton' || item.key === 'tv.backgroundPlay')) {
+      void isIgnoringBatteryOptimization().then(ignored => {
+        if (!mountedRef.current) return
+        setBatteryIgnoring(ignored)
+        if (ignored) return
+        showTVDialog({
+          title: '建议开启电池优化白名单',
+          message: '为防止车机或电视系统在切到后台（如导航、桌面）后自动清理播放进程，建议将 ZL-Music 加入系统电池白名单。',
+          buttons: [
+            { label: '稍后再说', tone: 'dark' },
+            {
+              label: '立即申请',
+              tone: 'primary',
+              autoFocus: true,
+              onPress: () => { void handleRequestBatteryWhitelist() },
+            },
+          ],
+        })
+      }).catch(() => { })
+    }
+  }, [handleRequestBatteryWhitelist])
 
   const handleOpenQuickSlotPicker = useCallback((slotIndex: number) => {
     const currentId = homeQuickSlots[slotIndex]
@@ -331,6 +431,17 @@ function TVPreferences({
     })
     syncBootSplashPrefs(true, nextMode, nextMode === 'light')
     debugLog(`[偏好] 全局界面主题: ${nextMode}`)
+  }, [])
+
+  const handleSelectPerformanceMode = useCallback((nextMode: TVPerformanceMode) => {
+    updateSetting({ 'tv.performanceMode': nextMode })
+    showTVToast(
+      nextMode === 'smooth'
+        ? '已切换为流畅模式（低占用高跟手，推荐电视使用）'
+        : '已开启标准流光特效（动态背景与逐字歌词）',
+      { tone: 'success' },
+    )
+    debugLog(`[偏好] 画面性能模式: ${nextMode}`)
   }, [])
 
   const handleSelectFullscreenLyricSize = useCallback((nextSize: TVFullscreenLyricSize) => {
@@ -388,44 +499,98 @@ function TVPreferences({
     return callback
   }
 
-  const bindThemePillRef = (mode: TVThemeMode) => (node: FocusNode) => {
-    themePillRefs.current[mode] = node
-    if (!node) return
-    if (mode === themeMode || (!themePillRefs.current[themeMode] && mode === 'dark')) {
-      primaryFocusCbRef.current?.(node)
-    }
-    if (notifiedThemePills.current[mode] !== node) {
-      notifiedThemePills.current[mode] = node
-      queueFocusRefresh()
-    }
-  }
+  const pillRefCallbacks = useRef<Record<string, (node: FocusNode) => void>>({})
+  const themeModeRef = useRef(themeMode)
+  themeModeRef.current = themeMode
 
-  const bindStartupPillRef = (tab: TVStartupTab) => (node: FocusNode) => {
-    startupPillRefs.current[tab] = node
-    if (!node) return
-    if (notifiedStartupPills.current[tab] !== node) {
-      notifiedStartupPills.current[tab] = node
-      queueFocusRefresh()
+  const bindThemePillRef = useCallback((mode: TVThemeMode) => {
+    const key = `theme_${mode}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        themePillRefs.current[mode] = node
+        if (!node) return
+        const curMode = themeModeRef.current
+        if (mode === curMode || (!themePillRefs.current[curMode] && mode === 'dark')) {
+          primaryFocusCbRef.current?.(node)
+        }
+        if (notifiedThemePills.current[mode] !== node) {
+          notifiedThemePills.current[mode] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
     }
-  }
+    return cb
+  }, [queueFocusRefresh])
 
-  const bindLyricSizePillRef = (size: TVFullscreenLyricSize) => (node: FocusNode) => {
-    lyricSizePillRefs.current[size] = node
-    if (!node) return
-    if (notifiedLyricSizePills.current[size] !== node) {
-      notifiedLyricSizePills.current[size] = node
-      queueFocusRefresh()
+  const bindPerfPillRef = useCallback((mode: TVPerformanceMode) => {
+    const key = `perf_${mode}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        perfPillRefs.current[mode] = node
+        if (!node) return
+        if (notifiedPerfPills.current[mode] !== node) {
+          notifiedPerfPills.current[mode] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
     }
-  }
+    return cb
+  }, [queueFocusRefresh])
 
-  const bindQuickSlotPillRef = (slotIndex: number) => (node: FocusNode) => {
-    quickSlotPillRefs.current[slotIndex] = node
-    if (!node) return
-    if (notifiedQuickSlotPills.current[slotIndex] !== node) {
-      notifiedQuickSlotPills.current[slotIndex] = node
-      queueFocusRefresh()
+  const bindStartupPillRef = useCallback((tab: TVStartupTab) => {
+    const key = `startup_${tab}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        startupPillRefs.current[tab] = node
+        if (!node) return
+        if (notifiedStartupPills.current[tab] !== node) {
+          notifiedStartupPills.current[tab] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
     }
-  }
+    return cb
+  }, [queueFocusRefresh])
+
+  const bindLyricSizePillRef = useCallback((size: TVFullscreenLyricSize) => {
+    const key = `lyric_${size}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        lyricSizePillRefs.current[size] = node
+        if (!node) return
+        if (notifiedLyricSizePills.current[size] !== node) {
+          notifiedLyricSizePills.current[size] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
+    }
+    return cb
+  }, [queueFocusRefresh])
+
+  const bindQuickSlotPillRef = useCallback((slotIndex: number) => {
+    const key = `quick_${slotIndex}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        quickSlotPillRefs.current[slotIndex] = node
+        if (!node) return
+        if (notifiedQuickSlotPills.current[slotIndex] !== node) {
+          notifiedQuickSlotPills.current[slotIndex] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
+    }
+    return cb
+  }, [queueFocusRefresh])
 
   const firstRowDownHandle = getThemePillHandle(themeMode) ?? getThemePillHandle('dark') ?? undefined
   const activeSystemHint = themeMode === 'system'
@@ -438,7 +603,7 @@ function TVPreferences({
       style={styles.scroll}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.scrollContent}
-      scrollEventThrottle={16}
+      scrollEventThrottle={80}
       onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
       onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
     >
@@ -538,6 +703,150 @@ function TVPreferences({
                             )
                           })}
                         </View>
+                      </View>
+                    )
+                  }
+
+                  if (item.key === 'tv.performanceMode') {
+                    const downHandle = getItemHandle(nextKey) ?? undefined
+                    const upHandle = isFirst ? (getActiveTabHandle() ?? undefined) : (getItemHandle(prevKey) ?? undefined)
+                    return (
+                      <View
+                        key={item.key}
+                        style={[
+                          styles.row,
+                          styles.themeRow,
+                          { backgroundColor: palette.cardBg, borderColor: palette.border },
+                        ]}
+                        onLayout={event => {
+                          itemBoxRef.current[item.key] = {
+                            y: event.nativeEvent.layout.y,
+                            height: event.nativeEvent.layout.height,
+                          }
+                        }}
+                      >
+                        <View style={styles.rowBody}>
+                          <TVText variant="cardTitle" color={palette.text} numberOfLines={1}>{item.title}</TVText>
+                          <TVText variant="caption" color={palette.subtext} style={styles.rowDesc} numberOfLines={2}>
+                            {item.desc}
+                          </TVText>
+                        </View>
+                        <View style={[styles.segmentBar, { backgroundColor: palette.subtleBg, borderColor: palette.line }]}>
+                          {TV_PERFORMANCE_MODE_OPTIONS.map((opt, idx) => {
+                            const selected = performanceMode === opt.id
+                            const selfHandle = getPerfPillHandle(opt.id) ?? undefined
+                            const leftHandle = idx > 0 ? (getPerfPillHandle(TV_PERFORMANCE_MODE_OPTIONS[idx - 1].id) ?? undefined) : selfHandle
+                            const rightHandle = idx < TV_PERFORMANCE_MODE_OPTIONS.length - 1
+                              ? (getPerfPillHandle(TV_PERFORMANCE_MODE_OPTIONS[idx + 1].id) ?? undefined)
+                              : selfHandle
+                            return (
+                              <Focusable
+                                key={opt.id}
+                                ref={bindPerfPillRef(opt.id) as any}
+                                style={[
+                                  styles.segmentPill,
+                                  { borderColor: 'transparent' },
+                                  selected ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
+                                ]}
+                                focusStyle={[
+                                  styles.segmentPillFocused,
+                                  { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
+                                ]}
+                                onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
+                                onPress={() => { handleSelectPerformanceMode(opt.id) }}
+                                nextFocusUp={upHandle ?? selfHandle}
+                                nextFocusDown={downHandle ?? selfHandle}
+                                nextFocusLeft={leftHandle}
+                                nextFocusRight={rightHandle}
+                              >
+                                {focused => (
+                                  <TVText
+                                    variant="caption"
+                                    color={focused ? palette.focusText : (selected ? palette.accentText : palette.subtext)}
+                                    style={[
+                                      styles.segmentText,
+                                      selected ? styles.segmentTextActive : null,
+                                      focused ? styles.segmentTextFocused : null,
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {selected ? `✓ ${opt.label}` : opt.label}
+                                  </TVText>
+                                )}
+                              </Focusable>
+                            )
+                          })}
+                        </View>
+                      </View>
+                    )
+                  }
+
+                  if (item.key === 'tv.batteryWhitelist') {
+                    const selfHandle = getItemHandle(item.key) ?? undefined
+                    const isWhitelisted = batteryIgnoring === true
+                    const badgeLabel = batteryRequesting
+                      ? '请于系统弹窗确认…'
+                      : isWhitelisted
+                        ? '✓ 已加入白名单'
+                        : batteryIgnoring === false
+                          ? '未加入 · 按 OK 申请'
+                          : '检测中…'
+                    return (
+                      <View
+                        key={item.key}
+                        onLayout={event => {
+                          itemBoxRef.current[item.key] = {
+                            y: event.nativeEvent.layout.y,
+                            height: event.nativeEvent.layout.height,
+                          }
+                        }}
+                      >
+                        <Focusable
+                          ref={getItemRefCallback(item.key) as any}
+                          style={[
+                            styles.row,
+                            { backgroundColor: palette.cardBg, borderColor: palette.border },
+                            isWhitelisted ? { backgroundColor: palette.accentBg, borderColor: palette.accentBorder } : null,
+                          ]}
+                          focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
+                          onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
+                          onPress={() => { void handleRequestBatteryWhitelist() }}
+                          nextFocusUp={isFirst ? (getActiveTabHandle() ?? undefined) : (getItemHandle(prevKey) ?? undefined)}
+                          nextFocusDown={getItemHandle(nextKey) ?? selfHandle}
+                          nextFocusLeft={selfHandle}
+                          nextFocusRight={selfHandle}
+                        >
+                          {focused => (
+                            <>
+                              <View style={styles.rowBody}>
+                                <TVText variant="cardTitle" color={focused ? palette.focusSurfaceText : palette.text} numberOfLines={1}>
+                                  {item.title}
+                                </TVText>
+                                <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.rowDesc} numberOfLines={2}>
+                                  {item.desc}
+                                </TVText>
+                              </View>
+                              <View
+                                style={[
+                                  styles.actionBadge,
+                                  isWhitelisted
+                                    ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder }
+                                    : { backgroundColor: palette.pillBg, borderColor: palette.border },
+                                  focused ? { backgroundColor: palette.focusBg, borderColor: palette.focusBorder } : null,
+                                ]}
+                              >
+                                <TVText
+                                  variant="caption"
+                                  color={focused ? palette.focusText : (isWhitelisted ? palette.accentText : palette.text)}
+                                  style={styles.actionBadgeText}
+                                  numberOfLines={1}
+                                >
+                                  {badgeLabel}
+                                </TVText>
+                              </View>
+                            </>
+                          )}
+                        </Focusable>
                       </View>
                     )
                   }
@@ -807,7 +1116,7 @@ function TVPreferences({
   if (embedded) return contentBody
 
   return (
-    <TVAppleScaffold image={musicInfo.pic}>
+    <TVStandaloneTabScaffold>
       <TVTopTabs
         items={createTVTabs(componentId, 'preferences')}
         activeId="preferences"
@@ -818,7 +1127,7 @@ function TVPreferences({
         onActiveTabReady={queueFocusRefresh}
       />
       {contentBody}
-    </TVAppleScaffold>
+    </TVStandaloneTabScaffold>
   )
 }
 
@@ -903,6 +1212,16 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   rowBody: { flex: 1, minWidth: 0, gap: tvSize(6) },
   rowDesc: { lineHeight: tvFont(21) },
   rowControl: { flexDirection: 'row', alignItems: 'center', gap: tvSize(14), flexShrink: 0 },
+  actionBadge: {
+    minHeight: tvSize(38),
+    paddingHorizontal: tvSize(16),
+    borderRadius: 999,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  actionBadgeText: { fontWeight: '800' },
   statusText: { fontWeight: '800', minWidth: tvSize(64), textAlign: 'right' },
   segmentBar: {
     flexDirection: 'row',

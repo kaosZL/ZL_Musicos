@@ -23,7 +23,7 @@ const sourceNames: Record<string, string> = {
 }
 
 /**
- * 顶部导航 6-Tab（方案 C 单容器顶栏聚焦自动切页）。
+ * 顶部导航 6-Tab（单容器按 OK 确认切换模式：←/→ 仅移动高亮光标，按 OK 才切换并进入对应页面）。
  * - 传入 onSelectTab（主壳单容器模式）：所有 Tab 响应 OK/点击（已激活 Tab 按 OK 直接进内容区首焦点）；
  * - 未传 onSelectTab（独立屏兼容模式）：保留原 popToRoot / push 路由，当前屏 Tab 标记 noop。
  */

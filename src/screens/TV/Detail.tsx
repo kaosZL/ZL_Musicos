@@ -12,7 +12,8 @@ import Focusable from '@/components/TV/Focusable'
 import { focusTVTargetByRef } from '@/components/TV/tvFocusManager'
 import Image from '@/components/common/Image'
 import { tvFont, tvSize } from '@/theme/tv'
-import { useTVTheme } from '@/theme/tvTheme'
+import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
+import { computeTVListRevealOffset } from './tvListScrollLogic'
 import { pushTVPlayerScreen, pushTVRenameScreen, pushTVSingerScreen } from '@/navigation/navigation'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
@@ -42,6 +43,127 @@ type FocusRefMap = Record<string, FocusNode>
 const ROW_HEIGHT = tvSize(62)
 const ROW_GAP = tvSize(6)
 const ITEM_STRIDE = ROW_HEIGHT + ROW_GAP
+const DETAIL_LIST_HEADER_OFFSET = tvSize(6)
+const getDetailItemLayout = (_: unknown, index: number) => ({
+  length: ITEM_STRIDE,
+  offset: DETAIL_LIST_HEADER_OFFSET + ITEM_STRIDE * index,
+  index,
+})
+
+interface DetailSongRowActions {
+  onFocusIndex: (index: number) => void
+  onPressItem: (item: LX.Music.MusicInfoOnline) => void
+  onLongPressItem: (item: LX.Music.MusicInfoOnline, index: number) => void
+}
+
+/** 独立 memo 歌曲行：queueFocusRefresh 刷新相邻行句柄时，未变动的 20+ 行直接 O(1) 跳过重渲染 */
+const DetailSongRow = memo(({
+  item,
+  index,
+  isPlayingRow,
+  isLoved,
+  palette,
+  bindRef,
+  actionsRef,
+  nextFocusUp,
+  nextFocusDown,
+  nextFocusLeft,
+  nextFocusRight,
+}: {
+  item: LX.Music.MusicInfoOnline
+  index: number
+  isPlayingRow: boolean
+  isLoved: boolean
+  palette: TVPalette
+  bindRef: (node: FocusNode) => void
+  actionsRef: React.MutableRefObject<DetailSongRowActions>
+  nextFocusUp?: number
+  nextFocusDown?: number
+  nextFocusLeft?: number
+  nextFocusRight?: number
+}) => {
+  const handleTVFocusChange = useCallback((focused: boolean) => {
+    if (focused) actionsRef.current.onFocusIndex(index)
+  }, [actionsRef, index])
+  const handlePress = useCallback(() => {
+    actionsRef.current.onPressItem(item)
+  }, [actionsRef, item])
+  const handleLongPress = useCallback(() => {
+    actionsRef.current.onLongPressItem(item, index)
+  }, [actionsRef, index, item])
+
+  return (
+    <Focusable
+      ref={bindRef as any}
+      style={[
+        styles.songRow,
+        {
+          backgroundColor: isPlayingRow ? palette.accentBg : palette.subtleBg,
+          borderColor: isPlayingRow ? palette.accentBorder : (palette.isLight ? palette.line : 'transparent'),
+        },
+      ]}
+      focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
+      onTVFocusChange={handleTVFocusChange}
+      onPress={handlePress}
+      onLongPress={handleLongPress}
+      nextFocusUp={nextFocusUp}
+      nextFocusLeft={nextFocusLeft}
+      nextFocusRight={nextFocusRight}
+      nextFocusDown={nextFocusDown}
+    >
+      {focused => (
+        <>
+          <View style={styles.colIndexWrap}>
+            <TVText
+              variant="caption"
+              color={isPlayingRow
+                ? (focused ? palette.focusSurfaceAccent : palette.accentText)
+                : isLoved
+                  ? (focused ? '#EF4444' : '#FF5B5B')
+                  : (focused ? palette.focusSurfaceAccent : palette.dimText)}
+              style={styles.indexText}
+              numberOfLines={1}
+            >
+              {isPlayingRow ? '▶' : (isLoved ? '♥' : String(index + 1).padStart(2, '0'))}
+            </TVText>
+          </View>
+          <TVText
+            variant="body"
+            color={focused ? palette.focusSurfaceText : (isPlayingRow ? palette.accentText : palette.text)}
+            style={[styles.colSong, styles.songName, focused || isPlayingRow ? styles.songNameFocused : null]}
+            numberOfLines={1}
+          >
+            {item.name}
+          </TVText>
+          <TVText
+            variant="caption"
+            color={focused ? palette.focusSurfaceSubtext : palette.subtext}
+            style={styles.colSinger}
+            numberOfLines={1}
+          >
+            {item.singer || tvText.unknownSinger}
+          </TVText>
+          <TVText
+            variant="caption"
+            color={focused ? palette.focusSurfaceSubtext : palette.dimText}
+            style={styles.colAlbum}
+            numberOfLines={1}
+          >
+            {item.meta?.albumName || tvText.unknownAlbum}
+          </TVText>
+          <TVText
+            variant="caption"
+            color={focused ? palette.focusSurfaceSubtext : palette.dimText}
+            style={styles.colTime}
+            numberOfLines={1}
+          >
+            {item.interval ? item.interval : '--:--'}
+          </TVText>
+        </>
+      )}
+    </Focusable>
+  )
+})
 
 interface Props {
   componentId: string
@@ -98,6 +220,8 @@ function TVDetail({ componentId, payload }: Props) {
   }))
 
   const listRef = useRef<FlatList<LX.Music.MusicInfoOnline>>(null)
+  const listScrollYRef = useRef(0)
+  const listViewportHRef = useRef(0)
   const rowRefs = useRef<FocusRefMap>({})
   const headerBackRef = useRef<FocusNode>(null)
   const playAllFocus = useTVFocusRef()
@@ -300,15 +424,24 @@ function TVDetail({ componentId, payload }: Props) {
   }, [payload])
 
   const getRowKey = useCallback((item: LX.Music.MusicInfoOnline, index: number) => `${item.source}_${item.id}_${index}`, [])
+  const rowRefCbs = useRef<Record<string, (node: FocusNode) => void>>({})
   const getRowHandle = (key?: string | null) => (key && rowRefs.current[key] ? findNodeHandle(rowRefs.current[key]) : null)
-  const bindRowRef = (key: string, syncFirst = false) => (node: FocusNode) => {
-    rowRefs.current[key] = node
-    if (!node) return
-    const needSyncFirst = syncFirst && firstRowFocus.ref.current !== node
-    if (needSyncFirst) firstRowFocus.ref.current = node as any
-    const freshNode = notifiedRowNodes.current[key] !== node
-    if (freshNode) notifiedRowNodes.current[key] = node
-    if (freshNode || needSyncFirst) queueFocusRefresh()
+  const bindRowRef = (key: string, syncFirst = false) => {
+    const cacheKey = `${key}_${syncFirst ? 1 : 0}`
+    let cb = rowRefCbs.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        rowRefs.current[key] = node
+        if (!node) return
+        const needSyncFirst = syncFirst && firstRowFocus.ref.current !== node
+        if (needSyncFirst) firstRowFocus.ref.current = node as any
+        const freshNode = notifiedRowNodes.current[key] !== node
+        if (freshNode) notifiedRowNodes.current[key] = node
+        if (freshNode || needSyncFirst) queueFocusRefresh()
+      }
+      rowRefCbs.current[cacheKey] = cb
+    }
+    return cb
   }
 
   const isPagedOnline = payload.type === 'board' || payload.type === 'songlist'
@@ -339,12 +472,14 @@ function TVDetail({ componentId, payload }: Props) {
         if (loadMoreFocusTimerRef.current) clearTimeout(loadMoreFocusTimerRef.current)
         requestAnimationFrame(() => {
           if (!mountedRef.current || pendingLoadMoreTargetRef.current?.key !== firstNewKey) return
+          listScrollYRef.current = targetOffset
           listRef.current?.scrollToOffset({ offset: targetOffset, animated: false })
           let tries = 0
           const tryFocusNewRow = async() => {
             if (!mountedRef.current || pendingLoadMoreTargetRef.current?.key !== firstNewKey) return
             const node = rowRefs.current[firstNewKey]
             if (node) {
+              listScrollYRef.current = targetOffset
               listRef.current?.scrollToOffset({ offset: targetOffset, animated: false })
               const focused = await focusTVTargetByRef(node)
               if (!mountedRef.current || pendingLoadMoreTargetRef.current?.key !== firstNewKey) return
@@ -354,6 +489,7 @@ function TVDetail({ componentId, payload }: Props) {
                 return
               }
             } else if (tries === 2 || tries === 6) {
+              listScrollYRef.current = targetOffset
               listRef.current?.scrollToOffset({ offset: targetOffset, animated: false })
             }
             if (++tries > 25) {
@@ -372,11 +508,20 @@ function TVDetail({ componentId, payload }: Props) {
     }
   }
 
-  const handleFocus = (index: number) => {
+  const handleFocus = useCallback((index: number) => {
     const pending = pendingLoadMoreTargetRef.current
     if (pending && Date.now() < pending.until && index !== pending.index) return
-    listRef.current?.scrollToOffset({ offset: index === 0 ? 0 : Math.max(0, index * ITEM_STRIDE - ITEM_STRIDE), animated: true })
-  }
+    const nextOffset = computeTVListRevealOffset({
+      index,
+      itemSize: ITEM_STRIDE,
+      headerOffset: DETAIL_LIST_HEADER_OFFSET,
+      scrollY: listScrollYRef.current,
+      viewportHeight: listViewportHRef.current,
+    })
+    if (nextOffset !== null) {
+      listRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
+    }
+  }, [])
 
   // 「播放全部」或长按「从此首起播全部」：将整张歌单/榜单装入播放列表并开始播放
   const handlePlayAll = async(index = 0) => {
@@ -757,6 +902,46 @@ function TVDetail({ componentId, payload }: Props) {
   const hasLowerTarget = hasListContent || hasRetryAction
   const lowerTargetHandle = firstRowHandle ?? retryHandle
   const loadMoreHandle = hasMore ? (loadMoreFocus.getNodeHandle() ?? undefined) : undefined
+  const lastRowHandle = list.length ? (getRowHandle(getRowKey(list[list.length - 1], list.length - 1)) ?? undefined) : loadMoreHandle
+
+  const rowActionsRef = useRef<DetailSongRowActions>({
+    onFocusIndex: handleFocus,
+    onPressItem: item => { void handleSingleAppend(item) },
+    onLongPressItem: openSongActionMenu,
+  })
+  rowActionsRef.current.onFocusIndex = handleFocus
+  rowActionsRef.current.onPressItem = item => { void handleSingleAppend(item) }
+  rowActionsRef.current.onLongPressItem = openSongActionMenu
+  const handleLoadMoreRef = useRef(handleLoadMore)
+  handleLoadMoreRef.current = handleLoadMore
+
+  const handleListScroll = useCallback((event: { nativeEvent: { contentOffset: { y: number } } }) => {
+    listScrollYRef.current = event.nativeEvent.contentOffset.y
+  }, [])
+  const handleListLayout = useCallback((event: { nativeEvent: { layout: { height: number } } }) => {
+    listViewportHRef.current = event.nativeEvent.layout.height
+  }, [])
+  const handleLoadMoreFocus = useCallback((focused: boolean) => {
+    if (focused && !pendingLoadMoreTargetRef.current) listRef.current?.scrollToEnd({ animated: true })
+  }, [])
+  const handleLoadMorePress = useCallback(() => {
+    void handleLoadMoreRef.current()
+  }, [])
+
+  const listFooter = useMemo(() => (hasMore ? (
+    <TVButton
+      ref={bindLoadMoreRef as any}
+      label={loadingMore ? tvText.loading : tvText.loadMore}
+      tone="dark"
+      style={styles.loadMore}
+      onTVFocusChange={handleLoadMoreFocus}
+      onPress={handleLoadMorePress}
+      nextFocusUp={lastRowHandle}
+      nextFocusLeft={loadMoreHandle}
+      nextFocusRight={loadMoreHandle}
+      nextFocusDown={loadMoreHandle}
+    />
+  ) : null), [bindLoadMoreRef, handleLoadMoreFocus, handleLoadMorePress, hasMore, lastRowHandle, loadMoreHandle, loadingMore])
 
   return (
     <TVAppleScaffold image={image} immersive contentStyle={styles.scaffoldContent}>
@@ -894,10 +1079,17 @@ function TVDetail({ componentId, payload }: Props) {
           ref={listRef}
           data={list}
           keyExtractor={getRowKey}
-          getItemLayout={(_, index) => ({ length: ITEM_STRIDE, offset: tvSize(6) + ITEM_STRIDE * index, index })}
+          getItemLayout={getDetailItemLayout}
           style={styles.list}
           showsVerticalScrollIndicator={false}
           removeClippedSubviews={false}
+          initialNumToRender={10}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          updateCellsBatchingPeriod={50}
+          scrollEventThrottle={80}
+          onScroll={handleListScroll}
+          onLayout={handleListLayout}
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={loading ? (
             <TVRowListSkeleton count={6} rowHeight={tvSize(58)} showAvatar={false} />
@@ -925,98 +1117,27 @@ function TVDetail({ componentId, payload }: Props) {
               )}
             </View>
           )}
-          ListFooterComponent={hasMore ? (
-            <TVButton
-              ref={bindLoadMoreRef as any}
-              label={loadingMore ? tvText.loading : tvText.loadMore}
-              tone="dark"
-              style={styles.loadMore}
-              onTVFocusChange={focused => { if (focused && !pendingLoadMoreTargetRef.current) listRef.current?.scrollToEnd({ animated: true }) }}
-              onPress={() => { void handleLoadMore() }}
-              nextFocusUp={list.length ? (getRowHandle(getRowKey(list[list.length - 1], list.length - 1)) ?? undefined) : loadMoreHandle}
-              nextFocusLeft={loadMoreHandle}
-              nextFocusRight={loadMoreHandle}
-              nextFocusDown={loadMoreHandle}
-            />
-          ) : null}
+          ListFooterComponent={listFooter}
           renderItem={({ item, index }) => {
             const key = getRowKey(item, index)
             const prevKey = list[index - 1] ? getRowKey(list[index - 1], index - 1) : null
             const nextKey = list[index + 1] ? getRowKey(list[index + 1], index + 1) : null
             const selfHandle = getRowHandle(key) ?? undefined
             const isLast = index === list.length - 1
-            const isLoved = lovedIds.has(item.id)
-            const isPlayingRow = Boolean(currentMusicInfo.id && currentMusicInfo.id === item.id)
             return (
-              <Focusable
-                ref={bindRowRef(key, index === 0) as any}
-                style={[
-                  styles.songRow,
-                  {
-                    backgroundColor: isPlayingRow ? palette.accentBg : palette.subtleBg,
-                    borderColor: isPlayingRow ? palette.accentBorder : (palette.isLight ? palette.line : 'transparent'),
-                  },
-                ]}
-                focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
-                onTVFocusChange={focused => { if (focused) handleFocus(index) }}
-                onPress={() => { void handleSingleAppend(item) }}
-                onLongPress={() => { openSongActionMenu(item, index) }}
+              <DetailSongRow
+                item={item}
+                index={index}
+                isPlayingRow={Boolean(currentMusicInfo.id && currentMusicInfo.id === item.id)}
+                isLoved={lovedIds.has(item.id)}
+                palette={palette}
+                bindRef={bindRowRef(key, index === 0)}
+                actionsRef={rowActionsRef}
                 nextFocusUp={index === 0 ? (playAllHandle ?? headerBackHandle ?? selfHandle) : (getRowHandle(prevKey) ?? undefined)}
                 nextFocusLeft={selfHandle}
                 nextFocusRight={selfHandle}
                 nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfHandle) : (getRowHandle(nextKey) ?? undefined)}
-              >
-                {focused => (
-                  <>
-                    <View style={styles.colIndexWrap}>
-                      <TVText
-                        variant="caption"
-                        color={isPlayingRow
-                          ? (focused ? palette.focusSurfaceAccent : palette.accentText)
-                          : isLoved
-                            ? (focused ? '#EF4444' : '#FF5B5B')
-                            : (focused ? palette.focusSurfaceAccent : palette.dimText)}
-                        style={styles.indexText}
-                        numberOfLines={1}
-                      >
-                        {isPlayingRow ? '▶' : (isLoved ? '♥' : String(index + 1).padStart(2, '0'))}
-                      </TVText>
-                    </View>
-                    <TVText
-                      variant="body"
-                      color={focused ? palette.focusSurfaceText : (isPlayingRow ? palette.accentText : palette.text)}
-                      style={[styles.colSong, styles.songName, focused || isPlayingRow ? styles.songNameFocused : null]}
-                      numberOfLines={1}
-                    >
-                      {item.name}
-                    </TVText>
-                    <TVText
-                      variant="caption"
-                      color={focused ? palette.focusSurfaceSubtext : palette.subtext}
-                      style={styles.colSinger}
-                      numberOfLines={1}
-                    >
-                      {item.singer || tvText.unknownSinger}
-                    </TVText>
-                    <TVText
-                      variant="caption"
-                      color={focused ? palette.focusSurfaceSubtext : palette.dimText}
-                      style={styles.colAlbum}
-                      numberOfLines={1}
-                    >
-                      {item.meta?.albumName || tvText.unknownAlbum}
-                    </TVText>
-                    <TVText
-                      variant="caption"
-                      color={focused ? palette.focusSurfaceSubtext : palette.dimText}
-                      style={styles.colTime}
-                      numberOfLines={1}
-                    >
-                      {item.interval ? item.interval : '--:--'}
-                    </TVText>
-                  </>
-                )}
-              </Focusable>
+              />
             )
           }}
         />

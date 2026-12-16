@@ -1,31 +1,28 @@
-// import mitt from 'mitt'
-// import type { Emitter } from 'mitt'
-
 export default class Event {
-  listeners: Map<string, Array<(...args: any[]) => any>>
+  listeners: Map<string, Set<(...args: any[]) => any>>
   constructor() {
     this.listeners = new Map()
   }
 
   on(eventName: string, listener: (...args: any[]) => any) {
     let targetListeners = this.listeners.get(eventName)
-    if (!targetListeners) this.listeners.set(eventName, targetListeners = [])
-    targetListeners.push(listener)
+    if (!targetListeners) this.listeners.set(eventName, targetListeners = new Set())
+    targetListeners.add(listener)
   }
 
   off(eventName: string, listener: (...args: any[]) => any) {
-    let targetListeners = this.listeners.get(eventName)
+    const targetListeners = this.listeners.get(eventName)
     if (!targetListeners) return
-    const index = targetListeners.indexOf(listener)
-    if (index < 0) return
-    targetListeners.splice(index, 1)
+    targetListeners.delete(listener)
+    if (targetListeners.size === 0) this.listeners.delete(eventName)
   }
 
   emit(eventName: string, ...args: any[]) {
     setImmediate(() => {
-      let targetListeners = this.listeners.get(eventName)
-      if (!targetListeners) return
-      for (const listener of targetListeners) {
+      const targetListeners = this.listeners.get(eventName)
+      if (!targetListeners || targetListeners.size === 0) return
+      // 快照遍历，防止回调期间调用 off() 造成迭代跳过或脏读
+      for (const listener of Array.from(targetListeners)) {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
         listener(...args)
       }
@@ -33,26 +30,6 @@ export default class Event {
   }
 
   offAll(eventName: string) {
-    let targetListeners = this.listeners.get(eventName)
-    if (!targetListeners) return
     this.listeners.delete(eventName)
   }
 }
-
-// export class App_EVENT {
-//   listeners: Map<string, Array<() => void>>
-//   constructor() {
-//     this.listeners = new Map()
-//   }
-
-//   on(eventName: string, listener: () => void) {
-//     let targetListeners = this.listeners.get(eventName)
-//     if (targetListeners) this.listeners.set(eventName, targetListeners = [])
-//     targetListeners!.push(listener)
-//   }
-
-//   off(eventName: string, listener: () => void) {
-
-//   }
-// }
-

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type MutableRefObject } from 'react'
 import { AppState, FlatList, Keyboard, ScrollView, TextInput, View, findNodeHandle, useWindowDimensions, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
-import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
+import TVStandaloneTabScaffold from '@/components/TV/TVStandaloneTabScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVButton from '@/components/TV/TVButton'
@@ -13,6 +13,7 @@ import Focusable from '@/components/TV/Focusable'
 import { showTVDialog, isTVDialogVisible, type TVDialogButtonConfig } from '@/components/TV/TVDialog'
 import { tvFont, tvSize, tvTokens } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
+import { computeTVListRevealOffset } from './tvListScrollLogic'
 import { search } from '@/core/search/music'
 import { search as searchSonglists } from '@/core/search/songlist'
 import { getListDetail as getSonglistDetail, getListDetailAll as getSonglistDetailAll } from '@/core/songlist'
@@ -46,7 +47,7 @@ import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { focusTVTargetByRef, getActiveTVFocusScope, isActiveTVFocusScope, setTVDialogActive } from '@/components/TV/tvFocusManager'
 import { registerTVBack } from '@/components/TV/tvBackManager'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
-import { usePlayerMusicInfo } from '@/store/player/hook'
+import playerState from '@/store/player/state'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { LIST_IDS } from '@/config/constant'
 import { tvText } from './labels'
@@ -80,6 +81,67 @@ type TVTextInputProps = TextInputProps & {
 const TVTextInput = TextInput as React.ComponentType<TVTextInputProps & { ref?: React.Ref<ComponentRef<typeof TextInput>> }>
 const RESULT_ITEM_SIZE = tvSize(78)
 const SINGER_ITEM_SIZE = tvSize(88)
+const getSearchResultItemLayout = (_: unknown, index: number) => ({
+  length: RESULT_ITEM_SIZE,
+  offset: RESULT_ITEM_SIZE * index,
+  index,
+})
+
+interface SearchSongRowActions {
+  onFocusIndex: (index: number) => void
+  onPressItem: (item: LX.Music.MusicInfoOnline) => void
+  onLongPressItem: (item: LX.Music.MusicInfoOnline) => void
+}
+
+const SearchSongRow = memo(({
+  item,
+  index,
+  hasTVPreferredFocus,
+  bindRef,
+  actionsRef,
+  nextFocusLeft,
+  nextFocusRight,
+  nextFocusUp,
+  nextFocusDown,
+}: {
+  item: LX.Music.MusicInfoOnline
+  index: number
+  hasTVPreferredFocus: boolean
+  bindRef: (node: FocusNode) => void
+  actionsRef: MutableRefObject<SearchSongRowActions>
+  nextFocusLeft?: number
+  nextFocusRight?: number
+  nextFocusUp?: number
+  nextFocusDown?: number
+}) => {
+  const handleTVFocusChange = useCallback((focused: boolean) => {
+    if (focused) actionsRef.current.onFocusIndex(index)
+  }, [actionsRef, index])
+  const handlePress = useCallback(() => {
+    actionsRef.current.onPressItem(item)
+  }, [actionsRef, item])
+  const handleLongPress = useCallback(() => {
+    actionsRef.current.onLongPressItem(item)
+  }, [actionsRef, item])
+
+  return (
+    <TVMusicRow
+      ref={bindRef as any}
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      index={index}
+      title={item.name}
+      subtitle={getMusicSubtitle(item)}
+      meta={item.interval ?? undefined}
+      onTVFocusChange={handleTVFocusChange}
+      onPress={handlePress}
+      onLongPress={handleLongPress}
+      nextFocusLeft={nextFocusLeft}
+      nextFocusRight={nextFocusRight}
+      nextFocusUp={nextFocusUp}
+      nextFocusDown={nextFocusDown}
+    />
+  )
+})
 const hotWords = ['\u5468\u6770\u4f26', '\u6797\u4fca\u6770', '\u9648\u5955\u8fc5']
 
 const getHandleFromMap = (mapRef: MutableRefObject<FocusRefMap>, key?: string | null) => {
@@ -107,7 +169,6 @@ function TVSearch({
   onPendingSearchKeywordConsumed,
 }: TVTabPanelProps & { initialKeyword?: string }) {
   const palette = useTVTheme()
-  const musicInfo = usePlayerMusicInfo()
   const userLists = useMyList()
   const searchSystemIme = !!useSettingValue('tv.searchSystemIme')
   const [text, setText] = useState(initialKeyword ?? '')
@@ -219,6 +280,13 @@ function TVSearch({
   const listRef = useRef<FlatList<LX.Music.MusicInfoOnline>>(null)
   const singerListRef = useRef<FlatList<TVSingerSummary>>(null)
   const songlistListRef = useRef<FlatList<SonglistSearchItem[]>>(null)
+  const resultScrollYRef = useRef(0)
+  const resultViewportHRef = useRef(0)
+  const singerScrollYRef = useRef(0)
+  const singerViewportHRef = useRef(0)
+  const songlistScrollYRef = useRef(0)
+  const songlistViewportHRef = useRef(0)
+  const refCbCache = useRef<Record<string, (node: FocusNode) => void>>({})
   const resultRefs = useRef<FocusRefMap>({})
   const notifiedResultNodes = useRef<FocusRefMap>({})
   const singerRowRefs = useRef<FocusRefMap>({})
@@ -416,16 +484,22 @@ function TVSearch({
     }
   }, [componentId, handleCloseQr, qrImage])
   const getHistoryHandle = (id?: string | null) => getHandleFromMap(historyRefs, id)
-  const bindHistoryRef = (id: string) => (node: FocusNode) => {
-    historyRefs.current[id] = node
-    // 不可在 !node 时清除 notifiedHistoryNodes：内联 ref 回调在每次 commit 都会先传 null 再传同节点，
-    // 清掉缓存会造成每帧触发 queueFocusRefresh 的 60FPS 死循环（见 TVSearchKeyboard.tsx 注释）
-    if (!node) return
-    if (notifiedHistoryNodes.current[id] !== node) {
-      notifiedHistoryNodes.current[id] = node
-      queueFocusRefresh()
+  const bindHistoryRef = useCallback((id: string) => {
+    const cacheKey = `hist_${id}`
+    let cb = refCbCache.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        historyRefs.current[id] = node
+        if (!node) return
+        if (notifiedHistoryNodes.current[id] !== node) {
+          notifiedHistoryNodes.current[id] = node
+          queueFocusRefresh()
+        }
+      }
+      refCbCache.current[cacheKey] = cb
     }
-  }
+    return cb
+  }, [queueFocusRefresh])
   const bindClearHistoryRef = useCallback((node: FocusNode) => {
     clearHistoryFocus.ref.current = node as any
     if (!node) return
@@ -571,7 +645,15 @@ function TVSearch({
     return [...all, ...others].map(s => ({ id: s, label: getSourceName(s) ?? s }))
   }, [sourceOptions])
   const getSourceHandle = (id?: string | null) => getHandleFromMap(sourceRefs, id)
-  const bindSourceRef = (id: string) => (node: FocusNode) => { sourceRefs.current[id] = node }
+  const bindSourceRef = useCallback((id: string) => {
+    const cacheKey = `src_${id}`
+    let cb = refCbCache.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => { sourceRefs.current[id] = node }
+      refCbCache.current[cacheKey] = cb
+    }
+    return cb
+  }, [])
 
   const handleSourceChange = (newSource: typeof source) => {
     if (newSource === source) return
@@ -583,7 +665,7 @@ function TVSearch({
 
   useTVNavigationBack(embedded ? undefined : componentId)
   useTVRemoteActions({
-    playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) },
+    playPause: () => { if (playerState.musicInfo.id) pushTVPlayerScreen(componentId) },
   }, componentId, { enabled: !embedded })
 
   const getInputHandle = () => inputRef.current ? findNodeHandle(inputRef.current) : null
@@ -596,41 +678,72 @@ function TVSearch({
   const getSingerRowHandle = (key?: string | null) => getHandleFromMap(singerRowRefs, key)
   const getSingerFollowHandle = (key?: string | null) => getHandleFromMap(singerFollowRefs, key)
   const getSonglistCardHandle = (key?: string | null) => getHandleFromMap(songlistCardRefs, key)
-  const bindHotRef = (id: string) => (node: FocusNode) => {
-    hotRefs.current[id] = node
-    // 不可在 !node 时清 notifiedHotNodes，避免内联 ref 回调在每次 commit 先 null 后同节点触发 60FPS 死循环
-    if (!node) return
-    if (notifiedHotNodes.current[id] !== node) {
-      notifiedHotNodes.current[id] = node
-      queueFocusRefresh()
+  const bindHotRef = useCallback((id: string) => {
+    const cacheKey = `hot_${id}`
+    let cb = refCbCache.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        hotRefs.current[id] = node
+        if (!node) return
+        if (notifiedHotNodes.current[id] !== node) {
+          notifiedHotNodes.current[id] = node
+          queueFocusRefresh()
+        }
+      }
+      refCbCache.current[cacheKey] = cb
     }
-  }
-  const bindResultRef = (key: string, syncFirstResult = false) => (node: FocusNode) => {
-    resultRefs.current[key] = node
-    if (!node) return
-    const needSyncFirst = syncFirstResult && firstResultFocus.ref.current !== node
-    if (needSyncFirst) firstResultFocus.ref.current = node as any
-    const freshNode = notifiedResultNodes.current[key] !== node
-    if (freshNode) notifiedResultNodes.current[key] = node
-    if (freshNode || needSyncFirst) queueFocusRefresh()
-  }
-  const bindSingerRowRef = (key: string, syncFirst = false) => (node: FocusNode) => {
-    singerRowRefs.current[key] = node
-    if (!node) return
-    const needSyncFirst = syncFirst && firstSingerFocus.ref.current !== node
-    if (needSyncFirst) firstSingerFocus.ref.current = node as any
-    const freshNode = notifiedSingerRowNodes.current[key] !== node
-    if (freshNode) notifiedSingerRowNodes.current[key] = node
-    if (freshNode || needSyncFirst) queueFocusRefresh()
-  }
-  const bindSingerFollowRef = (key: string) => (node: FocusNode) => {
-    singerFollowRefs.current[key] = node
-    if (!node) return
-    if (notifiedSingerFollowNodes.current[key] !== node) {
-      notifiedSingerFollowNodes.current[key] = node
-      queueFocusRefresh()
+    return cb
+  }, [queueFocusRefresh])
+  const bindResultRef = useCallback((key: string, syncFirstResult = false) => {
+    const cacheKey = `res_${key}_${syncFirstResult ? 1 : 0}`
+    let cb = refCbCache.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        resultRefs.current[key] = node
+        if (!node) return
+        const needSyncFirst = syncFirstResult && firstResultFocus.ref.current !== node
+        if (needSyncFirst) firstResultFocus.ref.current = node as any
+        const freshNode = notifiedResultNodes.current[key] !== node
+        if (freshNode) notifiedResultNodes.current[key] = node
+        if (freshNode || needSyncFirst) queueFocusRefresh()
+      }
+      refCbCache.current[cacheKey] = cb
     }
-  }
+    return cb
+  }, [firstResultFocus.ref, queueFocusRefresh])
+  const bindSingerRowRef = useCallback((key: string, syncFirst = false) => {
+    const cacheKey = `srow_${key}_${syncFirst ? 1 : 0}`
+    let cb = refCbCache.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        singerRowRefs.current[key] = node
+        if (!node) return
+        const needSyncFirst = syncFirst && firstSingerFocus.ref.current !== node
+        if (needSyncFirst) firstSingerFocus.ref.current = node as any
+        const freshNode = notifiedSingerRowNodes.current[key] !== node
+        if (freshNode) notifiedSingerRowNodes.current[key] = node
+        if (freshNode || needSyncFirst) queueFocusRefresh()
+      }
+      refCbCache.current[cacheKey] = cb
+    }
+    return cb
+  }, [firstSingerFocus.ref, queueFocusRefresh])
+  const bindSingerFollowRef = useCallback((key: string) => {
+    const cacheKey = `sfol_${key}`
+    let cb = refCbCache.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        singerFollowRefs.current[key] = node
+        if (!node) return
+        if (notifiedSingerFollowNodes.current[key] !== node) {
+          notifiedSingerFollowNodes.current[key] = node
+          queueFocusRefresh()
+        }
+      }
+      refCbCache.current[cacheKey] = cb
+    }
+    return cb
+  }, [queueFocusRefresh])
   const bindSingerLoadMoreRef = useCallback((node: FocusNode) => {
     singerLoadMoreFocus.ref.current = node as any
     if (node && notifiedSingerLoadMoreNodeRef.current !== node) {
@@ -659,15 +772,23 @@ function TVSearch({
       queueFocusRefresh()
     }
   }, [modeSonglistFocus.ref, queueFocusRefresh])
-  const bindSonglistCardRef = (key: string, syncFirst = false) => (node: FocusNode) => {
-    songlistCardRefs.current[key] = node
-    if (!node) return
-    const needSyncFirst = syncFirst && firstSonglistFocus.ref.current !== node
-    if (needSyncFirst) firstSonglistFocus.ref.current = node as any
-    const freshNode = notifiedSonglistCardNodes.current[key] !== node
-    if (freshNode) notifiedSonglistCardNodes.current[key] = node
-    if (freshNode || needSyncFirst) queueFocusRefresh()
-  }
+  const bindSonglistCardRef = useCallback((key: string, syncFirst = false) => {
+    const cacheKey = `sl_${key}_${syncFirst ? 1 : 0}`
+    let cb = refCbCache.current[cacheKey]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        songlistCardRefs.current[key] = node
+        if (!node) return
+        const needSyncFirst = syncFirst && firstSonglistFocus.ref.current !== node
+        if (needSyncFirst) firstSonglistFocus.ref.current = node as any
+        const freshNode = notifiedSonglistCardNodes.current[key] !== node
+        if (freshNode) notifiedSonglistCardNodes.current[key] = node
+        if (freshNode || needSyncFirst) queueFocusRefresh()
+      }
+      refCbCache.current[cacheKey] = cb
+    }
+    return cb
+  }, [firstSonglistFocus.ref, queueFocusRefresh])
   const bindSonglistLoadMoreRef = useCallback((node: FocusNode) => {
     songlistLoadMoreFocus.ref.current = node as any
     if (node && notifiedSonglistLoadMoreNodeRef.current !== node) {
@@ -789,6 +910,7 @@ function TVSearch({
         setSingerHasMore(res.hasMore)
         if (focusFirst && res.list.length > 0 && searchModeRef.current === 'singer') {
           requestAnimationFrame(() => {
+            singerScrollYRef.current = 0
             singerListRef.current?.scrollToOffset({ offset: 0, animated: false })
             void focusTVTargetByRef(firstSingerFocus.ref.current)
           })
@@ -823,12 +945,14 @@ function TVSearch({
           if (singerLoadMoreFocusTimerRef.current) clearTimeout(singerLoadMoreFocusTimerRef.current)
           requestAnimationFrame(() => {
             if (!mountedRef.current || pendingSingerLoadMoreTargetRef.current?.key !== focusTargetKey) return
+            singerScrollYRef.current = targetOffset
             singerListRef.current?.scrollToOffset({ offset: targetOffset, animated: false })
             let tries = 0
             const tryFocusSinger = async() => {
               if (!mountedRef.current || pendingSingerLoadMoreTargetRef.current?.key !== focusTargetKey) return
               const node = singerRowRefs.current[focusTargetKey]
               if (node) {
+                singerScrollYRef.current = targetOffset
                 singerListRef.current?.scrollToOffset({ offset: targetOffset, animated: false })
                 const focused = await focusTVTargetByRef(node)
                 if (!mountedRef.current || pendingSingerLoadMoreTargetRef.current?.key !== focusTargetKey) return
@@ -838,6 +962,7 @@ function TVSearch({
                   return
                 }
               } else if (tries === 2 || tries === 6) {
+                singerScrollYRef.current = targetOffset
                 singerListRef.current?.scrollToOffset({ offset: targetOffset, animated: false })
               }
               if (++tries > 20) {
@@ -932,6 +1057,7 @@ function TVSearch({
         }))
         if (focusFirst && nextList.length > 0 && searchModeRef.current === 'songlist') {
           requestAnimationFrame(() => {
+            songlistScrollYRef.current = 0
             songlistListRef.current?.scrollToOffset({ offset: 0, animated: false })
             void focusTVTargetByRef(firstSonglistFocus.ref.current)
           })
@@ -967,12 +1093,14 @@ function TVSearch({
           if (songlistLoadMoreFocusTimerRef.current) clearTimeout(songlistLoadMoreFocusTimerRef.current)
           requestAnimationFrame(() => {
             if (!mountedRef.current || pendingSonglistLoadMoreTargetRef.current?.key !== focusTargetKey) return
+            songlistScrollYRef.current = targetOffset
             songlistListRef.current?.scrollToOffset({ offset: targetOffset, animated: false })
             let tries = 0
             const tryFocusSonglist = async() => {
               if (!mountedRef.current || pendingSonglistLoadMoreTargetRef.current?.key !== focusTargetKey) return
               const node = songlistCardRefs.current[focusTargetKey]
               if (node) {
+                songlistScrollYRef.current = targetOffset
                 songlistListRef.current?.scrollToOffset({ offset: targetOffset, animated: false })
                 const focused = await focusTVTargetByRef(node)
                 if (!mountedRef.current || pendingSonglistLoadMoreTargetRef.current?.key !== focusTargetKey) return
@@ -982,6 +1110,7 @@ function TVSearch({
                   return
                 }
               } else if (tries === 2 || tries === 6) {
+                songlistScrollYRef.current = targetOffset
                 songlistListRef.current?.scrollToOffset({ offset: targetOffset, animated: false })
               }
               if (++tries > 20) {
@@ -1085,6 +1214,7 @@ function TVSearch({
         pendingLoadMoreTargetRef.current = null
         if (searchModeRef.current === 'song') {
           requestAnimationFrame(() => {
+            resultScrollYRef.current = 0
             listRef.current?.scrollToOffset({ offset: 0, animated: false })
             // 焦点引擎已改为「preferred 不抢仍挂载的活动焦点」，搜索成功后把焦点
             // 显式移到第一条结果（对齐此前「出结果自动跳结果区」的习惯）
@@ -1260,11 +1390,19 @@ function TVSearch({
     })
   }
 
-  const handleResultFocus = (index: number) => {
+  const handleResultFocus = useCallback((index: number) => {
     const pending = pendingLoadMoreTargetRef.current
     if (pending && Date.now() < pending.until && index !== pending.index) return
-    listRef.current?.scrollToOffset({ offset: index === 0 ? 0 : Math.max(0, index * RESULT_ITEM_SIZE - RESULT_ITEM_SIZE), animated: true })
-  }
+    const nextOffset = computeTVListRevealOffset({
+      index,
+      itemSize: RESULT_ITEM_SIZE,
+      scrollY: resultScrollYRef.current,
+      viewportHeight: resultViewportHRef.current,
+    })
+    if (nextOffset !== null) {
+      listRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
+    }
+  }, [])
 
   const handleLoadMore = async() => {
     if (loading || loadingMore || !text.trim()) return
@@ -1443,12 +1581,19 @@ function TVSearch({
     })
   }
 
-  const handleSonglistRowFocus = (rowIndex: number) => {
+  const handleSonglistRowFocus = useCallback((rowIndex: number) => {
     const pending = pendingSonglistLoadMoreTargetRef.current
     if (pending && Date.now() < pending.until && rowIndex !== pending.rowIndex) return
-    const offset = rowIndex <= 1 ? 0 : (rowIndex - 1) * songlistGridLayout.rowStride
-    songlistListRef.current?.scrollToOffset({ offset, animated: true })
-  }
+    const nextOffset = computeTVListRevealOffset({
+      index: rowIndex,
+      itemSize: songlistGridLayout.rowStride,
+      scrollY: songlistScrollYRef.current,
+      viewportHeight: songlistViewportHRef.current,
+    })
+    if (nextOffset !== null) {
+      songlistListRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
+    }
+  }, [songlistGridLayout.rowStride])
 
   const openSingerDetail = (singer: TVSingerSummary) => {
     pushTVSingerScreen(componentId, {
@@ -1488,11 +1633,19 @@ function TVSearch({
     })
   }
 
-  const handleSingerFocus = (index: number) => {
+  const handleSingerFocus = useCallback((index: number) => {
     const pending = pendingSingerLoadMoreTargetRef.current
     if (pending && Date.now() < pending.until && index !== pending.index) return
-    singerListRef.current?.scrollToOffset({ offset: index === 0 ? 0 : Math.max(0, index * SINGER_ITEM_SIZE - SINGER_ITEM_SIZE), animated: true })
-  }
+    const nextOffset = computeTVListRevealOffset({
+      index,
+      itemSize: SINGER_ITEM_SIZE,
+      scrollY: singerScrollYRef.current,
+      viewportHeight: singerViewportHRef.current,
+    })
+    if (nextOffset !== null) {
+      singerListRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
+    }
+  }, [])
 
   // 键盘回调全部 useCallback 固定身份：TVSearchKeyboard 是 memo 组件，
   // 内联回调每次渲染换引用会击穿 memo，每敲一个字符整棵键盘 37 个按键全部重渲染。
@@ -1612,6 +1765,58 @@ function TVSearch({
     reportPrimaryFocus()
     queueFocusRefresh()
   }, [queueFocusRefresh, reportPrimaryFocus])
+
+  const lastResultHandle = results.length ? (getResultHandle(getResultKey(results[results.length - 1])) ?? undefined) : loadMoreHandle
+  const resultRowActionsRef = useRef<SearchSongRowActions>({
+    onFocusIndex: handleResultFocus,
+    onPressItem: item => { void handleOpenPlayer(item) },
+    onLongPressItem: handleOpenSearchSongMenu,
+  })
+  resultRowActionsRef.current.onFocusIndex = handleResultFocus
+  resultRowActionsRef.current.onPressItem = item => { void handleOpenPlayer(item) }
+  resultRowActionsRef.current.onLongPressItem = handleOpenSearchSongMenu
+  const handleLoadMoreRef = useRef(handleLoadMore)
+  handleLoadMoreRef.current = handleLoadMore
+
+  const handleResultListScroll = useCallback((event: { nativeEvent: { contentOffset: { y: number } } }) => {
+    resultScrollYRef.current = event.nativeEvent.contentOffset.y
+  }, [])
+  const handleResultListLayout = useCallback((event: { nativeEvent: { layout: { height: number } } }) => {
+    resultViewportHRef.current = event.nativeEvent.layout.height
+  }, [])
+  const handleSingerScrollOffset = useCallback((y: number) => {
+    singerScrollYRef.current = y
+  }, [])
+  const handleSingerViewportHeight = useCallback((h: number) => {
+    singerViewportHRef.current = h
+  }, [])
+  const handleSonglistScrollOffset = useCallback((y: number) => {
+    songlistScrollYRef.current = y
+  }, [])
+  const handleSonglistViewportHeight = useCallback((h: number) => {
+    songlistViewportHRef.current = h
+  }, [])
+  const handleResultLoadMoreFocus = useCallback((focused: boolean) => {
+    if (focused && !pendingLoadMoreTargetRef.current) listRef.current?.scrollToEnd({ animated: true })
+  }, [])
+  const handleResultLoadMorePress = useCallback(() => {
+    void handleLoadMoreRef.current()
+  }, [])
+  const resultListFooter = useMemo(() => (hasMore ? (
+    <View style={styles.footer}>
+      <TVButton
+        ref={loadMoreFocus.ref as any}
+        label={loadingMore ? tvText.loading : tvText.loadMore}
+        tone="dark"
+        onTVFocusChange={handleResultLoadMoreFocus}
+        onPress={handleResultLoadMorePress}
+        nextFocusUp={lastResultHandle}
+        nextFocusLeft={searchButtonHandle ?? loadMoreHandle}
+        nextFocusRight={loadMoreHandle}
+        nextFocusDown={loadMoreHandle}
+      />
+    </View>
+  ) : null), [handleResultLoadMoreFocus, handleResultLoadMorePress, hasMore, lastResultHandle, loadMoreFocus.ref, loadMoreHandle, loadingMore, searchButtonHandle])
 
   const contentBody = (
     <>
@@ -1908,23 +2113,42 @@ function TVSearch({
                 ref={listRef}
                 data={results}
                 keyExtractor={getResultKey}
-                getItemLayout={(_, index) => ({ length: RESULT_ITEM_SIZE, offset: RESULT_ITEM_SIZE * index, index })}
+                getItemLayout={getSearchResultItemLayout}
                 showsVerticalScrollIndicator={false}
                 removeClippedSubviews={false}
+                initialNumToRender={10}
+                maxToRenderPerBatch={6}
+                windowSize={5}
+                updateCellsBatchingPeriod={50}
+                scrollEventThrottle={80}
+                onScroll={handleResultListScroll}
+                onLayout={handleResultListLayout}
                 contentContainerStyle={styles.resultContent}
                 ListEmptyComponent={loading ? (
                   <TVRowListSkeleton count={5} rowHeight={tvSize(66)} showAvatar />
                 ) : !error ? (
                   <TVText variant="meta">{tvText.emptySearchHint}</TVText>
                 ) : null}
-                ListFooterComponent={hasMore ? <View style={styles.footer}><TVButton ref={loadMoreFocus.ref as any} label={loadingMore ? tvText.loading : tvText.loadMore} tone="dark" onTVFocusChange={focused => { if (focused && !pendingLoadMoreTargetRef.current) listRef.current?.scrollToEnd({ animated: true }) }} onPress={() => { void handleLoadMore() }} nextFocusUp={results.length ? (getResultHandle(getResultKey(results[results.length - 1])) ?? undefined) : loadMoreHandle} nextFocusLeft={searchButtonHandle ?? loadMoreHandle} nextFocusRight={loadMoreHandle} nextFocusDown={loadMoreHandle} /></View> : null}
+                ListFooterComponent={resultListFooter}
                 renderItem={({ item, index }) => {
                   const itemKey = getResultKey(item)
                   const prevKey = results[index - 1] ? getResultKey(results[index - 1]) : null
                   const nextKey = results[index + 1] ? getResultKey(results[index + 1]) : null
                   const selfHandle = getResultHandle(itemKey) ?? undefined
                   const isLast = index === results.length - 1
-                  return <TVMusicRow ref={bindResultRef(itemKey, index === 0) as any} hasTVPreferredFocus={!embedded && index === 0 && !!results.length} index={index} title={item.name} subtitle={getMusicSubtitle(item)} meta={item.interval ?? undefined} onTVFocusChange={focused => { if (focused) handleResultFocus(index) }} onPress={() => { void handleOpenPlayer(item) }} onLongPress={() => { handleOpenSearchSongMenu(item) }} nextFocusLeft={searchButtonHandle ?? selfHandle} nextFocusRight={selfHandle} nextFocusUp={index === 0 ? (modeSongHandle ?? playAllHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfHandle) : (getResultHandle(prevKey) ?? undefined)} nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfHandle) : (getResultHandle(nextKey) ?? undefined)} />
+                  return (
+                    <SearchSongRow
+                      item={item}
+                      index={index}
+                      hasTVPreferredFocus={!embedded && index === 0 && !!results.length}
+                      bindRef={bindResultRef(itemKey, index === 0)}
+                      actionsRef={resultRowActionsRef}
+                      nextFocusLeft={searchButtonHandle ?? selfHandle}
+                      nextFocusRight={selfHandle}
+                      nextFocusUp={index === 0 ? (modeSongHandle ?? playAllHandle ?? activeSourceHandle ?? searchButtonHandle ?? selfHandle) : (getResultHandle(prevKey) ?? undefined)}
+                      nextFocusDown={isLast ? (hasMore ? loadMoreHandle : selfHandle) : (getResultHandle(nextKey) ?? undefined)}
+                    />
+                  )
                 }}
               />
             </>
@@ -1952,6 +2176,8 @@ function TVSearch({
               bindSingerFollowRef={bindSingerFollowRef}
               bindLoadMoreRef={bindSingerLoadMoreRef}
               onFocusItem={handleSingerFocus}
+              onScrollOffset={handleSingerScrollOffset}
+              onViewportHeight={handleSingerViewportHeight}
               onPressSinger={openSingerDetail}
               onLongPressSinger={handleOpenSingerMenu}
               onToggleFollow={singer => {
@@ -1985,6 +2211,8 @@ function TVSearch({
               bindLoadMoreRef={bindSonglistLoadMoreRef}
               onContainerLayout={handleSonglistContainerLayout}
               onRowFocus={handleSonglistRowFocus}
+              onScrollOffset={handleSonglistScrollOffset}
+              onViewportHeight={handleSonglistViewportHeight}
               onPressItem={openSonglistDetail}
               onLongPressItem={handleOpenSonglistMenu}
               onLoadMore={() => { void handleLoadMoreSonglists() }}
@@ -1999,10 +2227,10 @@ function TVSearch({
   if (embedded) return contentBody
 
   return (
-    <TVAppleScaffold image={musicInfo.pic}>
+    <TVStandaloneTabScaffold>
       <TVTopTabs items={createTVTabs(componentId, 'search')} activeId="search" backComponentId={componentId} nextFocusDown={inputBoxHandle ?? keyboardHandle ?? searchButtonHandle ?? lanSearchHandle} activeTabRef={activeTabFocus} onActiveTabReady={queueFocusRefresh} />
       {contentBody}
-    </TVAppleScaffold>
+    </TVStandaloneTabScaffold>
   )
 }
 

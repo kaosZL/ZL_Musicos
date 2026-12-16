@@ -1,4 +1,4 @@
-import { memo, type ComponentRef, type MutableRefObject, type RefObject } from 'react'
+import { memo, useCallback, useMemo, type ComponentRef, type MutableRefObject, type RefObject } from 'react'
 import { FlatList, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import TVImage from '@/components/common/Image'
 import Focusable from '@/components/TV/Focusable'
@@ -36,6 +36,8 @@ export interface TVSearchSingerListProps {
   bindSingerFollowRef: (key: string) => (node: FocusNode) => void
   bindLoadMoreRef: (node: FocusNode) => void
   onFocusItem: (index: number) => void
+  onScrollOffset?: (y: number) => void
+  onViewportHeight?: (h: number) => void
   onPressSinger: (singer: TVSingerSummary) => void
   onLongPressSinger: (singer: TVSingerSummary) => void
   onToggleFollow: (singer: TVSingerSummary) => void
@@ -65,20 +67,63 @@ const TVSearchSingerList = ({
   bindSingerFollowRef,
   bindLoadMoreRef,
   onFocusItem,
+  onScrollOffset,
+  onViewportHeight,
   onPressSinger,
   onLongPressSinger,
   onToggleFollow,
   onLoadMore,
-}: TVSearchSingerListProps) => (
+}: TVSearchSingerListProps) => {
+  const lastSingerHandle = singers.length
+    ? (getSingerRowHandle(getSingerKey(singers[singers.length - 1])) ?? undefined)
+    : loadMoreHandle
+  const getItemLayout = useCallback((_: unknown, index: number) => ({
+    length: itemSize,
+    offset: itemSize * index,
+    index,
+  }), [itemSize])
+  const handleScroll = useCallback((e: { nativeEvent: { contentOffset: { y: number } } }) => {
+    onScrollOffset?.(e.nativeEvent.contentOffset.y)
+  }, [onScrollOffset])
+  const handleLayout = useCallback((e: { nativeEvent: { layout: { height: number } } }) => {
+    onViewportHeight?.(e.nativeEvent.layout.height)
+  }, [onViewportHeight])
+  const handleLoadMoreFocus = useCallback((focused: boolean) => {
+    if (focused && !pendingLoadMoreRef.current) listRef.current?.scrollToEnd({ animated: true })
+  }, [listRef, pendingLoadMoreRef])
+  const listFooter = useMemo(() => (hasMore ? (
+    <View style={styles.footer}>
+      <TVButton
+        ref={bindLoadMoreRef as any}
+        label={loadingMore ? tvText.loading : '加载更多歌手'}
+        tone="dark"
+        onTVFocusChange={handleLoadMoreFocus}
+        onPress={onLoadMore}
+        nextFocusUp={lastSingerHandle}
+        nextFocusLeft={searchButtonHandle ?? loadMoreHandle}
+        nextFocusRight={loadMoreHandle}
+        nextFocusDown={loadMoreHandle}
+      />
+    </View>
+  ) : null), [bindLoadMoreRef, handleLoadMoreFocus, hasMore, lastSingerHandle, loadMoreHandle, loadingMore, onLoadMore, searchButtonHandle])
+
+  return (
   <>
     {error ? <TVText variant="caption" color={palette.warnText} style={styles.error}>{error}</TVText> : null}
     <FlatList
       ref={listRef}
       data={singers}
       keyExtractor={getSingerKey}
-      getItemLayout={(_, index) => ({ length: itemSize, offset: itemSize * index, index })}
+      getItemLayout={getItemLayout}
       showsVerticalScrollIndicator={false}
       removeClippedSubviews={false}
+      initialNumToRender={8}
+      maxToRenderPerBatch={6}
+      windowSize={5}
+      updateCellsBatchingPeriod={50}
+      scrollEventThrottle={80}
+      onScroll={handleScroll}
+      onLayout={handleLayout}
       contentContainerStyle={styles.content}
       ListEmptyComponent={loading ? (
         <TVRowListSkeleton count={5} rowHeight={tvSize(76)} showAvatar />
@@ -87,21 +132,7 @@ const TVSearchSingerList = ({
           {hasQuery ? '未找到匹配歌手，可换个关键词试试' : '输入歌手名（支持首字母/全拼/扫码输歌），搜到的歌手可直接关注并同步到音乐馆「我的关注」'}
         </TVText>
       ) : null}
-      ListFooterComponent={hasMore ? (
-        <View style={styles.footer}>
-          <TVButton
-            ref={bindLoadMoreRef as any}
-            label={loadingMore ? tvText.loading : '加载更多歌手'}
-            tone="dark"
-            onTVFocusChange={focused => { if (focused && !pendingLoadMoreRef.current) listRef.current?.scrollToEnd({ animated: true }) }}
-            onPress={onLoadMore}
-            nextFocusUp={singers.length ? (getSingerRowHandle(getSingerKey(singers[singers.length - 1])) ?? undefined) : loadMoreHandle}
-            nextFocusLeft={searchButtonHandle ?? loadMoreHandle}
-            nextFocusRight={loadMoreHandle}
-            nextFocusDown={loadMoreHandle}
-          />
-        </View>
-      ) : null}
+      ListFooterComponent={listFooter}
       renderItem={({ item, index }) => {
         const key = getSingerKey(item)
         const prevKey = singers[index - 1] ? getSingerKey(singers[index - 1]) : null
@@ -136,7 +167,7 @@ const TVSearchSingerList = ({
                 <>
                   <View style={[styles.avatarBox, { backgroundColor: palette.coverSurface, borderColor: focused ? palette.focusSurfaceBorder : palette.border }]}>
                     {item.avatar
-                      ? <TVImage url={item.avatar} style={styles.avatarImg as ImageStyle} resizeMode="cover" />
+                      ? <TVImage url={item.avatar} preferredSize={150} style={styles.avatarImg as ImageStyle} resizeMode="cover" />
                       : <TVText variant="cardTitle" color={focused ? palette.focusSurfaceAccent : palette.accentText}>{item.name.slice(0, 1)}</TVText>}
                   </View>
                   <View style={styles.infoCol}>
@@ -189,7 +220,8 @@ const TVSearchSingerList = ({
       }}
     />
   </>
-)
+  )
+}
 
 const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   error: { marginBottom: tvSize(12) },

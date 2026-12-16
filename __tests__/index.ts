@@ -17,5 +17,7 @@ import './tvSearchSonglist.test'
 import './tvPlaybackMeta.test'
 import './tvGridLayout.test'
 import './tvCache.test'
+import './tvPerformanceAndDeeplink.test'
+import './tvListScrollLogic.test'
 
 void run()

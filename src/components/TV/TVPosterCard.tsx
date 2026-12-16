@@ -1,4 +1,4 @@
-import { forwardRef, memo, type ComponentProps } from 'react'
+import { forwardRef, memo, useMemo, type ComponentProps } from 'react'
 import { View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import Image from '@/components/common/Image'
 import Focusable from './Focusable'
@@ -31,6 +31,17 @@ const sizes = {
 
 const CARD_PAD = tvSize(8)
 
+const LOVE_BACKDROP_IMAGE_STYLE: ImageStyle = {
+  position: 'absolute',
+  left: 0,
+  right: 0,
+  top: 0,
+  bottom: 0,
+  width: '100%',
+  height: '100%',
+  opacity: 0.28,
+}
+
 const TVPosterCard = forwardRef<any, Props>(({
   title,
   subtitle,
@@ -53,10 +64,13 @@ const TVPosterCard = forwardRef<any, Props>(({
   const artHeight = cardWidth && cardWidth > CARD_PAD * 2
     ? Math.round(artWidth * (baseSize.height / baseSize.width))
     : baseSize.height
-  const artSize = { width: artWidth, height: artHeight }
-  const cardFallbackNode = coverFallback === 'music'
-    ? <TVText style={styles.musicGlyph}>♪</TVText>
-    : <TVText variant="pageTitle" style={styles.placeholder}>{title.slice(0, 1)}</TVText>
+  const artSize = useMemo(() => ({ width: artWidth, height: artHeight }), [artHeight, artWidth])
+  const titleInitial = title.slice(0, 1)
+  const cardFallbackNode = useMemo(() => (
+    coverFallback === 'music'
+      ? <TVText style={styles.musicGlyph}>♪</TVText>
+      : <TVText variant="pageTitle" style={styles.placeholder}>{titleInitial}</TVText>
+  ), [coverFallback, titleInitial])
 
   return (
     <Focusable
@@ -78,7 +92,7 @@ const TVPosterCard = forwardRef<any, Props>(({
           >
             {variant === 'love' ? (
               <>
-                {image ? <Image url={image} style={[styles.image as ImageStyle, styles.loveBackdropImg as ImageStyle]} resizeMode="cover" fallback={null} /> : null}
+                {image ? <Image url={image} style={LOVE_BACKDROP_IMAGE_STYLE} resizeMode="cover" preferredSize={240} fallback={null} /> : null}
                 <View pointerEvents="none" style={styles.loveWash} />
                 <View pointerEvents="none" style={styles.loveGlowTopLeft} />
                 <View pointerEvents="none" style={styles.loveGlowBottomRight} />
@@ -96,10 +110,11 @@ const TVPosterCard = forwardRef<any, Props>(({
                     url={image}
                     style={styles.image as ImageStyle}
                     resizeMode="cover"
+                    preferredSize={size === 'hero' || size === 'wide' ? 360 : 280}
                     fallback={cardFallbackNode}
                   />
                 ) : cardFallbackNode}
-                {!focused ? <View style={styles.artOverlay} /> : null}
+                <View pointerEvents="none" style={[styles.artOverlay, { opacity: focused ? 0 : 1 }]} />
               </>
             )}
             {badge ? (
@@ -109,7 +124,7 @@ const TVPosterCard = forwardRef<any, Props>(({
                 </TVText>
               </View>
             ) : null}
-            {focused ? <View pointerEvents="none" style={[styles.artFocusRing, { borderColor: palette.focusRing }]} /> : null}
+            <View pointerEvents="none" style={[styles.artFocusRing, { borderColor: palette.focusRing, opacity: focused ? 1 : 0 }]} />
           </View>
           <TVText
             variant="cardTitle"

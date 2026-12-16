@@ -48,8 +48,15 @@ public class BatteryOptimizationUtil {
     PackageManager pmgr = context.getPackageManager();
     List<ResolveInfo> resolveInfos = pmgr.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
     if (resolveInfos.isEmpty()) {
-      Log.w("BatteryOptimizationUtil", "No Activity found to handle ignore battery optimization intent");
-      return false;
+      Log.w("BatteryOptimizationUtil", "Direct ignore-battery intent missing, trying settings list fallback");
+      Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+      fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      List<ResolveInfo> fallbackInfos = pmgr.queryIntentActivities(fallback, PackageManager.MATCH_DEFAULT_ONLY);
+      if (fallbackInfos.isEmpty()) {
+        Log.w("BatteryOptimizationUtil", "No Activity found to handle battery optimization settings");
+        return false;
+      }
+      intent = fallback;
     }
 
     try {

@@ -67,14 +67,27 @@ export const TV_STARTUP_TAB_OPTIONS: ReadonlyArray<{ id: TVStartupTab, label: st
   { id: 'settings', label: '设置' },
 ]
 
+export type TVPerformanceMode = 'smooth' | 'standard'
+
+export const TV_PERFORMANCE_MODE_OPTIONS: ReadonlyArray<{ id: TVPerformanceMode, label: string }> = [
+  { id: 'smooth', label: '流畅模式（默认）' },
+  { id: 'standard', label: '标准流光特效' },
+]
+
+export const resolveTVPerformanceMode = (raw?: string | null): TVPerformanceMode => (
+  raw === 'standard' ? 'standard' : 'smooth'
+)
+
 export type TVPreferenceKey =
   | 'tv.themeMode'
+  | 'tv.performanceMode'
   | 'tv.fullscreenLyricSize'
   | 'tv.showPlayerSource'
   | 'tv.backgroundPlay'
   | 'tv.showHomeQuickCards'
   | 'tv.homeQuickSlots'
   | 'tv.showTouchBackButton'
+  | 'tv.batteryWhitelist'
   | 'tv.searchSystemIme'
   | 'tv.startupTab'
   | 'tv.rememberLastSource'
@@ -82,7 +95,7 @@ export type TVPreferenceKey =
 
 export interface TVPreferenceItem {
   key: TVPreferenceKey
-  kind?: 'switch' | 'themeMode' | 'startupTab' | 'fullscreenLyricSize' | 'homeQuickSlots'
+  kind?: 'switch' | 'themeMode' | 'performanceMode' | 'startupTab' | 'fullscreenLyricSize' | 'homeQuickSlots' | 'batteryWhitelist'
   title: string
   desc: string
   onLabel?: string
@@ -107,6 +120,12 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
         kind: 'themeMode',
         title: '全局界面主题',
         desc: '控制整个软件（含开机动画、首页、音乐馆、歌单、搜索、设置与播放页）的外观模式，支持深色、浅色或跟随系统自动切换',
+      },
+      {
+        key: 'tv.performanceMode',
+        kind: 'performanceMode',
+        title: '画面性能模式',
+        desc: '所有电视默认开启「流畅模式」（关闭动态漂浮光球、全屏软模糊与逐字高频重排，大幅降低 CPU/GPU 占用）；旗舰电视可切为「标准流光特效」开启完整动态光影',
       },
       {
         key: 'tv.fullscreenLyricSize',
@@ -153,6 +172,12 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
         key: 'tv.showTouchBackButton',
         title: '触屏返回按钮（平板 / 车机模式）',
         desc: '开启后在播放页与各二级页左上角常驻「返回」按钮，无遥控器也能顺畅退回上级界面',
+      },
+      {
+        key: 'tv.batteryWhitelist',
+        kind: 'batteryWhitelist',
+        title: '忽略电池优化（后台防杀）',
+        desc: '将 ZL-Music 加入系统电池白名单，防止车机或电视系统在后台自动清理音乐播放进程（开启车机/后台播放时也会引导授权）',
       },
       {
         key: 'tv.searchSystemIme',

@@ -12,7 +12,7 @@ import { TVPosterShelfSkeleton } from '@/components/TV/TVSkeleton'
 import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
-import { useTVTheme } from '@/theme/tvTheme'
+import { useTVSmoothMode, useTVTheme } from '@/theme/tvTheme'
 import { exitApp, setComponentId, updateSetting } from '@/core/common'
 import { COMPONENT_IDS, LIST_IDS } from '@/config/constant'
 import { togglePlay } from '@/core/player/player'
@@ -31,7 +31,7 @@ import songlistState, { type ListInfoItem } from '@/store/songlist/state'
 import { useBackHandler } from '@/utils/hooks/useBackHandler'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { getCachedIsTV } from '@/utils/tvMode'
-import { markTVHomeReady, onTVRemoteEvent, syncBootSplashPrefs } from '@/utils/nativeModules/utils'
+import { markTVHomeReady, syncBootSplashPrefs } from '@/utils/nativeModules/utils'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
 import { useNavigationComponentDidAppear, useNavigationComponentDidDisappear } from '@/navigation/hooks'
@@ -67,9 +67,8 @@ import {
   type TVStartupTab,
 } from './tvPreferences'
 import {
+  resolveNextMountedTabs,
   resolveTVShellBackAction,
-  resolveTVTabSwitchDelayMs,
-  resolveTVTopBarDownAction,
   resolveTVTopBarPressAction,
 } from './tvTabShellLogic'
 import {
@@ -138,10 +137,15 @@ const TVTabKeepAlive = memo(({ active, children }: PropsWithChildren<{ active: b
 
 function TVHome({ componentId }: { componentId: string }) {
   const palette = useTVTheme()
+  const isSmoothMode = useTVSmoothMode()
+  const isSmoothModeRef = useRef(isSmoothMode)
+  isSmoothModeRef.current = isSmoothMode
   const musicInfo = usePlayerMusicInfo()
   const isPlay = useIsPlay()
   const isPlayRef = useRef(isPlay)
   isPlayRef.current = isPlay
+  // 宿主是否处于导航栈顶可见态：推入播放页/详情页后暂停首页进度条与音波动画，避免隐藏页每秒触发 Yoga 布局
+  const [screenVisible, setScreenVisible] = useState(true)
   const pactAccepted = useSettingValue('tv.pactAccepted')
   const pactAcceptedRef = useRef(pactAccepted)
   pactAcceptedRef.current = pactAccepted
@@ -190,7 +194,6 @@ function TVHome({ componentId }: { componentId: string }) {
   const tabRefsMap = useRef<Record<string, FocusNode>>({})
   const activeTabFocus = useRef<FocusNode>(null)
   const focusedTabIdRef = useRef<TVStartupTab | null>(null)
-  const tabSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const focusRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const contentPrimaryNodeRef = useRef<FocusNode>(null)
   const lastFocusedNodeBeforeLeaveRef = useRef<FocusNode>(null)
@@ -240,13 +243,6 @@ function TVHome({ componentId }: { componentId: string }) {
   const viewportHRef = useRef(0)
   const mountedRef = useRef(true)
   const queueFocusRefresh = useTVFocusRefresh()
-
-  const clearTabSwitchTimer = useCallback(() => {
-    if (tabSwitchTimerRef.current) {
-      clearTimeout(tabSwitchTimerRef.current)
-      tabSwitchTimerRef.current = null
-    }
-  }, [])
 
   const clearFocusRetryTimer = useCallback(() => {
     if (focusRetryTimerRef.current) {
@@ -299,7 +295,6 @@ function TVHome({ componentId }: { componentId: string }) {
   }, [])
 
   const switchActiveTab = useCallback((nextTab: TVStartupTab, options?: TVMainTabRequestOptions) => {
-    clearTabSwitchTimer()
     const focusContent = Boolean(options?.focusContent)
     if (options?.searchKeyword) {
       setPendingSearchKeyword(options.searchKeyword)
@@ -317,14 +312,32 @@ function TVHome({ componentId }: { componentId: string }) {
     }
     contentPrimaryNodeRef.current = null
     setContentPrimaryHandle(undefined)
-    if (!mountedTabsRef.current[nextTab]) {
-      const updated = { ...mountedTabsRef.current, [nextTab]: true }
+    const updated = resolveNextMountedTabs({
+      prev: mountedTabsRef.current,
+      nextTab,
+      smoothMode: isSmoothModeRef.current,
+    })
+    if (updated !== mountedTabsRef.current) {
       mountedTabsRef.current = updated
       setMountedTabs(updated)
     }
     activeTabRef.current = nextTab
     setActiveTab(nextTab)
-  }, [clearFocusRetryTimer, clearTabSwitchTimer, focusContentPrimary])
+  }, [clearFocusRetryTimer, focusContentPrimary])
+
+  // 切换到流畅模式时立即清理已隐藏的非首页重 Tab，释放低端电视内存与原生视图树
+  useEffect(() => {
+    if (!isSmoothMode) return
+    const pruned = resolveNextMountedTabs({
+      prev: mountedTabsRef.current,
+      nextTab: activeTabRef.current,
+      smoothMode: true,
+    })
+    if (pruned !== mountedTabsRef.current) {
+      mountedTabsRef.current = pruned
+      setMountedTabs(pruned)
+    }
+  }, [isSmoothMode])
 
   // 注册主壳 Tab 切换桥（供手机扫码远程搜歌、冷启动自动更新弹窗等跨模块无缝直达）
   useEffect(() => {
@@ -349,10 +362,9 @@ function TVHome({ componentId }: { componentId: string }) {
       mountedRef.current = false
       clearTimeout(refreshTimer)
       clearTimeout(coldFocusTimer)
-      clearTabSwitchTimer()
       clearFocusRetryTimer()
     }
-  }, [clearFocusRetryTimer, clearTabSwitchTimer, focusContentPrimary, queueFocusRefresh])
+  }, [clearFocusRetryTimer, focusContentPrimary, queueFocusRefresh])
 
   // 「推荐」Tab 激活时同步上报 Hero 首钮作为内容区入口焦点，并注册回顶滚动回调
   const scrollToHero = useCallback((animated = true) => {
@@ -427,12 +439,16 @@ function TVHome({ componentId }: { componentId: string }) {
     }
   }, [focusContentPrimary, pactAccepted, startupTab, switchActiveTab])
 
-  // 方案 A：顶栏切换 85ms 极轻原生淡入（0.84 → 1.0，不黑闪、丝滑衔接）
+  // 切页轻淡入（仅标准流光特效启用；流畅模式直接满不透明度切换，避免 Mali-G31 整屏离屏层分配）
   const tabFadeOpacity = useRef(new Animated.Value(1)).current
   const tabFadeInitializedRef = useRef(false)
   useEffect(() => {
     if (!tabFadeInitializedRef.current) {
       tabFadeInitializedRef.current = true
+      return
+    }
+    if (isSmoothModeRef.current) {
+      tabFadeOpacity.setValue(1)
       return
     }
     tabFadeOpacity.setValue(0.84)
@@ -456,34 +472,16 @@ function TVHome({ componentId }: { componentId: string }) {
     if (activeTab === 'home') queueFocusRefresh()
   }, [activeTab, queueFocusRefresh, quickSlotIds, showHomeQuickCards])
 
-  // 顶栏横向聚焦切页：已保活挂载的 Tab 0ms 一帧切换；首次未访问的重 Tab 留 110ms 掠过合并，
-  // 连续快按 ←/→ 跨多栏时不白挂载中间 Tab，手快按 OK / ↓ 依然 0ms 立即冲刷切入
+  // 顶栏横向移动只更新光标记录，绝不自动挂载/卸载下方页面；按 OK 键（或触屏点击）才正式切页
   const handleTopTabFocus = useCallback((tabId: string) => {
-    const target = tabId as TVStartupTab
-    focusedTabIdRef.current = target
-    clearTabSwitchTimer()
-    if (target === activeTabRef.current) return
-    const delayMs = resolveTVTabSwitchDelayMs(Boolean(mountedTabsRef.current[target]))
-    if (delayMs <= 0) {
-      if (!mountedRef.current) return
-      if (!isActiveTVFocusScope(componentId) || isTVDialogActive() || isTVPactModalVisible()) return
-      switchActiveTab(target, { focusContent: false })
-      return
-    }
-    tabSwitchTimerRef.current = setTimeout(() => {
-      tabSwitchTimerRef.current = null
-      if (!mountedRef.current || focusedTabIdRef.current !== target) return
-      if (!isActiveTVFocusScope(componentId) || isTVDialogActive() || isTVPactModalVisible()) return
-      switchActiveTab(target, { focusContent: false })
-    }, delayMs)
-  }, [clearTabSwitchTimer, componentId, switchActiveTab])
+    focusedTabIdRef.current = tabId as TVStartupTab
+  }, [])
 
   const handleTopTabBlur = useCallback((tabId: string) => {
     if (focusedTabIdRef.current === tabId) {
       focusedTabIdRef.current = null
-      clearTabSwitchTimer()
     }
-  }, [clearTabSwitchTimer])
+  }, [])
 
   const handleTopTabPress = useCallback((pressedTabId: TVStartupTab) => {
     const action = resolveTVTopBarPressAction({
@@ -497,22 +495,6 @@ function TVHome({ componentId }: { componentId: string }) {
     }
     switchActiveTab(action.targetTab, { focusContent: true })
   }, [focusContentPrimary, switchActiveTab])
-
-  // 防抖窗口早按 ↓ 守卫：焦点已移到目标 Tab 但未满 140ms 时按下 ↓，立刻切入并落焦新 Tab 首焦点
-  useEffect(() => {
-    if (!getCachedIsTV()) return
-    return onTVRemoteEvent(({ eventType, eventKeyAction }) => {
-      if (eventType !== 'down' || eventKeyAction !== 0) return
-      if (!isActiveTVFocusScope(componentId) || isTVDialogActive() || isTVPactModalVisible()) return
-      const action = resolveTVTopBarDownAction({
-        activeTab: activeTabRef.current,
-        focusedTabId: focusedTabIdRef.current,
-      })
-      if (action.type === 'flushAndFocusContent') {
-        switchActiveTab(action.targetTab, { focusContent: true })
-      }
-    })
-  }, [componentId, switchActiveTab])
 
   // 大厂三段式返回键：内容区 → 滚顶并回顶栏；非主 Tab 顶栏 → 回主 Tab 顶栏；主 Tab 顶栏 → 退出确认框
   const handleShellBack = useCallback((): boolean => {
@@ -899,13 +881,14 @@ function TVHome({ componentId }: { componentId: string }) {
 
   // 进入二级页（播放页 / 详情页 / 歌手页 / 播放列表 / 改名页）前记住原焦点，退回主壳时原位无损恢复
   useNavigationComponentDidDisappear(componentId, useCallback(() => {
-    clearTabSwitchTimer()
+    setScreenVisible(false)
     const current = getActiveTVTargetRef() as FocusNode
     if (current) lastFocusedNodeBeforeLeaveRef.current = current
-  }, [clearTabSwitchTimer]))
+  }, []))
 
   // 从二级页返回主壳时保留当前 Tab，并按优先级恢复焦点：待落内容首焦点 > 离屏前原位焦点 > 内容首焦点
   useNavigationComponentDidAppear(componentId, useCallback(() => {
+    setScreenVisible(true)
     if (activeTabRef.current === 'home') {
       readBoardSource()
     }
@@ -976,6 +959,10 @@ function TVHome({ componentId }: { componentId: string }) {
   const handlePendingSearchConsumed = useCallback(() => {
     setPendingSearchKeyword(null)
   }, [])
+
+  const handleOpenPlayer = useCallback(() => {
+    pushTVPlayerScreen(componentId)
+  }, [componentId])
 
   const risingBoardMeta = topRisingBoard ? boardMetas[String(topRisingBoard.bangid)] : undefined
   const quickRefsBySlot = useMemo(
@@ -1178,9 +1165,9 @@ function TVHome({ componentId }: { componentId: string }) {
           onActiveTabReady={queueFocusRefresh}
           onTabFocus={handleTopTabFocus}
           onTabBlur={handleTopTabBlur}
-          onOpenPlayer={() => { pushTVPlayerScreen(componentId) }}
+          onOpenPlayer={handleOpenPlayer}
+          screenVisible={screenVisible}
           disablePressBlur
-          blockDownOnInactiveTabs
           jsPreferredActiveTab
         />
 
@@ -1192,7 +1179,7 @@ function TVHome({ componentId }: { componentId: string }) {
             style={styles.homeScroll}
             contentContainerStyle={styles.homeScrollContent}
             showsVerticalScrollIndicator={false}
-            scrollEventThrottle={16}
+            scrollEventThrottle={80}
             onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
             onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
           >
@@ -1202,9 +1189,9 @@ function TVHome({ componentId }: { componentId: string }) {
                 title={heroTitle}
                 subtitle={heroSubtitle}
                 image={musicInfo.pic}
-                isPlaying={isPlay}
+                isPlaying={isPlay && screenVisible && activeTab === 'home'}
                 liveProgress={Boolean(musicInfo.id)}
-                liveProgressActive={activeTab === 'home' && Boolean(musicInfo.id)}
+                liveProgressActive={screenVisible && activeTab === 'home' && Boolean(musicInfo.id)}
               >
                 <TVButton ref={playFocus.ref as any} label={musicInfo.id ? '进入播放页' : tvText.viewSonglists} tone="dark" onTVFocusChange={handleHeroFocusChange} onPress={() => {
                   if (musicInfo.id) { pushTVPlayerScreen(componentId); return }
@@ -1286,14 +1273,14 @@ function TVHome({ componentId }: { componentId: string }) {
                           {entry.id === 'love' ? (
                             <>
                               {entry.cover ? (
-                                <Image url={entry.cover} style={[styles.quickArtImg as ImageStyle, styles.quickArtLoveImg as ImageStyle]} resizeMode="cover" />
+                                <Image url={entry.cover} preferredSize={150} style={[styles.quickArtImg as ImageStyle, styles.quickArtLoveImg as ImageStyle]} resizeMode="cover" />
                               ) : null}
                               <View pointerEvents="none" style={styles.quickArtLoveGlowTop} />
                               <View pointerEvents="none" style={styles.quickArtLoveGlowBottom} />
                               <TVText style={styles.quickArtLoveHeart}>♥</TVText>
                             </>
                           ) : entry.cover ? (
-                            <Image url={entry.cover} style={styles.quickArtImg as ImageStyle} resizeMode="cover" />
+                            <Image url={entry.cover} preferredSize={150} style={styles.quickArtImg as ImageStyle} resizeMode="cover" />
                           ) : entry.id === 'recent' ? (
                             <View pointerEvents="none" style={styles.quickVinylDisc}>
                               <View style={styles.quickVinylRing} />

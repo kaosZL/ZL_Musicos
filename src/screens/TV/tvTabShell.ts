@@ -101,3 +101,19 @@ export const isTVSettingsScreenActive = () => {
   const active = getActiveTVFocusScope()
   return Boolean(active && settingsScopeIds.has(active))
 }
+
+const playerScopeIds = new Set<string>()
+
+export const registerTVPlayerScope = (componentId: string) => {
+  playerScopeIds.add(componentId)
+}
+
+export const unregisterTVPlayerScope = (componentId: string) => {
+  playerScopeIds.delete(componentId)
+}
+
+/** 当前栈顶活动屏是否已经是 TV 播放页（防止 Scheme URL / 远程点歌叠推第二层播放页） */
+export const isTVPlayerScreenActive = () => {
+  const active = getActiveTVFocusScope()
+  return Boolean(active && playerScopeIds.has(active))
+}

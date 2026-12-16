@@ -146,7 +146,7 @@ const TVPactModal = ({ visible, onAccept }: Props) => {
             showsVerticalScrollIndicator
             onContentSizeChange={(_, height) => { contentHeightRef.current = height }}
             onScroll={event => { scrollOffsetRef.current = event.nativeEvent.contentOffset.y }}
-            scrollEventThrottle={16}
+            scrollEventThrottle={80}
             contentContainerStyle={styles.scrollContent}
           >
             {PACT_SECTIONS.map(section => (

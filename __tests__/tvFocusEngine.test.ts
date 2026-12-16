@@ -4,6 +4,8 @@ import {
   focusPreferredTVTarget,
   focusTVTargetByRef,
   moveTVFocus,
+  notifyTVTargetBlurred,
+  notifyTVTargetFocused,
   registerTVFocusTarget,
   setActiveTVFocusScope,
   subscribeTVTargetFocusState,
@@ -235,4 +237,64 @@ test('保活隐藏子树（active=false）：不参与焦点移动与兜底，�
   ok(await moveTVFocus('down'))
   ok(hiddenCard.focused() && !visibleCard.focused(), '重新激活后的保活 Tab 卡片应立刻恢复可聚焦')
   cleanup(scope, [topTab.id, hiddenCard.id, visibleCard.id])
+})
+
+test('O(1) 倒排句柄索引：卸载目标后清理索引且同名 ref 更新后可即时命中', async() => {
+  const scope = 'engine-t13'
+  setActiveTVFocusScope(scope)
+  const a = makeTarget(scope, 0, 0)
+  const b = makeTarget(scope, 200, 0)
+  updateTVFocusTarget(a.id, { nextFocusRight: b.ref.__tag })
+  ok(await focusTVTargetByRef(a.ref))
+  ok(await moveTVFocus('right'))
+  ok(b.focused())
+
+  // 卸载 b 后重新注册一个带新 tag 的目标并更新 a 的显式右邻居
+  unregisterTVFocusTarget(b.id)
+  const c = makeTarget(scope, 400, 0)
+  updateTVFocusTarget(a.id, { nextFocusRight: c.ref.__tag })
+  ok(await focusTVTargetByRef(a.ref))
+  ok(await moveTVFocus('right'))
+  ok(c.focused(), '更新索引后应零延迟命中新目标 c')
+  cleanup(scope, [a.id, c.id])
+})
+
+test('同步零定时器显式快路径与 250ms 原生焦点回声拦截', async() => {
+  const scope = 'engine-t14'
+  setActiveTVFocusScope(scope)
+  let measureCalls = 0
+  const makeTracked = () => {
+    const ref = {
+      __tag: nextTag++,
+      measureInWindow(cb: (a: number, b: number, c: number, d: number) => void) {
+        measureCalls++
+        cb(0, 0, 100, 46)
+      },
+      focus() { },
+    } as any
+    const id = registerTVFocusTarget(scope, ref, false)
+    const states: boolean[] = []
+    subscribeTVTargetFocusState(id, focused => { states.push(focused) })
+    return { id, ref, focused: () => states[states.length - 1] === true }
+  }
+  const prev = makeTracked()
+  const next = makeTracked()
+  updateTVFocusTarget(prev.id, { nextFocusRight: next.ref.__tag })
+  updateTVFocusTarget(next.id, { nextFocusLeft: prev.ref.__tag })
+  ok(await focusTVTargetByRef(prev.ref))
+
+  // 不 await：同步快路径必须在调用返回 Promise 前即刻更新焦点，且零 measureInWindow
+  const movePromise = moveTVFocus('right')
+  ok(next.focused() && !prev.focused(), '显式快路径应在同步阶段立刻切换焦点')
+  eq(measureCalls, 0, '显式快路径不应触发任何 measureInWindow')
+
+  // 模拟慢速 TV 在 250ms 内延迟回传旧目标的 onFocus 与当前目标的旧 onBlur
+  eq(notifyTVTargetFocused(prev.id), false, '旧目标延迟 onFocus 回声应被拦截')
+  eq(notifyTVTargetBlurred(next.id), false, '当前目标延迟 onBlur 回声应被拦截')
+  eq(notifyTVTargetFocused(next.id), true, '当前目标自身 onFocus 应放行')
+  eq(notifyTVTargetBlurred(prev.id), true, '非当前目标 onBlur 应正常放行')
+  ok(next.focused() && !prev.focused(), '被拦截的旧回声不得把焦点倒拽回 prev')
+
+  ok(await movePromise)
+  cleanup(scope, [prev.id, next.id])
 })

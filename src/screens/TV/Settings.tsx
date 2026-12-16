@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import { Image, Pressable, ScrollView, Text, View, findNodeHandle, type TextStyle, type ViewStyle } from 'react-native'
-import TVAppleScaffold from '@/components/TV/TVAppleScaffold'
+import TVStandaloneTabScaffold from '@/components/TV/TVStandaloneTabScaffold'
 import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
@@ -11,7 +11,7 @@ import Focusable from '@/components/TV/Focusable'
 import { tvColors, tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 import { useSettingValue } from '@/store/setting/hook'
-import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
+import playerState from '@/store/player/state'
 import { useStatus, useUserApiList } from '@/store/userApi/hook'
 import apiSourceInfo from '@/utils/musicSdk/api-source-info'
 import { resolveFallbackApiSource, setApiSource } from '@/core/apiSource'
@@ -104,10 +104,6 @@ function TVSettings({
   const audioCacheLimit = useSettingValue('player.cacheSize')
   const removedSources = useSettingValue('common.tvRemovedSources')
   const alertsMigrated = useSettingValue('common.tvUpdateAlertsOffMigrated')
-  const musicInfo = usePlayerMusicInfo()
-  const isPlay = useIsPlay()
-  const isPlayRef = useRef(isPlay)
-  isPlayRef.current = isPlay
   const userApiList = useUserApiList()
   const apiStatus = useStatus()
   const [openedForUpdate] = useState(() => hasPendingTVUpdateAction())
@@ -203,7 +199,7 @@ function TVSettings({
   }, [onRegisterScrollTop, tabActive])
 
   useTVNavigationBack(embedded ? undefined : componentId)
-  useTVRemoteActions({ playPause: () => { if (musicInfo.id) pushTVPlayerScreen(componentId) } }, componentId, { enabled: !embedded })
+  useTVRemoteActions({ playPause: () => { if (playerState.musicInfo.id) pushTVPlayerScreen(componentId) } }, componentId, { enabled: !embedded })
 
   useEffect(() => {
     if (alertsMigrated || !userApiList.length) return
@@ -807,7 +803,7 @@ function TVSettings({
         freedBytes: result.freedBytes,
         clearedMetaCount: result.clearedMetaCount,
         remainingAudioBytes: result.after.audioBytes,
-        isPlaying: isPlayRef.current,
+        isPlaying: playerState.isPlay,
       }))
     } catch {
       if (mountedRef.current) showTVToast('清理缓存失败，请稍后重试', { tone: 'warn' })
@@ -896,7 +892,7 @@ function TVSettings({
         style={styles.scroll}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
-        scrollEventThrottle={16}
+        scrollEventThrottle={80}
         onScroll={event => { scrollYRef.current = event.nativeEvent.contentOffset.y }}
         onLayout={event => { viewportHRef.current = event.nativeEvent.layout.height }}
       >
@@ -1239,7 +1235,7 @@ function TVSettings({
   if (embedded) return contentBody
 
   return (
-    <TVAppleScaffold image={musicInfo.pic}>
+    <TVStandaloneTabScaffold>
       <TVTopTabs
         items={createTVTabs(componentId, 'settings')}
         activeId="settings"
@@ -1250,7 +1246,7 @@ function TVSettings({
         onActiveTabReady={settingsFocusRefresh}
       />
       {contentBody}
-    </TVAppleScaffold>
+    </TVStandaloneTabScaffold>
   )
 }
 

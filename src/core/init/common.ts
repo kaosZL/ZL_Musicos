@@ -3,6 +3,8 @@
 import playerState from '@/store/player/state'
 import { prefetch } from '@/components/common/ImageBackground'
 import { setBgPic } from '@/core/common'
+import { getCachedIsTV } from '@/utils/tvMode'
+import { optimizeTVCoverUrl } from '@/utils/tvImageUrl'
 
 // const handleUpdateSourceNmaes = () => {
 //   const prefix = settingState.setting['common.sourceNameType'] == 'real' ? 'source_' : 'source_alias_'
@@ -35,7 +37,10 @@ export default async(setting: LX.AppSetting) => {
   let isDynamicBg = setting['theme.dynamicBg']
   const handleUpdatePic = (pic: string) => {
     if (!pic) return
-    const picUrl = formatUri(pic)
+    // TV 端不使用手机版全局动态背景图；即便老用户升级前开启过 theme.dynamicBg，也不预取未缩图原图，避免无谓解码占用内存
+    if (getCachedIsTV()) return
+    const rawUrl = formatUri(pic)
+    const picUrl = optimizeTVCoverUrl(rawUrl, 600) ?? rawUrl
     void prefetch(picUrl).then(() => {
       if (pic != playerState.musicInfo.pic || !isDynamicBg) return
       setBgPic(picUrl)

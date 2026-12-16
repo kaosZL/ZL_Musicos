@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Animated, Easing, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { getPosition } from '@/plugins/player'
+import playerState, { type InitState } from '@/store/player/state'
 import { getTVLyricPalette } from '@/screens/TV/playerLyricStyle'
 import { computeWordProgress, type LyricWordToken } from '@/screens/TV/playerWordLyrics'
 
@@ -9,7 +10,6 @@ interface Props {
   text: string
   tokens: LyricWordToken[]
   lineStartMs: number
-  nowPlayTimeSec: number
   isPlay: boolean
   playbackRate?: number
   isLight: boolean
@@ -19,22 +19,22 @@ interface Props {
   glowColor?: string
 }
 
-const FRAME_INTERVAL_MS = 40 // ~25fps 局部刷新，仅重绘当前高亮这一行歌词
+// ~12.5fps 局部节流刷新：客厅电视距离下扫光依然顺滑，JS 与 Yoga 排版负载减半
+const FRAME_INTERVAL_MS = 80
 
 const APPLE_EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1)
 
 /**
  * Apple Music / 网易云 TV 极简高质感逐字扫光高亮歌词行（独立 memo 隔离刷新，绝不触发整个播放页重渲染）：
+ * - 直接从 playerState / state_event 同步进度锚点，父组件无需订阅 useProgress() 造成整页每秒重渲染；
  * - 严格跟踪真实播放毫秒（不把前奏/元数据提前行强行抬升到 lineStartMs），前奏期间静默等待开唱，绝不每秒闪回；
- * - 支持中途进页、切全屏、暂停保位与向后拖动进度条重跑扫光；
- * - 700 Crisp Bold 字重避开安卓 TV 900 伪加粗发胖，96% 柔白 / 深靛墨黑 + 封面流光柔晕 + 轻盈微浮。
+ * - onLayout 回调按索引缓存 + rAF 合并批量写入宽度，彻底消除切行瞬间的 15 次连续 setState 风暴。
  */
 const TVKaraokeLyricLine = ({
   lineKey,
   text,
   tokens,
   lineStartMs,
-  nowPlayTimeSec,
   isPlay,
   playbackRate = 1,
   isLight,
@@ -44,7 +44,7 @@ const TVKaraokeLyricLine = ({
   glowColor,
 }: Props) => {
   const rate = playbackRate > 0 ? playbackRate : 1
-  const initialPlayMs = Math.max(0, nowPlayTimeSec * 1000)
+  const initialPlayMs = Math.max(0, playerState.progress.nowPlayTime * 1000)
   const [elapsedMs, setElapsedMs] = useState(() => initialPlayMs - lineStartMs)
   const [tokenWidths, setTokenWidths] = useState<Record<number, number>>({})
   const [rafGeneration, setRafGeneration] = useState(0)
@@ -54,7 +54,14 @@ const TVKaraokeLyricLine = ({
   const isPlayRef = useRef(isPlay)
   const rateRef = useRef(rate)
   rateRef.current = rate
+  const lineStartMsRef = useRef(lineStartMs)
+  lineStartMsRef.current = lineStartMs
   const enterAnim = useRef(new Animated.Value(1)).current
+
+  // 合并同帧 onLayout 宽度测量，避免切行时每个字符各自 setState
+  const pendingWidthsRef = useRef<Record<number, number> | null>(null)
+  const widthFlushRafRef = useRef<number>(0)
+  const layoutHandlersRef = useRef<Map<number, (e: LayoutChangeEvent) => void>>(new Map())
 
   const readCurrentPlayMs = useCallback((now = Date.now()) => {
     if (!isPlayRef.current) return anchorRef.current.playTimeMs
@@ -63,9 +70,14 @@ const TVKaraokeLyricLine = ({
 
   // 切行时重置宽度缓存、播轻盈入场微动效，并拉一次原生毫秒级精确进度校准锚点
   useEffect(() => {
+    if (widthFlushRafRef.current) {
+      cancelAnimationFrame(widthFlushRafRef.current)
+      widthFlushRafRef.current = 0
+    }
+    pendingWidthsRef.current = null
     setTokenWidths({})
     const now = Date.now()
-    const seedMs = Math.max(0, nowPlayTimeSec * 1000)
+    const seedMs = Math.max(0, playerState.progress.nowPlayTime * 1000)
     anchorRef.current = { playTimeMs: seedMs, perfNow: now }
     setElapsedMs(seedMs - lineStartMs)
     setRafGeneration(g => g + 1)
@@ -92,9 +104,14 @@ const TVKaraokeLyricLine = ({
       alive = false
       anim.stop()
     }
-    // 仅在歌词行变化时重校准（nowPlayTimeSec 校偏交由下方独立 effect 处理）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lineKey, lineStartMs])
+  }, [enterAnim, lineKey, lineStartMs])
+
+  useEffect(() => () => {
+    if (widthFlushRafRef.current) {
+      cancelAnimationFrame(widthFlushRafRef.current)
+      widthFlushRafRef.current = 0
+    }
+  }, [])
 
   // 播放/暂停状态切换：暂停瞬间先把真实进度落盘进 anchorRef，避免暂停或恢复时歌词进度跳变
   useEffect(() => {
@@ -112,19 +129,25 @@ const TVKaraokeLyricLine = ({
     }
   }, [isPlay, lineStartMs])
 
-  // 外部进度拖动 / 明显跳秒（真实时钟与上报进度偏差 > 900ms）时同步重锚并重启 rAF（修复向后拖动冻结）
+  // 直连 playProgressChanged：仅在外部进度拖动 / 明显跳秒（偏差 > 900ms）时重锚并重启 rAF，零父级 prop 传递
   useEffect(() => {
-    const now = Date.now()
-    const estMs = readCurrentPlayMs(now)
-    const incomingMs = Math.max(0, nowPlayTimeSec * 1000)
-    if (Math.abs(incomingMs - estMs) > 900) {
-      anchorRef.current = { playTimeMs: incomingMs, perfNow: now }
-      setElapsedMs(incomingMs - lineStartMs)
-      setRafGeneration(g => g + 1)
+    const handleProgress = (progress: InitState['progress']) => {
+      const now = Date.now()
+      const estMs = readCurrentPlayMs(now)
+      const incomingMs = Math.max(0, progress.nowPlayTime * 1000)
+      if (Math.abs(incomingMs - estMs) > 900) {
+        anchorRef.current = { playTimeMs: incomingMs, perfNow: now }
+        setElapsedMs(incomingMs - lineStartMsRef.current)
+        setRafGeneration(g => g + 1)
+      }
     }
-  }, [lineStartMs, nowPlayTimeSec, readCurrentPlayMs])
+    global.state_event.on('playProgressChanged', handleProgress)
+    return () => {
+      global.state_event.off('playProgressChanged', handleProgress)
+    }
+  }, [readCurrentPlayMs])
 
-  // 播放期间仅在当前行内部运行轻量 25fps rAF；停表后再遇拖动/切行会靠 rafGeneration 自动唤醒
+  // 播放期间仅在当前行内部运行轻量节流 rAF；停表后再遇拖动/切行会靠 rafGeneration 自动唤醒
   useEffect(() => {
     if (!isPlay || !tokens.length) return
     let rafId = 0
@@ -147,10 +170,36 @@ const TVKaraokeLyricLine = ({
     return () => { cancelAnimationFrame(rafId) }
   }, [isPlay, lineKey, lineStartMs, rafGeneration, tokens])
 
-  const handleTokenLayout = useCallback((idx: number) => (e: LayoutChangeEvent) => {
-    const w = e.nativeEvent.layout.width
-    if (w <= 0) return
-    setTokenWidths(prev => (Math.abs((prev[idx] ?? 0) - w) > 0.5 ? { ...prev, [idx]: w } : prev))
+  const getTokenLayoutHandler = useCallback((idx: number) => {
+    const cached = layoutHandlersRef.current.get(idx)
+    if (cached) return cached
+    const handler = (e: LayoutChangeEvent) => {
+      const w = e.nativeEvent.layout.width
+      if (w <= 0) return
+      if (!pendingWidthsRef.current) pendingWidthsRef.current = {}
+      pendingWidthsRef.current[idx] = w
+      if (!widthFlushRafRef.current) {
+        widthFlushRafRef.current = requestAnimationFrame(() => {
+          widthFlushRafRef.current = 0
+          const batch = pendingWidthsRef.current
+          pendingWidthsRef.current = null
+          if (!batch) return
+          setTokenWidths(prev => {
+            let changed = false
+            for (const key in batch) {
+              const k = Number(key)
+              if (Math.abs((prev[k] ?? 0) - batch[k]) > 0.5) {
+                changed = true
+                break
+              }
+            }
+            return changed ? { ...prev, ...batch } : prev
+          })
+        })
+      }
+    }
+    layoutHandlersRef.current.set(idx, handler)
+    return handler
   }, [])
 
   // 整列上推位移已由外层 TVLyricStage 统一驱动；本行专注做通透聚焦淡入（全屏居中额外叠加轻盈缩放绽放）
@@ -201,7 +250,7 @@ const TVKaraokeLyricLine = ({
       {tokens.map((token, idx) => {
         const p = progresses[idx] ?? 0
         const measuredW = tokenWidths[idx] ?? 0
-        const onLayout = handleTokenLayout(idx)
+        const onLayout = getTokenLayoutHandler(idx)
 
         if (p <= 0) {
           return (
@@ -221,7 +270,7 @@ const TVKaraokeLyricLine = ({
             </View>
           )
         }
-        const floatY = -Math.round(Math.sin(p * Math.PI) * 2.2 * 10) / 10
+        const floatY = -Math.round(Math.sin(p * Math.PI) * 2.0 * 10) / 10
         const clipWidth = measuredW > 0 ? Math.max(1, measuredW * p) : 0
         return (
           <View
@@ -235,7 +284,7 @@ const TVKaraokeLyricLine = ({
             {clipWidth > 0 ? (
               <View pointerEvents="none" style={[styles.revealMask, { width: clipWidth }]}>
                 <Text
-                  style={[baseTextStyle, sungShadowStyle, { color: sungColor, width: measuredW + 4 }]}
+                  style={[baseTextStyle, { color: sungColor, width: measuredW + 4 }]}
                   numberOfLines={1}
                   ellipsizeMode="clip"
                 >

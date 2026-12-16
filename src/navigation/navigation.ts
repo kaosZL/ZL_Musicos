@@ -23,6 +23,8 @@ import {
 } from './screenNames'
 
 import themeState from '@/store/theme/state'
+import settingState from '@/store/setting/state'
+import { resolveTVPerformanceMode } from '@/theme/tvTheme'
 import { NAV_SHEAR_NATIVE_IDS } from '@/config/constant'
 import { getStatusBarStyle } from './utils'
 import { windowSizeTools } from '@/utils/windowSizeTools'
@@ -65,6 +67,23 @@ const TV_POP_ANIMATION = {
     },
   },
 }
+
+const TV_INSTANT_ANIMATION = {
+  push: { enabled: false },
+  pop: { enabled: false },
+}
+
+const TV_STANDARD_ANIMATION = {
+  push: TV_PUSH_ANIMATION,
+  pop: TV_POP_ANIMATION,
+}
+
+/** 流畅模式关闭二级页整屏 Alpha 推栈/弹栈动画，避免 4K 离屏合成与首屏挂载争抢 UI/JS 线程 */
+const getTVScreenAnimations = () => (
+  resolveTVPerformanceMode(settingState.setting['tv.performanceMode']) === 'smooth'
+    ? TV_INSTANT_ANIMATION
+    : TV_STANDARD_ANIMATION
+)
 
 export async function pushHomeScreen() {
   const theme = themeState.theme
@@ -440,10 +459,7 @@ export const pushTVPlayerScreen = (componentId: string) => {
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
@@ -472,10 +488,7 @@ export const pushTVSearchScreen = (componentId: string, initialKeyword?: string)
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
@@ -503,10 +516,7 @@ export const pushTVQueueScreen = (componentId: string) => {
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
@@ -534,10 +544,7 @@ export const pushTVHistoryScreen = (componentId: string) => {
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
@@ -565,10 +572,7 @@ export const pushTVSettingsScreen = (componentId: string) => {
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
@@ -599,10 +603,7 @@ export const pushTVDetailScreen = (componentId: string, payload: TVDetailPayload
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
@@ -630,10 +631,7 @@ export const pushTVMyListScreen = (componentId: string) => {
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
@@ -664,10 +662,7 @@ export const pushTVRenameScreen = (componentId: string, payload: { id: string, n
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
@@ -695,10 +690,7 @@ export const pushTVPreferencesScreen = (componentId: string) => {
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
@@ -729,10 +721,7 @@ export const pushTVSingerScreen = (componentId: string, payload: TVSingerPayload
         layout: {
           componentBackgroundColor: TV_BACKGROUND_COLOR,
         },
-        animations: {
-          push: TV_PUSH_ANIMATION,
-          pop: TV_POP_ANIMATION,
-        },
+        animations: getTVScreenAnimations(),
       },
     },
   })
