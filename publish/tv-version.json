@@ -1,38 +1,38 @@
 {
-  "version": "1.9.35",
-  "tagName": "v1.9.35",
-  "releaseUrl": "https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.35",
-  "body": "## ZL-Musicos v1.9.35 (build 278)\n\n### 全新视觉与歌词升级\n- **Android TV 整卡铺满横幅图标**：全面升级为 16:9 暗场声波横幅（`ZL-Music / TV MUSIC`），覆盖 `xhdpi (640×360)` / `xxhdpi (960×540)` / `xxxhdpi (1280×720)` 全分辨率电视，告别左右大黑边（若升级后电视桌面缓存旧图，重启电视即可刷新）。\n- **播放页歌词旗舰质感升级**：参考 Apple Music / 网易云 TV 极简视觉语言，优化为 `700 / 600 / 500` 精致字重与深色 96% 柔白护眼色阶；修复深色半屏上下句双重变淡问题，并区分待唱与已唱阅读层次；译文回归同色系柔白/深灰，普通逐行歌词补齐封面流光辉光，半屏与全屏切句统一升级为原生 GPU 整列平滑上推滚动。\n- **歌词前奏与空态优化**：歌曲前奏期间展示 `♪ 音乐前奏…` 及即将开唱的歌词预览，纯音乐/无歌词曲目显示 `纯音乐，请欣赏`，加载失败显示 `歌词加载失败`，不再长挂「加载中」。\n\n### 冷启动与首播全面提速\n- **启动存储批量预热 & 延迟冷启音频引擎**：启动期改为单次批量读库并去掉无效写库，TV 非自动播放时延后初始化 ExoPlayer 与磁盘缓存扫描，音源 QuickJS 与数据改为并行预热，首次点歌零延迟触发。\n- **真正按页懒加载 & Hermes 零拷贝启动**：解耦页面懒加载（进首页不再同步执行全部 15 个页面），开启 Hermes HBC 字节码零拷贝 `mmap`；优化原生开机动画实现零堆分配去离屏缓冲，同步提速焦点引擎初始落焦并消除首页首帧重复请求。\n\n### 听歌反馈与遥控器细节打磨\n- **播放实时状态提示**：播放页新增独立状态胶囊，切歌取链、自动换源、缓冲或报错实时可见，无法播放自动跳过时弹出轻提示。\n- **遥控器体验完善**：盘活物理 `MENU` 菜单键，在非播放页一键直呼当前歌曲/歌单的操作菜单；TV 虚拟键盘补齐 `123 / ABC` 数字与符号切换；弹窗多选项网格自动跟滚且支持长更新日志上下翻阅，并解除「加入歌单」最多 5 个歌单的限制。\n- **全站细节修复**：破损封面告别旧版 `L X` 占位图并适配深浅主题；修复音乐馆歌单、歌手专辑、待播队列离屏不跟滚及队列抽屉首开定位跳动；歌单与歌手页标出 `▶` 当前播放行，首页与各分页补齐弱网重试与错误轻提示。\n\n### 安装包说明\n| 架构 | 适用设备 |\n|---|---|\n| `arm64-v8a` | 主流 64 位安卓电视 / 盒子（推荐优先尝试） |\n| `armeabi-v7a` | 32 位老旧电视 / 机顶盒 |\n| `universal` | 全架构通用包（不确定芯片架构时选此包） |\n| `x86_64` / `x86` | 模拟器或 x86 架构设备 |",
+  "version": "1.9.36",
+  "tagName": "v1.9.36",
+  "releaseUrl": "https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.36",
+  "body": "## ZL-Musicos v1.9.36 (build 281)\n\n### 全面流畅度升级（默认「流畅模式」）\n- **新增「流畅模式」（全机型默认开启）**：在「偏好」中可随时切换「流畅模式（默认）」与「标准流光特效」。流畅模式关闭动态漂浮光球、全屏软模糊、逐字歌词高频重排以及切页/二级页整屏 Alpha 离屏过渡动画，大幅降低电视与机顶盒的 CPU/GPU 负载（#31、#38）。\n- **顶栏改为「按 OK 键确认切页」**：在顶部导航栏按 `← / →` 仅移动高亮光标，不再经过时自动挂载/卸载重页面；新增底部细指示条区分「当前显示页」与「悬停光标」，按 `OK` 切换并进入对应页面，停在未确认栏目按 `↓` 会直接回到当前页内容区。\n- **遥控器焦点引擎与防回弹优化**：新增同步零定时器 `O(1)` 显式邻居快路径与句柄倒排索引，拦截慢速跨桥延迟回传的 `250ms` 旧 `onFocus` / `onBlur` 回声，彻底杜绝快按方向键倒拽或焦点框闪灭；原生 `requestTVFocus` 补齐幂等守卫。\n- **列表滑动与页面渲染瘦身**：歌单详情、搜索、歌手歌曲与播放列表改为**仅当焦点超出视口安全区时再滚屏**，并抽离独立 `memo` 歌曲行与稳定化的 `FlatList` 布局/页脚；音乐馆歌手与歌单网格升级为分页虚拟化列表；隐藏非首页 Tab 在流畅模式下自动释放，我的歌单首次挂载延后读取。\n- **图片解码与内存深度优化**：开启 Android Fresco `setDownsampleEnabled(true)`（使 PNG / WebP / JPEG 封面均按控件尺寸解码并保留请求头与 Cookie），配合 WY / TX / KG / KW 封面 CDN 按槽位缩图与原生 `RGB_565` 主色降采样线程池；跳过 TV 端遗留动态背景原图预取。\n- **播放页与全局订阅隔离**：统一单实例 `TVThemeProvider` 与 `Set` `O(1)` 事件总线，消除上千个叶子监听与卸载卡顿；播放页将进度条、歌词行舞台与队列抽屉全部抽离为独立叶子订阅，压栈首页自动暂停进度条与音波动画；海报卡片焦点环与遮罩改用 `opacity` 切换，搜索/偏好/虚拟键盘补齐 `ref` 回调缓存。\n\n### 新功能与兼容增强\n- **忽略电池优化（后台防杀）**：在「偏好」新增「忽略电池优化（后台防杀）」状态查看与一键申请入口，开启「触屏返回按钮（平板 / 车机模式）」或后台播放时自动弹窗引导授权，并兼容跳转系统电池优化列表（#36）。\n- **歌手电台公开 Scheme URL**：新增 `lxmusic://singer/radio` 外部唤起入口，支持 JSON `data`、扁平查询参数与路径写法，内置 TX / WY 自动回退、随机电台洗牌与防重复推栈打开播放页（#37）。\n\n### 安装包说明\n| 架构 | 适用设备 |\n|---|---|\n| `arm64-v8a` | 主流 64 位安卓电视 / 盒子（推荐优先尝试） |\n| `armeabi-v7a` | 32 位老旧电视 / 机顶盒 |\n| `universal` | 全架构通用包（不确定芯片架构时选此包） |\n| `x86_64` | 模拟器或 x86 架构设备 |",
   "assets": [
     {
       "abi": "arm64-v8a",
-      "name": "ZL-Musicos-v1.9.35-arm64-v8a.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.35/ZL-Musicos-v1.9.35-arm64-v8a.apk",
-      "size": 16977194
+      "name": "ZL-Musicos-v1.9.36-arm64-v8a.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-arm64-v8a.apk",
+      "size": 17008822
     },
     {
       "abi": "armeabi-v7a",
-      "name": "ZL-Musicos-v1.9.35-armeabi-v7a.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.35/ZL-Musicos-v1.9.35-armeabi-v7a.apk",
-      "size": 15970314
+      "name": "ZL-Musicos-v1.9.36-armeabi-v7a.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-armeabi-v7a.apk",
+      "size": 16001914
     },
     {
       "abi": "universal",
-      "name": "ZL-Musicos-v1.9.35-universal.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.35/ZL-Musicos-v1.9.35-universal.apk",
-      "size": 31955535
+      "name": "ZL-Musicos-v1.9.36-universal.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-universal.apk",
+      "size": 31987143
     },
     {
       "abi": "x86",
-      "name": "ZL-Musicos-v1.9.35-x86.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.35/ZL-Musicos-v1.9.35-x86.apk",
-      "size": 17301377
+      "name": "ZL-Musicos-v1.9.36-x86.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-x86.apk",
+      "size": 17332999
     },
     {
       "abi": "x86_64",
-      "name": "ZL-Musicos-v1.9.35-x86_64.apk",
-      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.35/ZL-Musicos-v1.9.35-x86_64.apk",
-      "size": 17301377
+      "name": "ZL-Musicos-v1.9.36-x86_64.apk",
+      "url": "https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-x86_64.apk",
+      "size": 17332999
     }
   ]
 }
