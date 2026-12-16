@@ -13,6 +13,7 @@
 [![Stars](https://img.shields.io/github/stars/kaosZL/ZL_Musicos?style=flat-square&color=F59E0B)](https://github.com/kaosZL/ZL_Musicos/stargazers)
 
 [![⬇️ Releases 下载](https://img.shields.io/badge/⬇️_Releases_下载-1F6FEB?style=for-the-badge)](https://github.com/kaosZL/ZL_Musicos/releases)
+[![🎬 观看演示](https://img.shields.io/badge/🎬_观看演示-8B5CF6?style=for-the-badge)](#demo)
 [![⭐ 点个 Star 支持一下](https://img.shields.io/badge/⭐_点个_Star_支持一下-F59E0B?style=for-the-badge)](https://github.com/kaosZL/ZL_Musicos)
 [![📖 开发文档](https://img.shields.io/badge/📖_开发文档-6E7681?style=for-the-badge)](docs/DEVELOPMENT.md)
 
@@ -22,6 +23,16 @@
 
 > ⭐ **如果 ZL-Music TV 让你的客厅大屏听歌更舒服，欢迎顺手点亮右上角的 Star！**  
 > 你的每一颗 ⭐ Star 都是项目持续迭代、修 Bug 与适配更多大屏设备的最大动力，也欢迎随时在 [Issues](https://github.com/kaosZL/ZL_Musicos/issues) 提建议或分享使用体验。
+
+---
+
+<a id="demo"></a>
+
+## 🎬 28 秒功能演示
+
+https://github.com/user-attachments/assets/80a72b49-6ac1-4494-9845-627ff66719b4
+
+<p align="center"><sub>🔊 建议开启声音观看（仅含合成 UI 交互音效，无版权歌曲）· 痛点对比 / 流光播放页 / 手机扫码互联 / 核心特性一览</sub></p>
 
 ---
 
