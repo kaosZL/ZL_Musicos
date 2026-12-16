@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kaoszl.github.io/ZL_Musicos/sitemap.xml

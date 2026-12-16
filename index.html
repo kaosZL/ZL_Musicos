@@ -1,0 +1,406 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ZL-Music TV · 开源 Android TV 大屏音乐播放器</title>
+  <meta name="description" content="ZL-Music TV 是开源无广告的 Android TV、电视盒子、横屏平板与车机大屏音乐播放器。支持流光逐字歌词、手机扫码互联控制台、五平台歌单链接直导、洛雪生态多端同步与应用内在线更新。">
+  <meta name="keywords" content="ZL-Music TV,ZL_Musicos,Android TV 音乐播放器,电视音乐软件,开源音乐播放器,洛雪音乐 TV,手机扫码点歌,逐字歌词,车机音乐">
+  <meta name="theme-color" content="#080a0f">
+  <link rel="canonical" href="https://kaoszl.github.io/ZL_Musicos/">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/favicon.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ZL-Music TV">
+  <meta property="og:title" content="ZL-Music TV · 把客厅变成音乐厅">
+  <meta property="og:description" content="电视负责好看好听，手机负责一切输入。开源无广告的 Android TV、平板与车机大屏音乐播放器。">
+  <meta property="og:url" content="https://kaoszl.github.io/ZL_Musicos/">
+  <meta property="og:image" content="https://kaoszl.github.io/ZL_Musicos/assets/social-preview.jpg">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:locale" content="zh_CN">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ZL-Music TV · 把客厅变成音乐厅">
+  <meta name="twitter:description" content="开源 Android TV / 盒子 / 车机大屏音乐播放器，流光逐字歌词、手机扫码互联、五平台歌单直导。">
+  <meta name="twitter:image" content="https://kaoszl.github.io/ZL_Musicos/assets/social-preview.jpg">
+
+  <link rel="stylesheet" href="styles.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ZL-Music TV",
+    "alternateName": "ZL_Musicos",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Android 5.1+, Android TV",
+    "softwareVersion": "1.9.36",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "url": "https://kaoszl.github.io/ZL_Musicos/",
+    "downloadUrl": "https://github.com/kaosZL/ZL_Musicos/releases/latest",
+    "image": "https://kaoszl.github.io/ZL_Musicos/assets/social-preview.jpg",
+    "description": "面向 Android TV、电视盒子、横屏平板与车机的开源大屏音乐播放器，支持流光逐字歌词、手机扫码局域网控制台与洛雪生态互通。",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "CNY"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header" id="siteHeader">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="ZL-Music TV 首页">
+        <img class="brand-icon" src="assets/favicon.png" alt="" width="34" height="34">
+        <span class="brand-name">ZL-Music TV</span>
+      </a>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="#demo">演示</a>
+        <a href="#features">体验</a>
+        <a href="#download">下载</a>
+        <a href="#faq">常见问题</a>
+        <a href="https://github.com/kaosZL/ZL_Musicos" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-ambient" aria-hidden="true"></div>
+      <div class="container hero-inner">
+        <h1 class="hero-title">把客厅变成音乐厅</h1>
+        <p class="hero-subtitle">电视负责好看好听，手机负责一切输入。<br>开源无广告的 Android TV、平板与车机大屏音乐播放器。</p>
+        <div class="hero-action">
+          <a class="btn-primary" href="#download">下载安装包</a>
+        </div>
+
+        <div class="stage-wrap">
+          <div class="tv-frame" id="heroTvFrame">
+            <img
+              id="heroTvImage"
+              class="tv-screen"
+              src="assets/tv-player.webp"
+              alt="ZL-Music TV 播放页，展示封面主色流光背景与逐字扫光歌词"
+              width="1280"
+              height="720"
+              decoding="async"
+            >
+          </div>
+          <div class="hero-phone" id="heroPhoneFrame">
+            <img
+              id="heroPhoneImage"
+              src="assets/phone-search-dark.webp"
+              alt="手机扫码局域网远程搜歌界面"
+              width="360"
+              height="700"
+              decoding="async"
+            >
+          </div>
+        </div>
+
+        <div class="stage-controls" role="tablist" aria-label="切换预览画面">
+          <button class="seg-tab is-active" type="button" role="tab" aria-selected="true" data-stage="player">流光播放</button>
+          <button class="seg-tab" type="button" role="tab" aria-selected="false" data-stage="home">首页推荐</button>
+          <button class="seg-tab" type="button" role="tab" aria-selected="false" data-stage="lyrics">全屏歌词</button>
+          <button class="seg-tab" type="button" role="tab" aria-selected="false" data-stage="discover">音乐馆</button>
+        </div>
+        <p class="stage-caption" id="heroCaption">默认开启轻量流畅模式以兼顾老旧电视，可在偏好页随时切换标准流光特效与深浅三态主题。</p>
+      </div>
+    </section>
+
+    <section class="section" id="demo">
+      <div class="container">
+        <div class="section-head">
+          <h2>二十八秒看懂核心体验</h2>
+          <p>从遥控器打字痛点，到手机扫码秒控、流光逐字播放与多端适配。视频仅含合成界面交互音效，不含版权音乐。</p>
+        </div>
+        <div class="video-frame">
+          <video
+            id="demoVideo"
+            controls
+            preload="metadata"
+            playsinline
+            poster="assets/demo-poster.jpg"
+          >
+            <source src="https://github.com/user-attachments/assets/80a72b49-6ac1-4494-9845-627ff66719b4" type="video/mp4">
+            你的浏览器暂不支持内置视频播放，请前往 GitHub 仓库查看演示。
+          </video>
+        </div>
+        <p class="muted-note">若当前网络加载 GitHub 视频较慢，也可直接前往 <a href="https://github.com/kaosZL/ZL_Musicos#demo" target="_blank" rel="noopener noreferrer">GitHub 仓库主页</a> 观看。</p>
+      </div>
+    </section>
+
+    <section class="section section-features" id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>大屏听歌，原本该这么顺手</h2>
+        </div>
+
+        <div class="editorial-row">
+          <div class="editorial-copy">
+            <h3>打字和折腾的事，全部交给手机</h3>
+            <p>内置原生 NanoHTTPD 局域网服务，手机无需安装任何额外应用，浏览器扫码即可连上电视控制台。收起二维码或退出设置页会话仍保持常驻，长按确认才关闭。</p>
+            <ul class="plain-list">
+              <li>远程中文搜歌，并实时同步电视最近搜索历史</li>
+              <li>五平台公开歌单分享链接直接粘贴导入，自动剥离分享文案</li>
+              <li>支持导入「歌名 - 歌手」文本清单与洛雪原生 .json / .lxmc 备份</li>
+              <li>扫码导入或管理自定义洛雪 JS 音源脚本，支持 12 秒初始化超时回退</li>
+              <li>集中配置洛雪私人多端同步服务，并在手机端实时查看运行日志</li>
+            </ul>
+          </div>
+          <div class="editorial-media editorial-media-phone">
+            <div class="phone-showcase">
+              <img
+                id="phoneShowcaseImage"
+                src="assets/phone-search-dark.webp"
+                alt="手机远程搜歌控制台暗色模式"
+                width="420"
+                height="818"
+                loading="lazy"
+                decoding="async"
+              >
+            </div>
+            <div class="stage-controls stage-controls-compact" role="tablist" aria-label="切换手机控制台界面">
+              <button class="seg-tab is-active" type="button" role="tab" aria-selected="true" data-phone="search">远程搜歌</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-phone="playlist">歌单导入</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-phone="sync">数据同步</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-phone="light">浅色模式</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="editorial-row editorial-row-reverse">
+          <div class="editorial-media">
+            <div class="tv-frame tv-frame-flat">
+              <img
+                id="featureTvImage"
+                class="tv-screen"
+                src="assets/tv-playlist.webp"
+                alt="歌单详情全宽表格界面"
+                width="1280"
+                height="720"
+                loading="lazy"
+                decoding="async"
+              >
+            </div>
+            <div class="stage-controls stage-controls-compact" role="tablist" aria-label="切换电视端界面">
+              <button class="seg-tab is-active" type="button" role="tab" aria-selected="true" data-tv="playlist">歌单详情</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-tv="discover">歌手关注</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-tv="appearance">外观偏好</button>
+            </div>
+          </div>
+          <div class="editorial-copy">
+            <h3>为遥控器与低配盒子重写底层交互</h3>
+            <p>放弃安卓电视容易乱跳的默认焦点系统，自研空间焦点引擎与 z 级返回键路由，配合 122 项纯逻辑单元测试保障按键跟手。无论 75 寸 4K 电视还是老款 32 位盒子，比例始终清晰一致。</p>
+            <ul class="plain-list">
+              <li>横向边界严格截停不斜飞，顶栏按 OK 确认切页，快速掠过不白挂重页面</li>
+              <li>默认开启流畅模式并启用 Fresco 封面降采样，偏好页可随时开启标准流光特效</li>
+              <li>全屏歌词支持 5 档字号调节，大字号自动切换三行窗口防裁切</li>
+              <li>偏好页支持平板与车机触控返回按钮，以及忽略电池优化防后台杀进程</li>
+              <li>支持 128K / 320K / FLAC / Hi-Res 24bit 四档音质自动匹配与失败降档换源</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="steps-block">
+          <h3>四步上手，之后自动在线升级</h3>
+          <ol class="steps-list">
+            <li>
+              <span class="step-num">1</span>
+              <div class="step-body">
+                <strong>安装 APK</strong>
+                <p>在下方选择匹配架构的安装包，通过 U 盘或局域网传输安装到电视、盒子或车机。</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num">2</span>
+              <div class="step-body">
+                <strong>配置音源</strong>
+                <p>进入电视端「设置 → 手机互联」，手机扫码即可粘贴或上传洛雪生态 JS 音源脚本。</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num">3</span>
+              <div class="step-body">
+                <strong>导入歌单</strong>
+                <p>复制手机音乐 App 的公开歌单分享链接，粘贴到手机控制台一键同步到电视并保留封面。</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num">4</span>
+              <div class="step-body">
+                <strong>安心聆听</strong>
+                <p>后续冷启动会自动静默检查新版本，支持国内镜像校验后直接安装，告别反复插拔 U 盘。</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-download" id="download">
+      <div class="container">
+        <div class="section-head">
+          <h2>选择适合你设备的安装包</h2>
+          <p>支持 Android 5.1 及以上系统。不少 64 位芯片国产电视出厂运行 32 位系统，若装不上优先改选 32 位包或通用包。</p>
+        </div>
+
+        <div class="download-panel">
+          <div class="picker-group">
+            <span class="picker-label" id="deviceLabel">你的设备类型</span>
+            <div class="device-tabs" role="tablist" aria-labelledby="deviceLabel">
+              <button class="device-tab is-active" type="button" role="tab" aria-selected="true" data-device="tv64">主流电视 / 盒子</button>
+              <button class="device-tab" type="button" role="tab" aria-selected="false" data-device="tv32">老电视 / 装不上</button>
+              <button class="device-tab" type="button" role="tab" aria-selected="false" data-device="universal">不确定怎么选</button>
+              <button class="device-tab" type="button" role="tab" aria-selected="false" data-device="car">平板 / 车机</button>
+              <button class="device-tab" type="button" role="tab" aria-selected="false" data-device="x86_64">电脑模拟器</button>
+            </div>
+          </div>
+
+          <div class="picker-group picker-group-inline">
+            <span class="picker-label" id="routeLabel">下载线路</span>
+            <div class="stage-controls stage-controls-compact" role="tablist" aria-labelledby="routeLabel">
+              <button class="seg-tab is-active" type="button" role="tab" aria-selected="true" data-route="mirror">国内加速镜像</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-route="github">GitHub 官方直连</button>
+            </div>
+          </div>
+
+          <div class="download-summary">
+            <div class="download-info">
+              <h3 id="dlHeading">推荐：arm64-v8a（64 位精简包）</h3>
+              <p id="dlDesc">适配绝大多数主流 64 位 Android TV 与电视盒子。如果安装时提示解析包错误或不兼容，请切换上方「老电视 / 装不上」。</p>
+              <dl class="meta-line">
+                <div>
+                  <dt>版本</dt>
+                  <dd id="dlVersion">v1.9.36</dd>
+                </div>
+                <div>
+                  <dt>大小</dt>
+                  <dd id="dlSize">16.2 MB</dd>
+                </div>
+                <div>
+                  <dt>文件</dt>
+                  <dd id="dlFilename">ZL-Musicos-v1.9.36-arm64-v8a.apk</dd>
+                </div>
+              </dl>
+            </div>
+            <div class="download-cta">
+              <a class="btn-primary btn-download" id="dlButton" href="https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-arm64-v8a.apk" rel="noopener noreferrer">下载此版本 APK</a>
+              <p class="dl-hint" id="dlRouteHint">当前走 ghfast.top 镜像；如下载慢或失效，可切换为 GitHub 官方直连。</p>
+            </div>
+          </div>
+
+          <div class="download-extras">
+            <details class="accordion-item">
+              <summary>查看全部 5 个架构包</summary>
+              <div class="accordion-body">
+                <div class="table-scroll">
+                  <table class="asset-table">
+                    <thead>
+                      <tr>
+                        <th>架构</th>
+                        <th>适用说明</th>
+                        <th>体积</th>
+                        <th>下载</th>
+                      </tr>
+                    </thead>
+                    <tbody id="assetTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </details>
+
+            <details class="accordion-item">
+              <summary><span>查看 <span id="changelogVersion">v1.9.36</span> 更新日志</span></summary>
+              <div class="accordion-body">
+                <pre class="changelog-text" id="changelogBody"></pre>
+                <p class="muted-note"><a id="releasePageLink" href="https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.36" target="_blank" rel="noopener noreferrer">前往 GitHub Releases 查看完整历史版本</a></p>
+              </div>
+            </details>
+
+            <details class="accordion-item">
+              <summary>使用 Obtainium 自动追踪更新</summary>
+              <div class="accordion-body">
+                <p>如果你平时使用开源软件追踪器 Obtainium，可以直接在 Obtainium 中添加仓库地址 <code>https://github.com/kaosZL/ZL_Musicos</code>，系统会自动识别 GitHub Releases 并匹配你设备的 ABI 架构。</p>
+                <p class="muted-note">
+                  <button class="link-action" type="button" id="copyRepoBtn">复制仓库地址</button>
+                  <span id="copyFeedback" aria-live="polite"></span>
+                </p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <h2>常见问题</h2>
+        </div>
+        <div class="faq-list">
+          <details class="accordion-item">
+            <summary>电视安装 arm64-v8a 提示「解析包错误」或「不兼容」怎么办？</summary>
+            <div class="accordion-body">
+              <p>不少国产智能电视（例如 TCL Q10K 等型号）虽然硬件是 64 位芯片，但出厂系统仍为 32 位 Android TV。改用 <strong>armeabi-v7a</strong>（32 位专用包，约 15.3 MB）或 <strong>universal</strong>（全架构通用包）即可正常安装。</p>
+            </div>
+          </details>
+          <details class="accordion-item">
+            <summary>为什么打开后看不到动态漂浮流光？如何开启？</summary>
+            <div class="accordion-body">
+              <p>自 v1.9.36 起，为兼顾低配电视与老旧盒子的流畅度，全机型默认开启「流畅模式」（关闭动态漂浮光球与整屏离屏过渡动画）。如果你的设备性能充裕，可以在「偏好」页随时切换为「标准流光特效」。</p>
+            </div>
+          </details>
+          <details class="accordion-item">
+            <summary>顶栏按左右方向键怎么不自动切页了？</summary>
+            <div class="accordion-body">
+              <p>这是 v1.9.36 新增的防卡顿优化：按左右键仅移动顶栏高亮光标，避免快速掠过时反复挂载未访问页面；底部细指示条标识当前显示页，按 <strong>OK</strong> 键确认切换并进入，停在未确认栏目按 <strong>下键</strong> 会直接回到当前页内容区。</p>
+            </div>
+          </details>
+          <details class="accordion-item">
+            <summary>如何导入外部歌单或与洛雪桌面版同步？</summary>
+            <div class="accordion-body">
+              <p>保持手机与电视连接同一 Wi-Fi，在电视端打开「设置 → 手机互联」并扫码。在「歌单导入」中可直接粘贴 QQ 音乐、网易云、酷狗、酷我、咪咕的公开歌单分享链接（整段带文案直接粘即可，无需手动删字），也可上传 <code>.json</code> 或 <code>lx_list.lxmc</code> 备份。如需多端同步，在「数据同步」填入洛雪桌面端或自部署 <code>lx-music-sync-server</code> 的地址与连接码即可。</p>
+            </div>
+          </details>
+          <details class="accordion-item">
+            <summary>平板或车机没有遥控器怎么用？后台播歌被杀怎么办？</summary>
+            <div class="accordion-body">
+              <p>在「偏好 → 操控与设备适配」开启「触屏返回按钮」，所有二级页面左上角都会常驻返回胶囊。同时可在「偏好」开启「后台继续播放」并点击「忽略电池优化（后台防杀）」一键申请白名单。</p>
+            </div>
+          </details>
+          <details class="accordion-item">
+            <summary>项目是否收费或内置版权音乐？</summary>
+            <div class="accordion-body">
+              <p>完全免费、无广告，基于 Apache-2.0 协议在 GitHub 开源。本项目仅用于学习、研究与个人设备体验，不内置任何版权音乐资源，不提供付费分发服务，支持用户自行导入和管理洛雪生态 JS 音源脚本。</p>
+            </div>
+          </details>
+        </div>
+        <p class="muted-note">更多排查与设备反馈请查看 <a href="https://github.com/kaosZL/ZL_Musicos/issues/28" target="_blank" rel="noopener noreferrer">置顶常见问题指南（#28）</a> 或 <a href="https://github.com/kaosZL/ZL_Musicos/issues" target="_blank" rel="noopener noreferrer">提交新 Issue</a>。</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>ZL-Music TV</strong>
+        <p>Apache-2.0 开源项目，仅用于学习、研究与个人设备体验，不内置任何版权音乐资源，不提供付费分发服务。</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/kaosZL/ZL_Musicos" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        <a href="https://github.com/kaosZL/ZL_Musicos/releases" target="_blank" rel="noopener noreferrer">Releases 下载</a>
+        <a href="https://github.com/kaosZL/ZL_Musicos/issues/28" target="_blank" rel="noopener noreferrer">使用指南 #28</a>
+        <a href="https://github.com/kaosZL/ZL_Musicos/issues" target="_blank" rel="noopener noreferrer">反馈与建议</a>
+        <a href="https://github.com/lyswhut/lx-music-mobile" target="_blank" rel="noopener noreferrer">上游 lx-music-mobile</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
+
