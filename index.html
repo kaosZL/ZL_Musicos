@@ -35,8 +35,8 @@
     "name": "ZL-Music TV",
     "alternateName": "ZL_Musicos",
     "applicationCategory": "MultimediaApplication",
-    "operatingSystem": "Android 5.1+, Android TV",
-    "softwareVersion": "1.9.36",
+    "operatingSystem": "Android 5.0+, Android TV",
+    "softwareVersion": "1.9.37",
     "license": "https://www.apache.org/licenses/LICENSE-2.0",
     "url": "https://kaoszl.github.io/ZL_Musicos/",
     "downloadUrl": "https://github.com/kaosZL/ZL_Musicos/releases/latest",
@@ -194,7 +194,7 @@
           </div>
           <div class="editorial-copy">
             <h3>为遥控器与低配盒子重写底层交互</h3>
-            <p>放弃安卓电视容易乱跳的默认焦点系统，自研空间焦点引擎与 z 级返回键路由，配合 122 项纯逻辑单元测试保障按键跟手。无论 75 寸 4K 电视还是老款 32 位盒子，比例始终清晰一致。</p>
+            <p>放弃安卓电视容易乱跳的默认焦点系统，自研空间焦点引擎与 z 级返回键路由，配合 123 项纯逻辑单元测试保障按键跟手。无论 75 寸 4K 电视还是老款 32 位盒子，比例始终清晰一致。</p>
             <ul class="plain-list">
               <li>横向边界严格截停不斜飞，顶栏按 OK 确认切页，快速掠过不白挂重页面</li>
               <li>默认开启流畅模式并启用 Fresco 封面降采样，偏好页可随时开启标准流光特效</li>
@@ -245,7 +245,7 @@
       <div class="container">
         <div class="section-head">
           <h2>选择适合你设备的安装包</h2>
-          <p>支持 Android 5.1 及以上系统。不少 64 位芯片国产电视出厂运行 32 位系统，若装不上优先改选 32 位包或通用包。</p>
+          <p>支持 Android 5.0 及以上系统（建议 5.1+，最低 1.5 GB 内存，推荐 3 GB 及以上）。不少 64 位芯片国产电视出厂运行 32 位系统，若装不上优先改选 32 位包或通用包。</p>
         </div>
 
         <div class="download-panel">
@@ -275,7 +275,7 @@
               <dl class="meta-line">
                 <div>
                   <dt>版本</dt>
-                  <dd id="dlVersion">v1.9.36</dd>
+                  <dd id="dlVersion">v1.9.37</dd>
                 </div>
                 <div>
                   <dt>大小</dt>
@@ -283,12 +283,12 @@
                 </div>
                 <div>
                   <dt>文件</dt>
-                  <dd id="dlFilename">ZL-Musicos-v1.9.36-arm64-v8a.apk</dd>
+                  <dd id="dlFilename">ZL-Musicos-v1.9.37-arm64-v8a.apk</dd>
                 </div>
               </dl>
             </div>
             <div class="download-cta">
-              <a class="btn-primary btn-download" id="dlButton" href="https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-arm64-v8a.apk" rel="noopener noreferrer">下载此版本 APK</a>
+              <a class="btn-primary btn-download" id="dlButton" href="https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.37/ZL-Musicos-v1.9.37-arm64-v8a.apk" rel="noopener noreferrer">下载此版本 APK</a>
               <p class="dl-hint" id="dlRouteHint">当前走 ghfast.top 镜像；如下载慢或失效，可切换为 GitHub 官方直连。</p>
             </div>
           </div>
@@ -314,10 +314,10 @@
             </details>
 
             <details class="accordion-item">
-              <summary><span>查看 <span id="changelogVersion">v1.9.36</span> 更新日志</span></summary>
+              <summary><span>查看 <span id="changelogVersion">v1.9.37</span> 更新日志</span></summary>
               <div class="accordion-body">
                 <pre class="changelog-text" id="changelogBody"></pre>
-                <p class="muted-note"><a id="releasePageLink" href="https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.36" target="_blank" rel="noopener noreferrer">前往 GitHub Releases 查看完整历史版本</a></p>
+                <p class="muted-note"><a id="releasePageLink" href="https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.37" target="_blank" rel="noopener noreferrer">前往 GitHub Releases 查看完整历史版本</a></p>
               </div>
             </details>
 
@@ -370,6 +370,12 @@
             <summary>平板或车机没有遥控器怎么用？后台播歌被杀怎么办？</summary>
             <div class="accordion-body">
               <p>在「偏好 → 操控与设备适配」开启「触屏返回按钮」，所有二级页面左上角都会常驻返回胶囊。同时可在「偏好」开启「后台继续播放」并点击「忽略电池优化（后台防杀）」一键申请白名单。</p>
+            </div>
+          </details>
+          <details class="accordion-item">
+            <summary>对电视或盒子的硬件配置有什么要求？</summary>
+            <div class="accordion-body">
+              <p><strong>最低运行配置</strong>：Android 5.0+（建议 5.1+）、四核 Cortex-A53 或入门 A55、1.5 GB 至 2 GB 内存、至少 150 MB 可用存储（建议保持默认流畅模式，并将音频缓存调至 256 MB 或关闭）。<strong>推荐流畅配置</strong>：Android 8.0+、中高主频 A55 或 A73 及以上（如 MT9652/MT9653、S905X4）、3 GB 及以上内存（4 GB 更佳）、至少 1 GB 可用存储。</p>
             </div>
           </details>
           <details class="accordion-item">

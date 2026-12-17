@@ -2,53 +2,54 @@
   'use strict';
 
   const FALLBACK_MANIFEST = {
-    version: '1.9.36',
-    tagName: 'v1.9.36',
-    releaseUrl: 'https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.36',
+    version: '1.9.37',
+    tagName: 'v1.9.37',
+    releaseUrl: 'https://github.com/kaosZL/ZL_Musicos/releases/tag/v1.9.37',
     body: [
-      'ZL-Musicos v1.9.36 (build 281)',
+      'ZL-Musicos v1.9.37 (build 284)',
       '',
-      '全面流畅度升级（默认流畅模式）：',
-      '- 新增流畅模式（全机型默认开启），可在偏好页随时切换标准流光特效，大幅降低电视与机顶盒负载。',
-      '- 顶栏改为按 OK 键确认切页，左右键仅移动高亮光标，避免快速掠过时反复挂载重页面。',
-      '- 遥控器焦点引擎新增同步零定时器 O(1) 显式邻居快路径，并拦截 250ms 旧焦点回声。',
-      '- 开启 Android Fresco setDownsampleEnabled(true)，配合封面按槽位缩图与列表按需滚屏。',
-      '- 播放页与全局订阅隔离，单实例主题监听与 Set O(1) 事件总线。',
+      '流畅度与渲染深度优化：',
+      '- 消除圆角 canvas.clipPath 与高频重绘，流畅模式下关闭缩放、封面 elevation 与双光球叠加，改为纯色主色氛围底。',
+      '- 移除全站焦点态 fontWeight 跳变，进度条改用 scaleX / translateX 跳过布局，Focusable 补齐 memo 与稳定样式数组。',
+      '- 阻断隐藏屏与列表级联重渲染，首页/详情/歌手/队列页隐藏期间暂停订阅并攒脏回补。',
+      '- 焦点引擎新增按作用域索引与 skipNativeFocus，避免 260ms measureTargets 回退；收紧 maxBuffer 至 180s 并为取主色增加 128 条 LRU 缓存。',
       '',
-      '新功能与兼容增强：',
-      '- 新增忽略电池优化（后台防杀）状态查看与一键申请入口。',
-      '- 新增 lxmusic://singer/radio 歌手电台外部唤起 Scheme URL。'
+      '问题修复：',
+      '- 修复搜索页虚拟键盘字母键与操作键溢出左侧面板问题。',
+      '- 修复播放页按上/下键无法呼出底部控制栏的问题。',
+      '- 修复二级网格弹窗奇数行按钮偏宽与获焦裁切，以及连环二级弹窗秒关问题（单测扩充至 123 项）。',
+      '- 在 README 与英文 README 中补充最低运行配置与推荐流畅配置参考表。'
     ].join('\n'),
     assets: [
       {
         abi: 'arm64-v8a',
-        name: 'ZL-Musicos-v1.9.36-arm64-v8a.apk',
-        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-arm64-v8a.apk',
-        size: 17008822
+        name: 'ZL-Musicos-v1.9.37-arm64-v8a.apk',
+        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.37/ZL-Musicos-v1.9.37-arm64-v8a.apk',
+        size: 17020590
       },
       {
         abi: 'armeabi-v7a',
-        name: 'ZL-Musicos-v1.9.36-armeabi-v7a.apk',
-        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-armeabi-v7a.apk',
-        size: 16001914
+        name: 'ZL-Musicos-v1.9.37-armeabi-v7a.apk',
+        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.37/ZL-Musicos-v1.9.37-armeabi-v7a.apk',
+        size: 16013691
       },
       {
         abi: 'universal',
-        name: 'ZL-Musicos-v1.9.36-universal.apk',
-        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-universal.apk',
-        size: 31987143
+        name: 'ZL-Musicos-v1.9.37-universal.apk',
+        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.37/ZL-Musicos-v1.9.37-universal.apk',
+        size: 31998936
       },
       {
         abi: 'x86_64',
-        name: 'ZL-Musicos-v1.9.36-x86_64.apk',
-        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-x86_64.apk',
-        size: 17332999
+        name: 'ZL-Musicos-v1.9.37-x86_64.apk',
+        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.37/ZL-Musicos-v1.9.37-x86_64.apk',
+        size: 17344788
       },
       {
         abi: 'x86',
-        name: 'ZL-Musicos-v1.9.36-x86.apk',
-        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.36/ZL-Musicos-v1.9.36-x86.apk',
-        size: 17332999
+        name: 'ZL-Musicos-v1.9.37-x86.apk',
+        url: 'https://ghfast.top/https://github.com/kaosZL/ZL_Musicos/releases/download/v1.9.37/ZL-Musicos-v1.9.37-x86.apk',
+        size: 17344788
       }
     ]
   };
@@ -256,6 +257,16 @@
     });
   }
 
+  function compareVersions(a, b) {
+    const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+    }
+    return 0;
+  }
+
   async function refreshManifest() {
     for (const url of MANIFEST_URLS) {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -268,9 +279,11 @@
         if (!res.ok) continue;
         const data = await res.json();
         if (data && data.version && Array.isArray(data.assets) && data.assets.length > 0) {
-          manifest = data;
-          renderDownload();
-          return;
+          if (compareVersions(data.version, manifest.version) >= 0) {
+            manifest = data;
+            renderDownload();
+            if (compareVersions(data.version, FALLBACK_MANIFEST.version) > 0) return;
+          }
         }
       } catch (_err) {
         // Fallback to next source or embedded manifest
