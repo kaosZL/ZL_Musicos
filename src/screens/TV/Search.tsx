@@ -1830,7 +1830,7 @@ function TVSearch({
       <View style={styles.root}>
         <TVGlassPanel style={styles.leftPanel}>
           <View style={styles.leftHeader}>
-            <TVText variant="pageTitle" style={styles.pageTitle}>{tvText.searchTitle}</TVText>
+            <TVText variant="pageTitle" style={styles.pageTitle} allowFontScaling={false} numberOfLines={1}>{tvText.searchTitle}</TVText>
             <TVButton
               ref={lanSearchFocus.ref as any}
               label="扫码输歌"
@@ -1894,9 +1894,9 @@ function TVSearch({
                 }
               }} />
             )}
-            <TVButton ref={searchButtonFocus.ref as any} label={activeSearchLoading ? tvText.searching : tvText.search} tone="dark" onPress={() => { void handleSearch() }} hasTVPreferredFocus={!embedded} nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? searchButtonHandle} nextFocusLeft={searchSystemIme ? (inputBoxHandle ?? searchButtonHandle) : searchButtonHandle} nextFocusRight={rightEntryHandle ?? searchButtonHandle} nextFocusDown={firstHotHandle ?? searchButtonHandle} />
+            <TVButton ref={searchButtonFocus.ref as any} label={activeSearchLoading ? tvText.searching : tvText.search} tone="dark" style={styles.searchBtn} onPress={() => { void handleSearch() }} hasTVPreferredFocus={!embedded} nextFocusUp={lanSearchHandle ?? getActiveTabHandle() ?? searchButtonHandle} nextFocusLeft={searchSystemIme ? (inputBoxHandle ?? searchButtonHandle) : searchButtonHandle} nextFocusRight={rightEntryHandle ?? searchButtonHandle} nextFocusDown={firstHotHandle ?? searchButtonHandle} />
           </View>
-          <TVText variant="cardTitle" style={styles.blockTitle}>{showSuggest ? '猜你想搜' : tvText.hotSearch}</TVText>
+          <TVText variant="cardTitle" style={styles.blockTitle} allowFontScaling={false} numberOfLines={1}>{showSuggest ? '猜你想搜' : tvText.hotSearch}</TVText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hotWrap} contentContainerStyle={styles.hotContent}>
             {displayItems.map((item, index) => {
               const selfHandle = getHotHandle(item.label) ?? undefined
@@ -1918,7 +1918,7 @@ function TVSearch({
                   nextFocusDown={(hasHistory ? (firstHistoryHandle ?? clearHistoryHandle ?? keyboardHandle) : keyboardHandle) ?? selfHandle}
                 >
                   {focused => (
-                    <TVText variant="body" color={focused ? palette.focusText : palette.text} style={focused ? styles.chipTextFocused : undefined}>{item.label}</TVText>
+                    <TVText variant="body" color={focused ? palette.focusText : palette.text} style={[styles.chipText, focused ? styles.chipTextFocused : null]} allowFontScaling={false} numberOfLines={1}>{item.label}</TVText>
                   )}
                 </Focusable>
               )
@@ -1927,7 +1927,7 @@ function TVSearch({
           {hasHistory && (
             <>
               <View style={styles.historyHeader}>
-                <TVText variant="cardTitle" style={styles.historyTitle}>搜索历史</TVText>
+                <TVText variant="cardTitle" style={styles.historyTitle} allowFontScaling={false} numberOfLines={1}>搜索历史</TVText>
                 <Focusable
                   ref={bindClearHistoryRef as any}
                   style={[styles.clearHistoryBtn, { backgroundColor: palette.warnBg, borderColor: palette.warnBorder }]}
@@ -1943,7 +1943,7 @@ function TVSearch({
                   nextFocusDown={firstHistoryHandle ?? keyboardHandle ?? clearHistoryHandle}
                 >
                   {focused => (
-                    <TVText variant="caption" color={focused ? palette.focusWarnText : palette.warnText} style={[styles.clearHistoryText, focused ? styles.chipTextFocused : null]}>清空历史</TVText>
+                    <TVText variant="caption" color={focused ? palette.focusWarnText : palette.warnText} style={[styles.clearHistoryText, focused ? styles.chipTextFocused : null]} allowFontScaling={false} numberOfLines={1}>清空历史</TVText>
                   )}
                 </Focusable>
               </View>
@@ -1968,7 +1968,7 @@ function TVSearch({
                       nextFocusDown={keyboardHandle ?? selfHandle}
                     >
                       {focused => (
-                        <TVText variant="body" color={focused ? palette.focusText : palette.text} style={focused ? styles.chipTextFocused : undefined}>{kw}</TVText>
+                        <TVText variant="body" color={focused ? palette.focusText : palette.text} style={[styles.chipText, focused ? styles.chipTextFocused : null]} allowFontScaling={false} numberOfLines={1}>{kw}</TVText>
                       )}
                     </Focusable>
                   )
@@ -1976,7 +1976,9 @@ function TVSearch({
               </ScrollView>
             </>
           )}
-          <TVSearchKeyboard firstKeyRef={firstKeyboardKeyFocus} onFirstKeyReady={handleKeyboardFirstKeyReady} onKeyPress={handleKeyboardKey} onBackspace={handleKeyboardBackspace} onClear={handleKeyboardClear} onSubmit={handleKeyboardSubmit} nextFocusUp={hasHistory ? (lastHistoryHandle ?? clearHistoryHandle ?? lastHotHandle) : lastHotHandle} topRowFocusUpTargets={keyboardTopRowFocusUps} nextFocusRight={rightEntryHandle} />
+          <View style={styles.keyboardWrap}>
+            <TVSearchKeyboard fitHeight firstKeyRef={firstKeyboardKeyFocus} onFirstKeyReady={handleKeyboardFirstKeyReady} onKeyPress={handleKeyboardKey} onBackspace={handleKeyboardBackspace} onClear={handleKeyboardClear} onSubmit={handleKeyboardSubmit} nextFocusUp={hasHistory ? (lastHistoryHandle ?? clearHistoryHandle ?? lastHotHandle) : lastHotHandle} topRowFocusUpTargets={keyboardTopRowFocusUps} nextFocusRight={rightEntryHandle} />
+          </View>
         </TVGlassPanel>
         <TVGlassPanel style={[styles.resultPanel, { backgroundColor: palette.panelBg }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sourceTabWrap} contentContainerStyle={styles.sourceTabContent}>
@@ -2242,26 +2244,29 @@ function TVSearch({
 }
 
 const styles: Record<string, ViewStyle | TextStyle | any> = {
-  root: { flex: 1, flexDirection: 'row', gap: tvSize(24) },
-  leftPanel: { width: tvSize(420), paddingHorizontal: tvSize(30), paddingVertical: tvSize(18) },
+  root: { flex: 1, minHeight: 0, flexDirection: 'row', gap: tvSize(24) },
+  leftPanel: { width: tvSize(420), paddingHorizontal: tvSize(20), paddingVertical: tvSize(12), minHeight: 0 },
   leftHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tvSize(10) },
-  pageTitle: { fontSize: tvFont(32), lineHeight: tvFont(38), flexShrink: 1 },
-  lanSearchBtn: { minHeight: tvSize(38), paddingHorizontal: tvSize(12), paddingVertical: tvSize(6) },
-  inputRow: { flexDirection: 'row', gap: tvSize(12), marginTop: tvSize(12) },
-  inputWrap: { flex: 1, minHeight: tvSize(46), borderRadius: tvSize(20), paddingHorizontal: tvSize(14), justifyContent: 'center', borderWidth: 1 },
-  inputInner: { fontSize: tvFont(17), paddingVertical: 0 },
-  input: { flex: 1, minHeight: tvSize(46), borderRadius: tvSize(20), paddingHorizontal: tvSize(16), fontSize: tvFont(17), borderWidth: 1 },
-  blockTitle: { marginTop: tvSize(12), fontSize: tvFont(20) },
-  historyHeader: { marginTop: tvSize(10), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tvSize(10) },
-  historyTitle: { fontSize: tvFont(20) },
-  clearHistoryBtn: { minHeight: tvSize(28), borderRadius: 999, paddingHorizontal: tvSize(11), paddingVertical: tvSize(3), alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+  pageTitle: { fontSize: tvFont(28), lineHeight: tvFont(34), flexShrink: 1 },
+  lanSearchBtn: { minHeight: tvSize(34), paddingHorizontal: tvSize(12), paddingVertical: tvSize(4) },
+  inputRow: { flexDirection: 'row', gap: tvSize(10), marginTop: tvSize(8), alignItems: 'center' },
+  inputWrap: { flex: 1, minHeight: tvSize(42), borderRadius: tvSize(18), paddingHorizontal: tvSize(14), justifyContent: 'center', borderWidth: 1 },
+  inputInner: { fontSize: tvFont(16), paddingVertical: 0 },
+  input: { flex: 1, minHeight: tvSize(42), borderRadius: tvSize(18), paddingHorizontal: tvSize(14), fontSize: tvFont(16), borderWidth: 1 },
+  searchBtn: { minHeight: tvSize(42), paddingHorizontal: tvSize(16), paddingVertical: tvSize(6) },
+  blockTitle: { marginTop: tvSize(8), fontSize: tvFont(17), lineHeight: tvFont(22) },
+  historyHeader: { marginTop: tvSize(6), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tvSize(10) },
+  historyTitle: { fontSize: tvFont(17), lineHeight: tvFont(22) },
+  clearHistoryBtn: { minHeight: tvSize(26), borderRadius: 999, paddingHorizontal: tvSize(10), paddingVertical: tvSize(2), alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
   clearHistoryBtnFocused: { transform: [{ scale: 1.04 }] },
   clearHistoryText: { fontWeight: '700' },
-  hotWrap: { marginTop: tvSize(8), marginBottom: tvSize(12), minHeight: tvSize(42), flexGrow: 0 },
-  hotContent: { flexDirection: 'row', gap: tvSize(8), alignItems: 'center', minHeight: tvSize(42), paddingHorizontal: tvSize(4), paddingRight: tvSize(10) },
-  hotItem: { minHeight: tvSize(34), borderRadius: 999, paddingHorizontal: tvSize(13), alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+  hotWrap: { marginTop: tvSize(4), marginBottom: tvSize(6), minHeight: tvSize(34), maxHeight: tvSize(36), flexGrow: 0 },
+  hotContent: { flexDirection: 'row', gap: tvSize(8), alignItems: 'center', minHeight: tvSize(34), paddingHorizontal: tvSize(4), paddingRight: tvSize(10) },
+  hotItem: { minHeight: tvSize(30), borderRadius: 999, paddingHorizontal: tvSize(12), alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+  chipText: { fontSize: tvFont(15), includeFontPadding: false },
   chipFocused: { transform: [{ scale: 1.04 }] },
   chipTextFocused: {},
+  keyboardWrap: { flex: 1, minHeight: 0, width: '100%', paddingTop: tvSize(4), paddingHorizontal: tvSize(2), paddingBottom: tvSize(2), overflow: 'hidden' },
   resultPanel: { flex: 1, paddingHorizontal: tvSize(30), paddingVertical: tvSize(22) },
   resultHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tvSize(12), marginBottom: tvSize(12), minHeight: tvSize(58) },
   resultHeaderLeft: { flex: 1, minWidth: 0 },
