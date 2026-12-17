@@ -48,13 +48,24 @@ ZL-Music TV is an open-source (Apache-2.0), ad-free music player built for **And
 ### Key Features
 
 - **Now Playing & Lyrics:** Apple Music TV-inspired layout with album-art ambient glow, millisecond word-by-word karaoke lyrics, and a full-screen lyrics mode with 5 adjustable font sizes (long-press `OK` on lyrics).
-- **Smooth Mode by Default (v1.9.36+):** Runs in lightweight **Smooth Mode** out of the box for older/low-RAM TV boxes (Fresco `setDownsampleEnabled(true)`, on-demand list scrolling, `OK`-to-confirm top tabs). Switch to **Standard Aurora Effects** anytime in Preferences if your hardware has headroom.
-- **Custom D-Pad Focus & Back-Key Engine:** Replaces Android TV's default focus traversal with a spatial focus engine (strict horizontal band stop, `O(1)` explicit neighbor fast path, `250ms` stale focus echo guard) and z-ordered back-key router, backed by **122 pure-logic unit tests**.
+- **Smooth Mode by Default (v1.9.36+):** Runs in lightweight **Smooth Mode** out of the box for older/low-RAM TV boxes (no rounded `clipPath` clipping on glass panels, Fresco `setDownsampleEnabled(true)`, on-demand list scrolling, `OK`-to-confirm top tabs). Switch to **Standard Aurora Effects** anytime in Preferences if your hardware has headroom.
+- **Custom D-Pad Focus & Back-Key Engine:** Replaces Android TV's default focus traversal with a spatial focus engine (strict horizontal band stop, `O(1)` explicit neighbor fast path, `250ms` stale focus echo guard) and z-ordered back-key router, backed by **123 pure-logic unit tests**.
 - **QR Mobile Web Console (No Companion App Needed):** Powered by an embedded `NanoHTTPD` local server. Scan a QR code from your TV to search in Chinese, import public playlists from 5 platforms (or `.json` / `.lxmc` backups), manage LX user API scripts (with a 12-second init watchdog), configure sync, and inspect live runtime logs.
 - **Dark / Light / System Themes:** Global 3-state theme support with adaptive 4K scaling (1080p visual baseline).
 - **Multi-Device Sync & Audio Quality:** Connects to `lx-music` desktop/mobile sync or a self-hosted [lx-music-sync-server](https://github.com/lyswhut/lx-music-sync-server). Supports `128K` / `320K` / `FLAC` / `Hi-Res 24bit` auto-matching with automatic downgrade and fallback.
 - **Tablet & Car Head Unit Friendly:** Toggle on-screen touch-back buttons and battery-optimization whitelist guidance directly in Preferences.
-- **In-App Updates & Split APKs:** Silent update check on cold start (can be disabled), verifying HTTP status and file size before installing. Supports **Android 5.1+**.
+- **In-App Updates & Split APKs:** Silent update check on cold start (can be disabled), verifying HTTP status and file size before installing. Supports **Android 5.0+ (API 21, 5.1+ recommended)**.
+
+---
+
+## System Requirements
+
+| Tier | OS | SoC / CPU (Reference) | RAM | Free Storage | Recommended Mode |
+| --- | --- | --- | --- | --- | --- |
+| **Minimum** (Usable) | Android 5.0+ (API 21, 5.1+ recommended) | Quad-core Cortex-A53 / entry-level A55 | **1.5 – 2 GB** (≥ 400 MB free recommended) | **≥ 150 MB** | Keep default **Smooth Mode**; lower audio cache limit to `256 MB` or disable it in *Settings → Cache & Storage* if storage is tight |
+| **Recommended** (Smooth experience) | Android 8.0+ / Android TV / Google TV | Mid/high-clock quad-core Cortex-A55 or **Cortex-A73+** (e.g., MT9652/MT9653, S905X4) | **3 GB+** (**4 GB** ideal) | **≥ 1 GB** | Default **Smooth Mode** is ultra-responsive; `A73 + 4 GB+` devices can enable **Standard Aurora Effects** in Preferences |
+
+> **Network:** Online playback and playlist import require internet access. The **QR Mobile Web Console** requires your TV and phone to be on the **same LAN** (with router AP isolation disabled).
 
 ---
 
