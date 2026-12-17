@@ -7,6 +7,7 @@ import {
   isTVSingerFollowed,
   mergeTVSingerSearchResults,
   normalizeHttpUrl,
+  normalizeSingerNameKey,
   parseTxSingerAlbums,
   parseTxSingerDetail,
   parseTxSingerListPage,
@@ -30,6 +31,7 @@ import {
 export {
   extractPrimarySingerName,
   isTVSingerFollowed,
+  normalizeSingerNameKey,
   type TVAlbumSummary,
   type TVSingerArea,
   type TVSingerDetail,

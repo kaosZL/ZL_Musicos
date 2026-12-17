@@ -307,6 +307,7 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   @ReactMethod
   public void setImePassthrough(boolean enabled) {
     // 系统输入法激活期间将遥控按键临时交还 Android 系统（Issue #21）
+    if (MainActivity.isImePassthrough() == enabled) return;
     MainActivity.setImePassthrough(enabled);
     LanImportServer.addLog("[Native] IME按键放行=" + enabled);
   }

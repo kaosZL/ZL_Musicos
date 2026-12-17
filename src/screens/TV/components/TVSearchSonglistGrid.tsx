@@ -161,6 +161,7 @@ const TVSearchSonglistGrid = ({
               <Focusable
                 key={key}
                 ref={bindSonglistCardRef(key, flatIndex === 0) as any}
+                skipNativeFocus
                 style={[
                   styles.card,
                   {
@@ -240,16 +241,16 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   content: { paddingHorizontal: tvSize(4), paddingTop: tvSize(6), paddingBottom: tvSize(20) },
   footer: { alignItems: 'center', paddingVertical: tvSize(18) },
   row: { flexDirection: 'row', alignItems: 'flex-start' },
-  card: { borderRadius: tvTokens.radiusLg, borderWidth: 2, overflow: 'hidden' },
+  card: { borderRadius: tvTokens.radiusLg, borderWidth: 2 },
   cardFocused: { transform: [{ scale: 1.025 }] },
-  art: { width: '100%', borderRadius: tvSize(12), overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  artImg: { width: '100%', height: '100%' },
-  artOverlay: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.10)' },
+  art: { width: '100%', borderRadius: tvSize(12), alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  artImg: { width: '100%', height: '100%', borderRadius: tvSize(11) },
+  artOverlay: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: tvSize(11), backgroundColor: 'rgba(0,0,0,0.10)' },
   artGlyph: { fontSize: tvFont(44), fontWeight: '900', color: 'rgba(255,255,255,0.72)' },
   sourceBadge: { position: 'absolute', top: tvSize(6), left: tvSize(6), paddingHorizontal: tvSize(7), paddingVertical: tvSize(2), borderRadius: 999, backgroundColor: 'rgba(8,10,18,0.72)' },
   sourceBadgeText: { fontSize: tvFont(11), fontWeight: '800', letterSpacing: 0.4 },
   cardTitle: { marginTop: tvSize(8), fontSize: tvFont(16), lineHeight: tvFont(21), fontWeight: '700' },
-  cardTitleFocused: { fontWeight: '900' },
+  cardTitleFocused: {},
   cardMeta: { marginTop: tvSize(3), fontSize: tvFont(13), lineHeight: tvFont(17) },
 }
 

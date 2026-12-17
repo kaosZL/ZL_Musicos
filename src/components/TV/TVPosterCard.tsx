@@ -4,7 +4,7 @@ import Image from '@/components/common/Image'
 import Focusable from './Focusable'
 import TVText from './TVText'
 import { tvColors, tvFont, tvSize, tvTokens } from '@/theme/tv'
-import { useTVTheme } from '@/theme/tvTheme'
+import { useTVSmoothMode, useTVTheme } from '@/theme/tvTheme'
 
 interface Props extends Omit<ComponentProps<typeof Focusable>, 'children'> {
   title: string
@@ -58,6 +58,7 @@ const TVPosterCard = forwardRef<any, Props>(({
   ...props
 }, ref) => {
   const palette = useTVTheme()
+  const isSmoothMode = useTVSmoothMode()
   const baseSize = sizes[size]
   const resolvedCardWidth = cardWidth && cardWidth > CARD_PAD * 2 ? cardWidth : baseSize.width + CARD_PAD * 2
   const artWidth = resolvedCardWidth - CARD_PAD * 2
@@ -85,9 +86,10 @@ const TVPosterCard = forwardRef<any, Props>(({
           <View
             style={[
               styles.art,
+              variant === 'love' ? styles.artClipped : null,
               artSize,
               { backgroundColor: variant === 'love' ? '#C81E5A' : tint, borderColor: palette.border },
-              focused ? [styles.artFocused, { borderColor: palette.focusRing }] : null,
+              focused ? [isSmoothMode ? null : styles.artFocused, { borderColor: palette.focusRing }] : null,
             ]}
           >
             {variant === 'love' ? (
@@ -129,7 +131,7 @@ const TVPosterCard = forwardRef<any, Props>(({
           <TVText
             variant="cardTitle"
             color={focused ? palette.posterTitleFocused : palette.posterTitle}
-            style={[styles.title, focused ? styles.titleFocused : null]}
+            style={styles.title}
             numberOfLines={1}
           >
             {title}
@@ -174,10 +176,12 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   art: {
     borderRadius: tvTokens.radiusLg,
-    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
+  },
+  artClipped: {
+    overflow: 'hidden',
   },
   artFocused: {
     transform: [{ scale: 1.035 }],
@@ -185,6 +189,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   image: {
     width: '100%',
     height: '100%',
+    borderRadius: Math.max(0, tvTokens.radiusLg - 1),
   },
   artOverlay: {
     position: 'absolute',
@@ -192,6 +197,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     right: 0,
     top: 0,
     bottom: 0,
+    borderRadius: Math.max(0, tvTokens.radiusLg - 1),
     backgroundColor: 'rgba(0,0,0,0.14)',
   },
   artFocusRing: {
@@ -295,9 +301,6 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   title: {
     marginTop: tvSize(12),
     fontSize: tvFont(20),
-  },
-  titleFocused: {
-    fontWeight: '900',
   },
   subtitle: {
     marginTop: tvSize(4),

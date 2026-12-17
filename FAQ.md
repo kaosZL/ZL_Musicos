@@ -1,6 +1,10 @@
-# lx-music-mobile 常见问题
+# ZL-Music TV 常见问题
 
-本文档已迁移至：<https://lyswhut.github.io/lx-music-doc/mobile/faq>
+请优先查看以下持续维护的文档：
+
+- **置顶常见问题与安装使用指南**：<https://github.com/kaosZL/ZL_Musicos/issues/28>
+- **官网常见问题与在线选包**：<https://kaoszl.github.io/ZL_Musicos/#faq>
+- **上游洛雪音乐移动端文档（参考）**：<https://lyswhut.github.io/lx-music-doc/mobile/faq>
 
 <!-- 在阅读本常见问题后，仍然无法解决你的问题，请提交issue或者加企鹅群`830125506`反馈（无事勿加，入群先看群公告），反馈时请**注明**已阅读常见问题！
 

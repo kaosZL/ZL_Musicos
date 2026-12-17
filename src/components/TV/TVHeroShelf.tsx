@@ -1,5 +1,5 @@
-import { memo, type PropsWithChildren } from 'react'
-import { View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
+import { memo, useCallback, useState, type PropsWithChildren } from 'react'
+import { View, type ImageStyle, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import Image from '@/components/common/Image'
 import TVText from './TVText'
 import TVEqualizerBars from './TVEqualizerBars'
@@ -24,10 +24,26 @@ interface Props {
 
 const TVHeroLiveProgressBar = memo(({ active, trackBg, fillBg }: { active: boolean, trackBg: string, fillBg: string }) => {
   const progress = useProgress(active)
-  const percent = Math.max(0, Math.min(progress.progress * 100, 100))
+  const [trackWidth, setTrackWidth] = useState(0)
+  const ratio = Math.max(0, Math.min(progress.progress, 1))
+  const handleLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width
+    if (w > 0) setTrackWidth(prev => (Math.abs(prev - w) > 0.5 ? w : prev))
+  }, [])
   return (
-    <View pointerEvents="none" style={[styles.progressTrack, { backgroundColor: trackBg }]}>
-      <View style={[styles.progressFill, { width: `${percent}%`, backgroundColor: fillBg }]} />
+    <View pointerEvents="none" onLayout={handleLayout} style={[styles.progressTrack, { backgroundColor: trackBg }]}>
+      {trackWidth > 0 ? (
+        <View
+          style={[
+            styles.progressFill,
+            {
+              width: trackWidth,
+              backgroundColor: fillBg,
+              transform: [{ translateX: -trackWidth * (1 - ratio) * 0.5 }, { scaleX: ratio }],
+            },
+          ]}
+        />
+      ) : null}
     </View>
   )
 })
@@ -134,7 +150,6 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     width: tvSize(276),
     height: tvSize(276),
     borderRadius: tvSize(36),
-    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -142,6 +157,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
   cover: {
     width: '100%',
     height: '100%',
+    borderRadius: tvSize(35),
   },
   placeholder: {
     fontSize: tvFont(110),

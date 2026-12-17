@@ -176,10 +176,14 @@ public class LanImportServer extends NanoHTTPD {
   /** 运行日志环（手机控制台实时看）：记每个 API 请求与关键事件，最多 200 条 */
   private static final java.util.ArrayDeque<String> runLogs = new java.util.ArrayDeque<>(200);
   private static final Object logLock = new Object();
+  private static final java.text.SimpleDateFormat LOG_DATE_FORMAT =
+    new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US);
+  private static final java.util.Date LOG_DATE = new java.util.Date();
 
   public static void addLog(String line) {
-    String ts = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
     synchronized (logLock) {
+      LOG_DATE.setTime(System.currentTimeMillis());
+      String ts = LOG_DATE_FORMAT.format(LOG_DATE);
       if (runLogs.size() >= 200) runLogs.removeFirst();
       runLogs.addLast("[" + ts + "] " + line);
     }

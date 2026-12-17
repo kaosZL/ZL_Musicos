@@ -46,49 +46,55 @@ interface Props {
   screenVisible?: boolean
 }
 
-const TabButton = forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children'> & { item: TVTabItem, active?: boolean, compact?: boolean, disablePressBlur?: boolean, palette: TVPalette }>(({ item, active, compact, disablePressBlur, palette, ...props }, ref) => (
-  <Focusable
-    ref={ref}
-    style={[
-      styles.tab,
-      active ? { backgroundColor: palette.tabActiveBg, borderColor: palette.tabActiveBorder } : null,
-      compact ? styles.tabCompact : null,
-    ]}
-    focusStyle={[styles.tabFocus, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
-    onPress={() => {
-      if (item.noop) return
-      if (!disablePressBlur) blurActiveTVTarget()
-      item.onPress()
-    }}
-    {...props}
-  >
-    {focused => (
-      <>
-        <TVText
-          variant="body"
-          numberOfLines={1}
-          allowFontScaling={false}
-          style={[
-            styles.tabText,
-            { color: focused ? palette.focusText : (active ? palette.text : palette.tabInactiveText) },
-            active ? styles.tabTextActive : null,
-            focused ? styles.tabTextFocused : null,
-          ]}
-        >
-          {item.label}
-        </TVText>
-        {/* 底部极细指示条：光标移到其他未确认栏目时，一眼分辨「当前显示页」与「遥控光标悬停项」 */}
-        <View
-          pointerEvents="none"
-          style={[
-            styles.tabActiveIndicator,
-            { backgroundColor: palette.accent, opacity: active && !focused ? 1 : 0 },
-          ]}
-        />
-      </>
-    )}
-  </Focusable>
-))
+const TabButton = memo(forwardRef<any, Omit<ComponentProps<typeof Focusable>, 'children' | 'onTVFocusChange'> & { item: TVTabItem, active?: boolean, compact?: boolean, disablePressBlur?: boolean, isSmoothMode?: boolean, palette: TVPalette, onTabFocus?: (tabId: string) => void, onTabBlur?: (tabId: string) => void }>(({ item, active, compact, disablePressBlur, isSmoothMode, palette, onTabFocus, onTabBlur, ...props }, ref) => {
+  const handlePress = useCallback(() => {
+    if (item.noop) return
+    if (!disablePressBlur) blurActiveTVTarget()
+    item.onPress()
+  }, [disablePressBlur, item])
+  const handleFocusChange = useCallback((focused: boolean) => {
+    if (focused) onTabFocus?.(item.id)
+    else onTabBlur?.(item.id)
+  }, [item.id, onTabBlur, onTabFocus])
+  return (
+    <Focusable
+      ref={ref}
+      style={[
+        styles.tab,
+        active ? { backgroundColor: palette.tabActiveBg, borderColor: palette.tabActiveBorder } : null,
+        compact ? styles.tabCompact : null,
+      ]}
+      focusStyle={[isSmoothMode ? null : styles.tabFocus, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
+      onPress={handlePress}
+      onTVFocusChange={handleFocusChange}
+      {...props}
+    >
+      {focused => (
+        <>
+          <TVText
+            variant="body"
+            numberOfLines={1}
+            allowFontScaling={false}
+            style={[
+              styles.tabText,
+              { color: focused ? palette.focusText : (active ? palette.text : palette.tabInactiveText) },
+            ]}
+          >
+            {item.label}
+          </TVText>
+          {/* 底部极细指示条：光标移到其他未确认栏目时，一眼分辨「当前显示页」与「遥控光标悬停项」 */}
+          <View
+            pointerEvents="none"
+            style={[
+              styles.tabActiveIndicator,
+              { backgroundColor: palette.accent, opacity: active && !focused ? 1 : 0 },
+            ]}
+          />
+        </>
+      )}
+    </Focusable>
+  )
+}))
 
 type TabNode = ComponentRef<typeof Focusable> | null
 
@@ -111,8 +117,8 @@ const TVTopTabs = ({
   screenVisible = true,
 }: Props) => {
   const showTouchBack = useSettingValue('tv.showTouchBackButton')
-  const musicInfo = usePlayerMusicInfo()
-  const isPlay = useIsPlay()
+  const musicInfo = usePlayerMusicInfo(screenVisible)
+  const isPlay = useIsPlay(screenVisible)
   const palette = useTVTheme()
   const isSmoothMode = useTVSmoothMode()
   const { width: screenWidth } = useWindowDimensions()
@@ -216,15 +222,14 @@ const TVTopTabs = ({
               active={isActive}
               compact={compactNav}
               disablePressBlur={disablePressBlur}
+              isSmoothMode={isSmoothMode}
               palette={palette}
               ref={getTabRefCallback(item.id) as any}
               item={item}
               hasTVPreferredFocus={hasTVPreferredFocus && index === activeIndex}
               tvPreferredFallback={Boolean(jsPreferredActiveTab && isActive)}
-              onTVFocusChange={focused => {
-                if (focused) onTabFocus?.(item.id)
-                else onTabBlur?.(item.id)
-              }}
+              onTabFocus={onTabFocus}
+              onTabBlur={onTabBlur}
               nextFocusUp={selfHandle}
               nextFocusLeft={getHandle(index - 1) ?? selfHandle}
               nextFocusRight={getHandle(index + 1) ?? (index === items.length - 1 ? nowPlayingHandle : undefined) ?? selfHandle}
@@ -245,7 +250,7 @@ const TVTopTabs = ({
               },
             ]}
             focusStyle={[
-              styles.nowPlayingPillFocused,
+              isSmoothMode ? null : styles.nowPlayingPillFocused,
               { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
             ]}
             onPress={() => {
@@ -268,7 +273,7 @@ const TVTopTabs = ({
                   <TVText
                     variant="caption"
                     color={focused ? palette.focusText : palette.text}
-                    style={[styles.nowPlayingTitle, focused ? styles.tabTextFocused : null]}
+                    style={styles.nowPlayingTitle}
                     numberOfLines={1}
                     allowFontScaling={false}
                   >
@@ -354,13 +359,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   tabText: {
     fontSize: tvTokens.nav,
-    fontWeight: '700',
-  },
-  tabTextActive: {
     fontWeight: '800',
-  },
-  tabTextFocused: {
-    fontWeight: '900',
   },
   nowPlayingPill: {
     height: tvSize(44),
@@ -390,7 +389,6 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     width: tvSize(30),
     height: tvSize(30),
     borderRadius: tvSize(15),
-    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -399,6 +397,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   nowPlayingCover: {
     width: '100%',
     height: '100%',
+    borderRadius: tvSize(14),
   },
   nowPlayingGlyph: {
     fontSize: tvFont(13),

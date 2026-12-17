@@ -1249,9 +1249,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   segmentTextActive: {
     fontWeight: '800',
   },
-  segmentTextFocused: {
-    fontWeight: '900',
-  },
+  segmentTextFocused: {},
   track: {
     width: tvSize(54),
     height: tvSize(30),

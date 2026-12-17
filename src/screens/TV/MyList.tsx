@@ -69,11 +69,21 @@ function TVMyList({
   const [savedCovers, setSavedCovers] = useState<Record<string, string>>({})
   useEffect(() => subscribeTVUserListCovers(setSavedCovers), [])
 
+  const isListSyncActiveRef = useRef(!embedded || tabActive)
+  isListSyncActiveRef.current = !embedded || tabActive
+  const pendingDirtyIdsRef = useRef<Set<string> | null>(null)
+  const pendingFullReloadRef = useRef(false)
+  const loadListsRef = useRef<((onlyIds?: readonly string[]) => Promise<void>) | null>(null)
+
   useEffect(() => {
     let mounted = true
-    const load = async() => {
+    const validIdSet = new Set([LIST_IDS.LOVE, ...userSonglists.map(list => list.id)])
+    const load = async(onlyIds?: readonly string[]) => {
+      const targetIds = onlyIds
+        ? Array.from(new Set(onlyIds.filter(id => validIdSet.has(id))))
+        : Array.from(validIdSet)
+      if (!targetIds.length) return
       const storedCovers = await getTVUserListCovers()
-      const targetIds = [LIST_IDS.LOVE, ...userSonglists.map(list => list.id)]
       const missingOnline: Array<{ listId: string, music: LX.Music.MusicInfoOnline }> = []
       const results = await Promise.all(targetIds.map(async(id): Promise<[string, number, string]> => {
         const musics = await getListMusics(id)
@@ -90,12 +100,18 @@ function TVMyList({
         return [id, musics.length, pic]
       }))
       if (!mounted) return
-      const nextCounts = Object.fromEntries(results.map(([id, count]) => [id, count]))
-      const nextCovers = Object.fromEntries(results.map(([id, , pic]) => [id, pic]))
-      lastMyListCountsCache = nextCounts
-      lastMyListCoversCache = nextCovers
-      setSongCounts(prev => (shallowEqualRecord(prev, nextCounts) ? prev : nextCounts))
-      setCardCovers(prev => (shallowEqualRecord(prev, nextCovers) ? prev : nextCovers))
+      const patchCounts = Object.fromEntries(results.map(([id, count]) => [id, count]))
+      const patchCovers = Object.fromEntries(results.map(([id, , pic]) => [id, pic]))
+      setSongCounts(prev => {
+        const next = onlyIds ? { ...prev, ...patchCounts } : patchCounts
+        lastMyListCountsCache = next
+        return shallowEqualRecord(prev, next) ? prev : next
+      })
+      setCardCovers(prev => {
+        const next = onlyIds ? { ...prev, ...patchCovers } : patchCovers
+        lastMyListCoversCache = next
+        return shallowEqualRecord(prev, next) ? prev : next
+      })
       // 对歌单内歌曲不自带 picUrl 的平台（如部分 KW/KG 收藏歌单），静默补拉首曲真实专辑图并缓存
       for (const entry of missingOnline.slice(0, 6)) {
         void getPicUrl({ musicInfo: entry.music, listId: entry.listId, isRefresh: false, allowToggleSource: false })
@@ -114,23 +130,53 @@ function TVMyList({
           .catch(() => {})
       }
     }
+    loadListsRef.current = load
     // 首次挂载延后 160ms 再批量读 SQLite 歌单数组，避免 JSON.parse 与按 OK 切入首帧渲染争抢 JS 线程
     const deferTimer = setTimeout(() => {
-      if (mounted) void load()
+      if (!mounted) return
+      if (isListSyncActiveRef.current) void load()
+      else pendingFullReloadRef.current = true
     }, embedded ? TV_TAB_NETWORK_DEFER_MS : 0)
     const handleMusicUpdate = (ids: string[]) => {
-      if (ids.some(id => id === LIST_IDS.LOVE || userSonglists.some(list => list.id === id))) void load()
+      const matched = Array.isArray(ids) ? ids.filter(id => validIdSet.has(id)) : []
+      if (!matched.length) return
+      if (!isListSyncActiveRef.current) {
+        if (!pendingDirtyIdsRef.current) pendingDirtyIdsRef.current = new Set()
+        for (const id of matched) pendingDirtyIdsRef.current.add(id)
+        return
+      }
+      void load(matched)
     }
-    const handleListsChanged = () => { void load() }
+    const handleListsChanged = () => {
+      if (!isListSyncActiveRef.current) {
+        pendingFullReloadRef.current = true
+        return
+      }
+      void load()
+    }
     global.app_event.on('myListMusicUpdate', handleMusicUpdate)
     global.state_event.on('mylistUpdated', handleListsChanged)
     return () => {
       mounted = false
+      if (loadListsRef.current === load) loadListsRef.current = null
       clearTimeout(deferTimer)
       global.app_event.off('myListMusicUpdate', handleMusicUpdate)
       global.state_event.off('mylistUpdated', handleListsChanged)
     }
   }, [embedded, userSonglists])
+
+  useEffect(() => {
+    if (!isListSyncActiveRef.current) return
+    if (pendingFullReloadRef.current) {
+      pendingFullReloadRef.current = false
+      pendingDirtyIdsRef.current = null
+      void loadListsRef.current?.()
+    } else if (pendingDirtyIdsRef.current?.size) {
+      const ids = Array.from(pendingDirtyIdsRef.current)
+      pendingDirtyIdsRef.current = null
+      void loadListsRef.current?.(ids)
+    }
+  }, [embedded, tabActive])
   // 手机端操作歌单的结果（由设置页广播），直接显示在本页
   const [importResult, setImportResult] = useState<SonglistResult | null>(() => lastSonglistResultCache)
   const firstCardFocus = useTVFocusRef()
@@ -191,7 +237,10 @@ function TVMyList({
     const idx = allCardKeys.indexOf(key)
     if (!scroller) return
     if (idx >= 0 && idx < gridCols) {
-      if (scrollYRef.current > 0) scroller.scrollTo({ y: 0, animated: true })
+      if (scrollYRef.current > 0) {
+        scrollYRef.current = 0
+        scroller.scrollTo({ y: 0, animated: true })
+      }
       return
     }
     const box = cardBoxes.current[key]
@@ -203,9 +252,13 @@ function TVMyList({
     const rowBottom = rowTop + box.height
     const y = scrollYRef.current
     if (rowBottom > y + viewport - margin) {
-      scroller.scrollTo({ y: rowBottom - viewport + margin, animated: true })
+      const targetY = Math.max(0, rowBottom - viewport + margin)
+      scrollYRef.current = targetY
+      scroller.scrollTo({ y: targetY, animated: true })
     } else if (rowTop < y + margin) {
-      scroller.scrollTo({ y: Math.max(0, rowTop - margin), animated: true })
+      const targetY = Math.max(0, rowTop - margin)
+      scrollYRef.current = targetY
+      scroller.scrollTo({ y: targetY, animated: true })
     }
   }, [allCardKeys, gridCols])
 

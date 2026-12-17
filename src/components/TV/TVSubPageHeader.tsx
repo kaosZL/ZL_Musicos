@@ -160,9 +160,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     fontSize: tvFont(16),
     fontWeight: '800',
   },
-  btnTextFocused: {
-    fontWeight: '900',
-  },
+  btnTextFocused: {},
   breadcrumb: {
     fontSize: tvFont(15),
     flexShrink: 1,

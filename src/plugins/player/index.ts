@@ -1,5 +1,6 @@
 import TrackPlayer from 'react-native-track-player'
 import { updateOptions, setVolume, setPlaybackRate, migratePlayerCache } from './utils'
+import { getCachedIsTV } from '@/utils/tvMode'
 
 // const listenEvent = () => {
 //   TrackPlayer.addEventListener('playback-error', err => {
@@ -34,7 +35,8 @@ const initial = async({ volume, playRate, cacheSize, isHandleAudioFocus, isEnabl
       await migratePlayerCache()
       await TrackPlayer.setupPlayer({
         maxCacheSize: cacheSize * 1024,
-        maxBuffer: 1000,
+        // TV 端内存受限（常见 1.5~3GB），将 ExoPlayer 最大内存缓冲从 1000s（16.7 分钟）收紧至 180s
+        maxBuffer: getCachedIsTV() ? 180 : 1000,
         waitForBuffer: true,
         handleAudioFocus: isHandleAudioFocus,
         audioOffload: isEnableAudioOffload,

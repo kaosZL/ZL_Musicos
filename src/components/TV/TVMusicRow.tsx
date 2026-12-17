@@ -55,22 +55,38 @@ const TVMusicRow = forwardRef<any, Props>(({
   const loadedKeyRef = useRef<string | null>(null)
   const activeLazyKeyRef = useRef<string | null>(lazyKey)
   activeLazyKeyRef.current = lazyKey
+  const lazyPicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const cancelLazyPicLoad = useCallback(() => {
+    if (lazyPicTimerRef.current) {
+      clearTimeout(lazyPicTimerRef.current)
+      lazyPicTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => cancelLazyPicLoad, [cancelLazyPicLoad])
 
   // 必须用计算后的 initialImage 同步（此前写 setResolvedImage(image ?? null)，
   // 在只传 lazyMusicInfo、image=undefined 的队列页里挂载即把刚取到的封面清成 null）
   useEffect(() => {
+    cancelLazyPicLoad()
     setResolvedImage(initialImage)
     loadedKeyRef.current = null
-  }, [initialImage, lazyKey])
+  }, [cancelLazyPicLoad, initialImage, lazyKey])
 
   const triggerLazyPicLoad = useCallback(() => {
     if (!lazyMusicInfo || !lazyKey || !!resolvedImage || loadedKeyRef.current === lazyKey) return
-    loadedKeyRef.current = lazyKey
+    cancelLazyPicLoad()
     const requestKey = lazyKey
-    void getPicUrl({ musicInfo: lazyMusicInfo, isRefresh: false, allowToggleSource: false }).then((url) => {
-      if (url && activeLazyKeyRef.current === requestKey) setResolvedImage(url)
-    }).catch(() => {})
-  }, [lazyKey, lazyMusicInfo, resolvedImage])
+    lazyPicTimerRef.current = setTimeout(() => {
+      lazyPicTimerRef.current = null
+      if (activeLazyKeyRef.current !== requestKey || loadedKeyRef.current === requestKey) return
+      loadedKeyRef.current = requestKey
+      void getPicUrl({ musicInfo: lazyMusicInfo, isRefresh: false, allowToggleSource: false }).then((url) => {
+        if (url && activeLazyKeyRef.current === requestKey) setResolvedImage(url)
+      }).catch(() => {})
+    }, 160)
+  }, [cancelLazyPicLoad, lazyKey, lazyMusicInfo, resolvedImage])
 
   const handleRowFocus = useCallback((event: Parameters<NonNullable<ComponentProps<typeof Focusable>['onFocus']>>[0]) => {
     triggerLazyPicLoad()
@@ -78,10 +94,17 @@ const TVMusicRow = forwardRef<any, Props>(({
     onFocus?.(event)
   }, [triggerLazyPicLoad, props.onFocus])
 
+  const handleRowBlur = useCallback((event: Parameters<NonNullable<ComponentProps<typeof Focusable>['onBlur']>>[0]) => {
+    cancelLazyPicLoad()
+    const onBlur = props.onBlur as ((e: typeof event) => void) | undefined
+    onBlur?.(event)
+  }, [cancelLazyPicLoad, props.onBlur])
+
   const handleRowTVFocusChange = useCallback((focused: boolean) => {
     if (focused) triggerLazyPicLoad()
+    else cancelLazyPicLoad()
     onTVFocusChange?.(focused)
-  }, [onTVFocusChange, triggerLazyPicLoad])
+  }, [cancelLazyPicLoad, onTVFocusChange, triggerLazyPicLoad])
 
   return (
     <Focusable
@@ -95,12 +118,13 @@ const TVMusicRow = forwardRef<any, Props>(({
       focusStyle={{ backgroundColor: palette.focusSurfaceBg, borderColor: palette.focusSurfaceBorder }}
       {...props}
       onFocus={handleRowFocus}
+      onBlur={handleRowBlur}
       onTVFocusChange={handleRowTVFocusChange}
     >
       {focused => (
         <>
           <View style={styles.indexBox}>
-            <TVText variant="body" color={focused ? palette.focusSurfaceAccent : (active ? palette.accentText : palette.dimText)} style={focused ? styles.indexFocused : undefined}>
+            <TVText variant="body" color={focused ? palette.focusSurfaceAccent : (active ? palette.accentText : palette.dimText)} style={styles.indexText}>
               {typeof index === 'number' ? String(index + 1).padStart(2, '0') : '\u266b'}
             </TVText>
           </View>
@@ -122,7 +146,7 @@ const TVMusicRow = forwardRef<any, Props>(({
             {subtitle ? <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.subtitle} numberOfLines={1}>{subtitle}</TVText> : null}
           </View>
           <View style={styles.meta}>
-            {badge ? <TVText variant="caption" color={focused ? palette.focusSurfaceAccent : palette.accentText} style={focused ? styles.badgeFocused : undefined} numberOfLines={1}>{badge}</TVText> : null}
+            {badge ? <TVText variant="caption" color={focused ? palette.focusSurfaceAccent : palette.accentText} style={styles.badgeText} numberOfLines={1}>{badge}</TVText> : null}
             {meta ? <TVText variant="caption" color={focused ? palette.focusSurfaceSubtext : palette.subtext} style={styles.metaText} numberOfLines={1}>{meta}</TVText> : null}
           </View>
         </>
@@ -149,14 +173,13 @@ const styles: Record<string, ViewStyle | any> = {
   indexBox: {
     width: tvSize(50),
   },
-  indexFocused: {
-    fontWeight: '900',
+  indexText: {
+    fontWeight: '700',
   },
   art: {
     width: tvSize(58),
     height: tvSize(58),
     borderRadius: tvSize(14),
-    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: tvSize(16),
@@ -165,6 +188,7 @@ const styles: Record<string, ViewStyle | any> = {
   artImage: {
     width: '100%',
     height: '100%',
+    borderRadius: tvSize(13),
   },
   artPlaceholder: {
     fontWeight: '900',
@@ -181,7 +205,7 @@ const styles: Record<string, ViewStyle | any> = {
     minWidth: tvSize(86),
     alignItems: 'flex-end',
   },
-  badgeFocused: {
+  badgeText: {
     fontWeight: '800',
   },
   metaText: {

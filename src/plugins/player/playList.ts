@@ -4,6 +4,14 @@ import { defaultUrl } from '@/config'
 // import { action as playerAction } from '@/store/modules/player'
 import settingState from '@/store/setting/state'
 import playerState from '@/store/player/state'
+import { getCachedIsTV } from '@/utils/tvMode'
+import { optimizeTVCoverUrl } from '@/utils/tvImageUrl'
+
+const resolveNotificationArtwork = (pic?: string | null): string | undefined => {
+  if (!pic || !httpRxp.test(pic)) return undefined
+  if (!getCachedIsTV()) return pic
+  return optimizeTVCoverUrl(pic, 300) ?? pic
+}
 
 
 const list: LX.Player.Track[] = []
@@ -44,7 +52,7 @@ const buildTracks = (musicInfo: LX.Player.PlayMusic, url?: LX.Player.Track['url'
   const track = [] as LX.Player.Track[]
   const isShowNotificationImage = settingState.setting['player.isShowNotificationImage']
   const album = mInfo.album || undefined
-  const artwork = isShowNotificationImage && mInfo.pic && httpRxp.test(mInfo.pic) ? mInfo.pic : undefined
+  const artwork = isShowNotificationImage ? resolveNotificationArtwork(mInfo.pic) : undefined
   const lyric = getCurrentFullLyric(mInfo.id)
   if (url) {
     track.push({
@@ -211,8 +219,9 @@ const updateMetaInfo = async(mInfo: LX.Player.MusicInfo) => {
   // }
   // console.log('+++++updateMetaInfo+++++', mInfo.name)
   state.isPlaying = await TrackPlayer.getState() == State.Playing
-  let artwork = isShowNotificationImage ? mInfo.pic ?? prevArtwork : undefined
-  if (mInfo.pic) prevArtwork = mInfo.pic
+  const resolvedPic = mInfo.pic ? (getCachedIsTV() ? (optimizeTVCoverUrl(mInfo.pic, 300) ?? mInfo.pic) : mInfo.pic) : undefined
+  let artwork = isShowNotificationImage ? resolvedPic ?? prevArtwork : undefined
+  if (resolvedPic) prevArtwork = resolvedPic
   let title: string
   let artist: string
   if (playerState.lastLyric == null) {

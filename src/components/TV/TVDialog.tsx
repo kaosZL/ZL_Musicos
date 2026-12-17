@@ -10,10 +10,11 @@ import {
   resolveDismissedDialogRequest,
   resolveInitialDialogButtonIndex,
   resolveNextDialogButtonIndex,
+  runDialogButtonPress,
 } from './tvDialogState'
 import TVText from './TVText'
 import { tvFont, tvSize } from '@/theme/tv'
-import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
+import { useTVSmoothMode, useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
 export {
   buildDialogGridRows,
@@ -120,6 +121,7 @@ const getToneStyle = (tone: string | undefined, p: TVPalette): ViewStyle => {
 
 const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKey }: TVDialogProps) => {
   const palette = useTVTheme()
+  const isSmoothMode = useTVSmoothMode()
   const layout = useMemo(() => resolveDialogButtonLayout(buttons.length), [buttons.length])
   const [focusedIdx, setFocusedIdx] = useState(0)
   const [qrImage, setQrImage] = useState('')
@@ -132,6 +134,15 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
   onDismissRef.current = onDismiss
   // 弹窗真正可见的时间戳，用于启动后的短暂「忽略 select」防抖窗口
   const visibleAtRef = useRef(0)
+  const resetKeyRef = useRef(resetKey)
+  if (resetKeyRef.current !== resetKey) {
+    resetKeyRef.current = resetKey
+    if (visible) {
+      // LegacyRoot 下连环弹窗同步 flush 后 useEffect 仍异步执行，先同步刷新防抖时间戳与焦点索引
+      visibleAtRef.current = Date.now()
+      focusedIdxRef.current = resolveInitialDialogButtonIndex(buttons)
+    }
+  }
   // 网格按钮与长正文遥控器滚屏状态（修复多选项弹窗焦点越出视口 & 更新日志无法遥控翻页）
   const gridScrollRef = useRef<ScrollView>(null)
   const gridViewportHRef = useRef(0)
@@ -227,11 +238,13 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
         const btn = buttonsRef.current[focusedIdxRef.current]
         if (btn) {
           debugLog(`弹窗按钮: ${btn.label}`)
-          // 必须先执行按钮动作再通知 onDismiss：confirmDialog 的 onDismiss 是
-          // resolve(false)（返回键/背景关闭=取消的语义），若先跑 onDismiss，
-          // Promise 已以 false 落定，按钮的 resolve(true) 永远是空操作。
-          btn.onPress?.()
-          onDismissRef.current?.()
+          // 必须先执行按钮动作再通知 onDismiss，并快照调用前的 onDismiss/resetKey，
+          // 避免 confirmDialog 先 resolve(false) 或 LegacyRoot 同步 flush 把刚打开的二级弹窗当场关掉
+          runDialogButtonPress({
+            onPress: btn.onPress,
+            getDismiss: () => onDismissRef.current,
+            getResetKey: () => resetKeyRef.current,
+          })
         }
       }
     })
@@ -308,8 +321,11 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
       <Pressable
         key={`${button.label}_${index}`}
         onPress={() => {
-          button.onPress?.()
-          onDismissRef.current?.()
+          runDialogButtonPress({
+            onPress: button.onPress,
+            getDismiss: () => onDismissRef.current,
+            getResetKey: () => resetKeyRef.current,
+          })
         }}
         style={[
           styles.btnBase,
@@ -319,8 +335,8 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
           extraStyle,
           getToneStyle(button.tone, palette),
           focused && (isDanger
-            ? { backgroundColor: palette.focusDangerBg, borderColor: palette.focusBorder, transform: [{ scale: 1.03 }] }
-            : { backgroundColor: palette.focusBg, borderColor: palette.focusBorder, transform: [{ scale: 1.03 }] }),
+            ? { backgroundColor: palette.focusDangerBg, borderColor: palette.focusBorder, ...(isSmoothMode ? null : styles.btnFocusedScale) }
+            : { backgroundColor: palette.focusBg, borderColor: palette.focusBorder, ...(isSmoothMode ? null : styles.btnFocusedScale) }),
         ]}
       >
         <Text
@@ -391,12 +407,16 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
                 }
               }}
             >
-              {row.indices.map(btnIdx => renderButton(
-                buttons[btnIdx],
-                btnIdx,
-                row.fullWidth ? styles.btnGridFull : styles.btnGridHalf,
+              {row.indices.map(btnIdx => (
+                <View key={`cell_${btnIdx}`} style={row.fullWidth ? styles.gridCellFull : styles.gridCellHalf}>
+                  {renderButton(
+                    buttons[btnIdx],
+                    btnIdx,
+                    row.fullWidth ? styles.btnGridFull : styles.btnGridHalf,
+                  )}
+                </View>
               ))}
-              {!row.fullWidth && row.indices.length === 1 ? <View style={styles.gridHalfSpacer} /> : null}
+              {!row.fullWidth && row.indices.length === 1 ? <View style={styles.gridCellHalf} /> : null}
             </View>
           ))}
         </ScrollView>
@@ -609,17 +629,23 @@ const styles: Record<string, ViewStyle | TextStyle> = {
   },
   gridScroll: {
     maxHeight: tvSize(320),
+    marginHorizontal: -tvSize(12),
   },
   gridWrap: {
     gap: tvSize(10),
-    paddingVertical: tvSize(2),
+    paddingHorizontal: tvSize(12),
+    paddingVertical: tvSize(6),
   },
   gridRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     gap: tvSize(12),
   },
-  gridHalfSpacer: {
+  gridCellHalf: {
+    flex: 1,
+    minWidth: 0,
+  },
+  gridCellFull: {
     flex: 1,
     minWidth: 0,
   },
@@ -654,19 +680,20 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     width: '100%',
   },
   btnGridHalf: {
-    flex: 1,
+    width: '100%',
     minWidth: 0,
   },
   btnGridFull: {
-    flex: 1,
+    width: '100%',
+  },
+  btnFocusedScale: {
+    transform: [{ scale: 1.03 }],
   },
   btnText: {
     fontWeight: '800',
     fontSize: tvFont(17),
   },
-  btnTextFocused: {
-    fontWeight: '900',
-  },
+  btnTextFocused: {},
 }
 
 export default TVDialog

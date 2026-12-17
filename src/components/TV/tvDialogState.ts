@@ -134,6 +134,27 @@ export const resolveDismissedDialogRequest = <T>(current: T | null, closing: T |
 }
 
 /**
+ * 按「先执行按钮回调、再关闭当前弹窗」的安全顺序触发弹窗按钮：
+ * - RN 0.73 Paper（newArchEnabled=false）运行在 LegacyRoot 下，NativeEventEmitter 回调不在
+ *   batchedUpdates 内；若 onPress 同步打开二级弹窗（如设置页「音频缓存上限」/ 删除确认），
+ *   setState 会同步 flush 并把最新的 onDismissRef/resetKeyRef 覆写成新弹窗。
+ * - 先快照调用前的 dismiss 与 resetKey，并在 resetKey 已变化时跳过 dismiss，
+ *   确保同步（LegacyRoot）与批处理两种模式下都不会误关刚打开的新弹窗。
+ */
+export const runDialogButtonPress = (params: {
+  onPress?: () => void
+  getDismiss: () => (() => void) | undefined
+  getResetKey: () => unknown
+}): void => {
+  const dismissBefore = params.getDismiss()
+  const resetKeyBefore = params.getResetKey()
+  params.onPress?.()
+  if (params.getResetKey() === resetKeyBefore) {
+    dismissBefore?.()
+  }
+}
+
+/**
  * 计算弹窗默认聚焦按钮索引：
  * 1. 显式 autoFocus=true 优先（用于二次确认框里的 danger 删除/清空主操作，或高危菜单里的安全取消）
  * 2. 否则选第一个 tone='primary' 主按钮

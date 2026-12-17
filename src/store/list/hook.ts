@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import state, { type InitState } from './state'
 import { getListMusics } from '@/core/list'
 
-export const useMyList = () => {
+export const useMyList = (autoUpdate = true) => {
   const [lists, setList] = useState(state.allList)
   lists[0].name = global.i18n.t('list_name_default')
   lists[1].name = global.i18n.t('list_name_love')
 
   useEffect(() => {
+    if (!autoUpdate) return
+    setList(state.allList)
     const handleConfigUpdate = (keys: Array<keyof LX.AppSetting>) => {
       if (!keys.includes('common.langId')) return
       setList((lists) => {
@@ -22,7 +24,7 @@ export const useMyList = () => {
       global.state_event.off('mylistUpdated', setList)
       global.state_event.off('configUpdated', handleConfigUpdate)
     }
-  }, [])
+  }, [autoUpdate])
 
   return lists
 }

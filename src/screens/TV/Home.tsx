@@ -18,6 +18,7 @@ import { COMPONENT_IDS, LIST_IDS } from '@/config/constant'
 import { togglePlay } from '@/core/player/player'
 import { getListMusics } from '@/core/list'
 import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
+import playerState from '@/store/player/state'
 import { useMyList } from '@/store/list/hook'
 import { useSettingValue } from '@/store/setting/hook'
 import settingState from '@/store/setting/state'
@@ -135,33 +136,116 @@ const TVTabKeepAlive = memo(({ active, children }: PropsWithChildren<{ active: b
   </TVFocusActiveContext.Provider>
 ))
 
+interface TVHomeCardActions {
+  onSonglistPress: (item: ListInfoItem) => void
+  onBoardPress: (board: BoardItem) => void
+}
+
+const TVHomeSonglistCard = memo(({
+  item,
+  index,
+  bindRef,
+  actionsRef,
+  onTVFocusChange,
+  nextFocusUp,
+  nextFocusLeft,
+  nextFocusRight,
+  nextFocusDown,
+}: {
+  item: ListInfoItem
+  index: number
+  bindRef: (node: FocusNode) => void
+  actionsRef: React.MutableRefObject<TVHomeCardActions>
+  onTVFocusChange: (focused: boolean) => void
+  nextFocusUp?: number
+  nextFocusLeft?: number
+  nextFocusRight?: number
+  nextFocusDown?: number
+}) => {
+  const handlePress = useCallback(() => {
+    actionsRef.current.onSonglistPress(item)
+  }, [actionsRef, item])
+  return (
+    <TVPosterCard
+      ref={bindRef as any}
+      title={item.name}
+      subtitle={item.author || tvText.songlist}
+      meta={item.play_count ? `${item.play_count}` : tvText.openSonglist}
+      badge={item.play_count ? `♪ ${item.play_count}` : undefined}
+      image={item.img}
+      size="medium"
+      tint={index % 2 ? tvColors.purple : tvColors.primary}
+      onTVFocusChange={onTVFocusChange}
+      onPress={handlePress}
+      nextFocusUp={nextFocusUp}
+      nextFocusLeft={nextFocusLeft}
+      nextFocusRight={nextFocusRight}
+      nextFocusDown={nextFocusDown}
+    />
+  )
+})
+
+const HOME_BOARD_TINTS = ['#C43E7A', '#1F8E80', '#2E74CE', '#CC4F39', '#6D4FD1', '#B87B1E'] as const
+
+const TVHomeBoardCard = memo(({
+  board,
+  index,
+  sourceLabel,
+  meta,
+  bindRef,
+  actionsRef,
+  onTVFocusChange,
+  nextFocusUp,
+  nextFocusLeft,
+  nextFocusRight,
+  nextFocusDown,
+}: {
+  board: BoardItem
+  index: number
+  sourceLabel: string
+  meta?: BoardMeta
+  bindRef: (node: FocusNode) => void
+  actionsRef: React.MutableRefObject<TVHomeCardActions>
+  onTVFocusChange: (focused: boolean) => void
+  nextFocusUp?: number
+  nextFocusLeft?: number
+  nextFocusRight?: number
+  nextFocusDown?: number
+}) => {
+  const handlePress = useCallback(() => {
+    actionsRef.current.onBoardPress(board)
+  }, [actionsRef, board])
+  const firstTrack = meta?.tracks?.[0]
+  const firstTrackLabel = firstTrack
+    ? `1. ${firstTrack.name}${firstTrack.singer ? ` · ${firstTrack.singer}` : ''}`
+    : '热歌风向'
+  return (
+    <TVPosterCard
+      ref={bindRef as any}
+      title={board.name}
+      subtitle={meta?.updateTip ? meta.updateTip : `${sourceLabel} 官方榜`}
+      meta={firstTrackLabel}
+      badge={meta?.playCount ? `🎧 ${meta.playCount}` : undefined}
+      image={meta?.cover ?? null}
+      size="medium"
+      tint={HOME_BOARD_TINTS[index % HOME_BOARD_TINTS.length]}
+      onTVFocusChange={onTVFocusChange}
+      onPress={handlePress}
+      nextFocusUp={nextFocusUp}
+      nextFocusLeft={nextFocusLeft}
+      nextFocusRight={nextFocusRight}
+      nextFocusDown={nextFocusDown}
+    />
+  )
+})
+
 function TVHome({ componentId }: { componentId: string }) {
   const palette = useTVTheme()
   const isSmoothMode = useTVSmoothMode()
   const isSmoothModeRef = useRef(isSmoothMode)
   isSmoothModeRef.current = isSmoothMode
-  const musicInfo = usePlayerMusicInfo()
-  const isPlay = useIsPlay()
-  const isPlayRef = useRef(isPlay)
-  isPlayRef.current = isPlay
-  // 宿主是否处于导航栈顶可见态：推入播放页/详情页后暂停首页进度条与音波动画，避免隐藏页每秒触发 Yoga 布局
+  // 宿主是否处于导航栈顶可见态：推入播放页/详情页后暂停首页订阅与动画，避免隐藏页级联重渲染
   const [screenVisible, setScreenVisible] = useState(true)
-  const pactAccepted = useSettingValue('tv.pactAccepted')
-  const pactAcceptedRef = useRef(pactAccepted)
-  pactAcceptedRef.current = pactAccepted
-  const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
-  const startupTab = resolveTVStartupTab(useSettingValue('tv.startupTab'))
-  const rawThemeMode = useSettingValue('tv.themeMode')
-  const legacyLightTheme = useSettingValue('tv.playerLightTheme')
-  const showHomeQuickCards = useSettingValue('tv.showHomeQuickCards')
-  const rawHomeQuickSlots = useSettingValue('tv.homeQuickSlots')
-  const quickSlotIds = useMemo(() => resolveTVHomeQuickSlots(rawHomeQuickSlots), [rawHomeQuickSlots])
-  const allUserLists = useMyList()
-  const myUserListCount = useMemo(
-    () => allUserLists.filter(item => item.id !== LIST_IDS.DEFAULT && item.id !== LIST_IDS.LOVE).length,
-    [allUserLists],
-  )
-
   // ── 方案 C 单容器 6-Tab 保活主壳状态（懒挂载 + 保活缓存，回切已访问 Tab 零重建 1 帧瞬显） ──
   const [activeTab, setActiveTab] = useState<TVStartupTab>(() => {
     const decision = resolveStartupTabAction({
@@ -175,6 +259,27 @@ function TVHome({ componentId }: { componentId: string }) {
     }
     return 'home'
   })
+  const homeVisible = screenVisible && activeTab === 'home'
+  const homeVisibleRef = useRef(homeVisible)
+  homeVisibleRef.current = homeVisible
+  const musicInfo = usePlayerMusicInfo(homeVisible || (screenVisible && !isSmoothMode))
+  const isPlay = useIsPlay(homeVisible)
+  const pactAccepted = useSettingValue('tv.pactAccepted')
+  const pactAcceptedRef = useRef(pactAccepted)
+  pactAcceptedRef.current = pactAccepted
+  const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
+  const bootAnimation = useSettingValue('tv.bootAnimation')
+  const startupTab = resolveTVStartupTab(useSettingValue('tv.startupTab'))
+  const rawThemeMode = useSettingValue('tv.themeMode')
+  const legacyLightTheme = useSettingValue('tv.playerLightTheme')
+  const showHomeQuickCards = useSettingValue('tv.showHomeQuickCards')
+  const rawHomeQuickSlots = useSettingValue('tv.homeQuickSlots')
+  const quickSlotIds = useMemo(() => resolveTVHomeQuickSlots(rawHomeQuickSlots), [rawHomeQuickSlots])
+  const allUserLists = useMyList(homeVisible)
+  const myUserListCount = useMemo(
+    () => allUserLists.filter(item => item.id !== LIST_IDS.DEFAULT && item.id !== LIST_IDS.LOVE).length,
+    [allUserLists],
+  )
   const [mountedTabs, setMountedTabs] = useState<Record<TVStartupTab, boolean>>(() => ({
     home: activeTab === 'home',
     new: activeTab === 'new',
@@ -227,6 +332,8 @@ function TVHome({ componentId }: { componentId: string }) {
   const refreshBatchFocus = useTVFocusRef()
   const firstCardFocus = useTVFocusRef()
   const firstBoardFocus = useTVFocusRef()
+  const songlistRetryFocus = useTVFocusRef()
+  const boardRetryFocus = useTVFocusRef()
   const contentScrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
   const cardRefs = useRef<FocusRefMap>({})
   const boardCardRefs = useRef<FocusRefMap>({})
@@ -465,8 +572,8 @@ function TVHome({ componentId }: { componentId: string }) {
   }, [])
 
   useEffect(() => {
-    syncBootSplashPrefs(true, rawThemeMode, legacyLightTheme)
-  }, [legacyLightTheme, rawThemeMode])
+    syncBootSplashPrefs(Boolean(bootAnimation), rawThemeMode, legacyLightTheme)
+  }, [bootAnimation, legacyLightTheme, rawThemeMode])
 
   useEffect(() => {
     if (activeTab === 'home') queueFocusRefresh()
@@ -528,7 +635,7 @@ function TVHome({ componentId }: { componentId: string }) {
 
     showTVDialog({
       title: '退出 ZL-Music',
-      message: isPlayRef.current
+      message: playerState.isPlay
         ? '当前正在播放音乐，确定要退出应用吗？'
         : '确定要退出 ZL-Music 吗？',
       buttons: [
@@ -637,7 +744,7 @@ function TVHome({ componentId }: { componentId: string }) {
   useTVRemoteActions({
     playPause: () => {
       if (isTVPactModalVisible()) return
-      if (musicInfo.id) {
+      if (playerState.musicInfo.id) {
         if (activeTabRef.current === 'home') togglePlay()
         pushTVPlayerScreen(componentId)
         return
@@ -646,9 +753,20 @@ function TVHome({ componentId }: { componentId: string }) {
     },
   }, componentId)
 
-  // 首页快捷入口实时数量订阅（最近播放 / 我的收藏 / 关注歌手）
-  useEffect(() => subscribeTVRecentPlays(setRecentPlays), [])
-  useEffect(() => subscribeFollowedSingers(setFollowedSingers), [])
+  // 首页快捷入口实时数量订阅（隐藏/压栈期间仅暂存最新快照，回到推荐页再一次提交，避免级联重渲染）
+  const pendingRecentPlaysRef = useRef<LX.Music.MusicInfoOnline[] | null>(null)
+  const pendingFollowedSingersRef = useRef<TVSingerSummary[] | null>(null)
+  const loveDirtyRef = useRef(false)
+  const syncLoveSummaryRef = useRef<(() => Promise<void>) | null>(null)
+
+  useEffect(() => subscribeTVRecentPlays(list => {
+    if (homeVisibleRef.current) setRecentPlays(list)
+    else pendingRecentPlaysRef.current = list
+  }), [])
+  useEffect(() => subscribeFollowedSingers(list => {
+    if (homeVisibleRef.current) setFollowedSingers(list)
+    else pendingFollowedSingersRef.current = list
+  }), [])
   useEffect(() => {
     let alive = true
     const syncLoveSummary = async() => {
@@ -663,16 +781,35 @@ function TVHome({ componentId }: { componentId: string }) {
         })
       } catch { /* ignore */ }
     }
+    syncLoveSummaryRef.current = syncLoveSummary
     void syncLoveSummary()
     const onMusicUpdate = (ids: string[]) => {
-      if (Array.isArray(ids) && ids.includes(LIST_IDS.LOVE)) void syncLoveSummary()
+      if (!Array.isArray(ids) || !ids.includes(LIST_IDS.LOVE)) return
+      if (homeVisibleRef.current) void syncLoveSummary()
+      else loveDirtyRef.current = true
     }
     global.app_event.on('myListMusicUpdate', onMusicUpdate)
     return () => {
       alive = false
+      if (syncLoveSummaryRef.current === syncLoveSummary) syncLoveSummaryRef.current = null
       global.app_event.off('myListMusicUpdate', onMusicUpdate)
     }
   }, [])
+  useEffect(() => {
+    if (!homeVisible) return
+    if (pendingRecentPlaysRef.current) {
+      setRecentPlays(pendingRecentPlaysRef.current)
+      pendingRecentPlaysRef.current = null
+    }
+    if (pendingFollowedSingersRef.current) {
+      setFollowedSingers(pendingFollowedSingersRef.current)
+      pendingFollowedSingersRef.current = null
+    }
+    if (loveDirtyRef.current) {
+      loveDirtyRef.current = false
+      void syncLoveSummaryRef.current?.()
+    }
+  }, [homeVisible])
 
   // 排行榜推荐源跟随排行榜页选择（09-22 老板需求）：
   // 启动期已在 app.ts 单次 multiGet 预热至内存缓存，首帧同步命中彻底消除先发 'kw' 再重刷的双请求抖动
@@ -858,13 +995,18 @@ function TVHome({ componentId }: { componentId: string }) {
       const y = scrollYRef.current
       if (bottom > y + viewport - margin) {
         const targetY = Math.min(Math.max(0, top - margin), Math.max(0, bottom - viewport + margin))
+        scrollYRef.current = targetY
         scroller.scrollTo({ y: targetY, animated })
       } else if (top < y + margin) {
-        scroller.scrollTo({ y: Math.max(0, top - margin), animated })
+        const targetY = Math.max(0, top - margin)
+        scrollYRef.current = targetY
+        scroller.scrollTo({ y: targetY, animated })
       }
       return
     }
-    scroller.scrollTo({ y: Math.max(0, top - margin), animated })
+    const targetY = Math.max(0, top - margin)
+    scrollYRef.current = targetY
+    scroller.scrollTo({ y: targetY, animated })
   }, [])
   const handleHeroFocusChange = useCallback((focused: boolean) => {
     if (focused) scrollToHero()
@@ -928,6 +1070,12 @@ function TVHome({ componentId }: { componentId: string }) {
       board,
     })
   }, [boardMetas, componentId, songlistSource])
+  const homeCardActionsRef = useRef<TVHomeCardActions>({
+    onSonglistPress: openSonglist,
+    onBoardPress: openBoard,
+  })
+  homeCardActionsRef.current.onSonglistPress = openSonglist
+  homeCardActionsRef.current.onBoardPress = openBoard
 
   const tabs = useMemo(
     () => createTVTabs(componentId, activeTab, handleTopTabPress),
@@ -955,6 +1103,9 @@ function TVHome({ componentId }: { componentId: string }) {
   const refreshBatchHandle = refreshBatchFocus.getNodeHandle() ?? undefined
   const firstSonglistHandle = hasSonglists ? (firstCardFocus.getNodeHandle() ?? undefined) : undefined
   const firstBoardHandle = hasHotBoards ? (firstBoardFocus.getNodeHandle() ?? undefined) : undefined
+  const songlistRetryHandle = songlistRetryFocus.getNodeHandle() ?? undefined
+  const boardRetryHandle = boardRetryFocus.getNodeHandle() ?? undefined
+  const songlistSourceLabel = getSourceName(songlistSource)
 
   const handlePendingSearchConsumed = useCallback(() => {
     setPendingSearchKeyword(null)
@@ -1155,7 +1306,7 @@ function TVHome({ componentId }: { componentId: string }) {
 
   return (
     <View style={styles.screenRoot}>
-      <TVAppleScaffold image={musicInfo.pic}>
+      <TVAppleScaffold image={isSmoothMode ? null : musicInfo.pic}>
         <TVTopTabs
           items={tabs}
           activeId={activeTab}
@@ -1230,7 +1381,7 @@ function TVHome({ componentId }: { componentId: string }) {
                       },
                     ]}
                     focusStyle={[
-                      styles.quickCardFocused,
+                      isSmoothMode ? null : styles.quickCardFocused,
                       {
                         backgroundColor: palette.focusSurfaceBg,
                         borderColor: palette.focusSurfaceBorder,
@@ -1361,7 +1512,7 @@ function TVHome({ componentId }: { componentId: string }) {
                     <Focusable
                       ref={switchSourceFocus.ref as any}
                       style={[styles.shelfPill, { backgroundColor: palette.pillBg, borderColor: palette.border }]}
-                      focusStyle={[styles.shelfPillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
+                      focusStyle={[isSmoothMode ? null : styles.shelfPillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
                       onTVFocusChange={handleSonglistFocusChange}
                       onPress={handleCycleHomeSource}
                       nextFocusUp={activeQuickUpHandle ?? switchSourceHandle}
@@ -1382,7 +1533,7 @@ function TVHome({ componentId }: { componentId: string }) {
                     <Focusable
                       ref={refreshBatchFocus.ref as any}
                       style={[styles.shelfPill, { backgroundColor: palette.pillBg, borderColor: palette.border }]}
-                      focusStyle={[styles.shelfPillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
+                      focusStyle={[isSmoothMode ? null : styles.shelfPillFocused, { backgroundColor: palette.focusBg, borderColor: palette.focusBorder }]}
                       onTVFocusChange={handleSonglistFocusChange}
                       onPress={handleRefreshHomeSonglists}
                       nextFocusUp={activeQuickUpHandle ?? refreshBatchHandle}
@@ -1409,12 +1560,15 @@ function TVHome({ componentId }: { componentId: string }) {
                   <View style={styles.shelfRetryRow}>
                     <TVText variant="caption" color={palette.subtext}>推荐歌单加载失败，网络波动或音源暂时不可用</TVText>
                     <TVButton
+                      ref={songlistRetryFocus.ref as any}
                       label="↻ 重新加载"
                       tone="dark"
                       onTVFocusChange={handleSonglistFocusChange}
                       onPress={() => { setSonglistRetryNonce(n => n + 1) }}
-                      nextFocusUp={switchSourceHandle ?? refreshBatchHandle ?? activeQuickUpHandle}
-                      nextFocusDown={firstBoardHandle}
+                      nextFocusUp={switchSourceHandle ?? refreshBatchHandle ?? activeQuickUpHandle ?? songlistRetryHandle}
+                      nextFocusLeft={songlistRetryHandle}
+                      nextFocusRight={songlistRetryHandle}
+                      nextFocusDown={firstBoardHandle ?? boardRetryHandle ?? songlistRetryHandle}
                     />
                   </View>
                 ) : (
@@ -1428,22 +1582,17 @@ function TVHome({ componentId }: { componentId: string }) {
                       ? (refreshBatchHandle ?? switchSourceHandle ?? activeQuickUpHandle ?? selfHandle)
                       : (switchSourceHandle ?? refreshBatchHandle ?? activeQuickUpHandle ?? selfHandle)
                     return (
-                      <TVPosterCard
+                      <TVHomeSonglistCard
                         key={key}
-                        ref={getCardRefCallback(key, index === 0) as any}
-                        title={item.name}
-                        subtitle={item.author || tvText.songlist}
-                        meta={item.play_count ? `${item.play_count}` : tvText.openSonglist}
-                        badge={item.play_count ? `♪ ${item.play_count}` : undefined}
-                        image={item.img}
-                        size="medium"
-                        tint={index % 2 ? tvColors.purple : tvColors.primary}
+                        item={item}
+                        index={index}
+                        bindRef={getCardRefCallback(key, index === 0)}
+                        actionsRef={homeCardActionsRef}
                         onTVFocusChange={handleSonglistFocusChange}
-                        onPress={() => { openSonglist(item) }}
                         nextFocusUp={upHandle}
                         nextFocusLeft={getCardHandle(prevKey) ?? selfHandle}
                         nextFocusRight={getCardHandle(nextKey) ?? selfHandle}
-                        nextFocusDown={firstBoardHandle ?? selfHandle}
+                        nextFocusDown={firstBoardHandle ?? boardRetryHandle ?? selfHandle}
                       />
                     )
                   })
@@ -1466,11 +1615,15 @@ function TVHome({ componentId }: { componentId: string }) {
                   <View style={styles.shelfRetryRow}>
                     <TVText variant="caption" color={palette.subtext}>热门榜单加载失败，请稍后重试</TVText>
                     <TVButton
+                      ref={boardRetryFocus.ref as any}
                       label="↻ 重新加载"
                       tone="dark"
                       onTVFocusChange={handleBoardFocusChange}
                       onPress={() => { setBoardsRetryNonce(n => n + 1) }}
-                      nextFocusUp={firstSonglistHandle ?? switchSourceHandle ?? activeQuickUpHandle}
+                      nextFocusUp={firstSonglistHandle ?? songlistRetryHandle ?? switchSourceHandle ?? activeQuickUpHandle ?? boardRetryHandle}
+                      nextFocusLeft={boardRetryHandle}
+                      nextFocusRight={boardRetryHandle}
+                      nextFocusDown={boardRetryHandle}
                     />
                   </View>
                 ) : (
@@ -1480,25 +1633,17 @@ function TVHome({ componentId }: { componentId: string }) {
                     const nextKey = hotBoards[index + 1] ? `home_board_${songlistSource}_${hotBoards[index + 1].id}` : null
                     const selfHandle = getBoardCardHandle(key) ?? undefined
                     const meta = boardMetas[String(board.bangid)]
-                    const boardTints = ['#C43E7A', '#1F8E80', '#2E74CE', '#CC4F39', '#6D4FD1', '#B87B1E']
-                    const firstTrack = meta?.tracks?.[0]
-                    const firstTrackLabel = firstTrack
-                      ? `1. ${firstTrack.name}${firstTrack.singer ? ` · ${firstTrack.singer}` : ''}`
-                      : '热歌风向'
                     return (
-                      <TVPosterCard
+                      <TVHomeBoardCard
                         key={key}
-                        ref={getBoardCardRefCallback(key, index === 0) as any}
-                        title={board.name}
-                        subtitle={meta?.updateTip ? meta.updateTip : `${getSourceName(songlistSource)} 官方榜`}
-                        meta={firstTrackLabel}
-                        badge={meta?.playCount ? `🎧 ${meta.playCount}` : undefined}
-                        image={meta?.cover ?? null}
-                        size="medium"
-                        tint={boardTints[index % boardTints.length]}
+                        board={board}
+                        index={index}
+                        sourceLabel={songlistSourceLabel}
+                        meta={meta}
+                        bindRef={getBoardCardRefCallback(key, index === 0)}
+                        actionsRef={homeCardActionsRef}
                         onTVFocusChange={handleBoardFocusChange}
-                        onPress={() => { openBoard(board) }}
-                        nextFocusUp={firstSonglistHandle ?? switchSourceHandle ?? quick0Handle ?? selfHandle}
+                        nextFocusUp={firstSonglistHandle ?? songlistRetryHandle ?? switchSourceHandle ?? quick0Handle ?? selfHandle}
                         nextFocusLeft={getBoardCardHandle(prevKey) ?? selfHandle}
                         nextFocusRight={getBoardCardHandle(nextKey) ?? selfHandle}
                         nextFocusDown={selfHandle}
@@ -1868,9 +2013,7 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
     fontSize: tvFont(16.5),
     fontWeight: '800',
   },
-  quickTitleFocused: {
-    fontWeight: '900',
-  },
+  quickTitleFocused: {},
   quickSubtitle: {
     fontSize: tvFont(12.5),
   },

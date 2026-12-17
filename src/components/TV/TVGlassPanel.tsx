@@ -30,7 +30,6 @@ const styles: Record<string, ViewStyle> = {
   root: {
     borderRadius: tvTokens.radiusLg,
     borderWidth: 1,
-    overflow: 'hidden',
   },
 }
 

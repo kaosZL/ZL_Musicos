@@ -2,15 +2,17 @@ import { isActive } from '@/utils/tools'
 import { useEffect, useState } from 'react'
 import state, { type InitState } from './state'
 
-export const usePlayerMusicInfo = () => {
+export const usePlayerMusicInfo = (autoUpdate = true) => {
   const [value, update] = useState(state.musicInfo)
 
   useEffect(() => {
+    if (!autoUpdate) return
+    update(state.musicInfo)
     global.state_event.on('playerMusicInfoChanged', update)
     return () => {
       global.state_event.off('playerMusicInfoChanged', update)
     }
-  }, [])
+  }, [autoUpdate])
 
   return value
 }
@@ -54,15 +56,17 @@ export const useStatusText = () => {
   return value
 }
 
-export const useIsPlay = () => {
+export const useIsPlay = (autoUpdate = true) => {
   const [value, update] = useState(state.isPlay)
 
   useEffect(() => {
+    if (!autoUpdate) return
+    update(state.isPlay)
     global.state_event.on('playStateChanged', update)
     return () => {
       global.state_event.off('playStateChanged', update)
     }
-  }, [])
+  }, [autoUpdate])
 
   return value
 }

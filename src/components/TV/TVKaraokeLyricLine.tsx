@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, Easing, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { getPosition } from '@/plugins/player'
 import playerState, { type InitState } from '@/store/player/state'
@@ -203,8 +203,10 @@ const TVKaraokeLyricLine = ({
   }, [])
 
   // 整列上推位移已由外层 TVLyricStage 统一驱动；本行专注做通透聚焦淡入（全屏居中额外叠加轻盈缩放绽放）
-  const enterOpacity = enterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] })
-  const enterScale = enterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] })
+  const { enterOpacity, enterScale } = useMemo(() => ({
+    enterOpacity: enterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] }),
+    enterScale: enterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }),
+  }), [enterAnim])
   const enterTransform = centered ? [{ scale: enterScale }] : undefined
 
   const palette = getTVLyricPalette(isLight)

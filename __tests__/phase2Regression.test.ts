@@ -3,8 +3,10 @@ import { mergeSettingValues } from '../src/config/settingMerge'
 import {
   buildDialogGridRows,
   resolveDialogButtonLayout,
+  resolveDismissedDialogRequest,
   resolveInitialDialogButtonIndex,
   resolveNextDialogButtonIndex,
+  runDialogButtonPress,
 } from '../src/components/TV/tvDialogState'
 import {
   parseKgBoardCovers,
@@ -154,6 +156,51 @@ test('二级弹窗统一分布与四向导航：1单钮 / 2等宽横排 / 3-5纵
   eq(resolveNextDialogButtonIndex(10, 'up', 11, gridLayout, even10WithFooter), 8)
   eq(resolveNextDialogButtonIndex(10, 'left', 11, gridLayout, even10WithFooter), 10)
   eq(resolveNextDialogButtonIndex(10, 'right', 11, gridLayout, even10WithFooter), 10)
+})
+
+test('连环弹窗按钮触发：LegacyRoot 同步 flush 覆写 onDismissRef/resetKeyRef 时绝不误关新弹窗', () => {
+  const req1 = { title: '缓存与存储' }
+  const req2 = { title: '音频缓存上限' }
+  let active: typeof req1 | null = req1
+  let resetKeyRef: unknown = req1
+  let onDismissRef: (() => void) | undefined
+  const makeDismiss = (closing: typeof req1) => () => {
+    active = resolveDismissedDialogRequest(active, closing)
+  }
+  onDismissRef = makeDismiss(req1)
+
+  // 1. 模拟 RN 0.73 Paper LegacyRoot：onPress 内同步切换为 req2 并立刻覆写两个 ref
+  runDialogButtonPress({
+    onPress: () => {
+      active = req2
+      resetKeyRef = req2
+      onDismissRef = makeDismiss(req2)
+    },
+    getDismiss: () => onDismissRef,
+    getResetKey: () => resetKeyRef,
+  })
+  eq(active, req2)
+
+  // 2. 模拟批处理模式：onPress 先切状态但 ref 尚未刷新，仍应只关 req2 而保留 req3
+  const req3 = { title: '三级确认' }
+  runDialogButtonPress({
+    onPress: () => {
+      active = req3
+    },
+    getDismiss: () => onDismissRef,
+    getResetKey: () => resetKeyRef,
+  })
+  eq(active, req3)
+
+  // 3. 普通按钮不打开新弹窗：正常关闭当前弹窗
+  resetKeyRef = req3
+  onDismissRef = makeDismiss(req3)
+  runDialogButtonPress({
+    onPress: () => {},
+    getDismiss: () => onDismissRef,
+    getResetKey: () => resetKeyRef,
+  })
+  eq(active, null)
 })
 
 test('榜单封面解析：KW / KG / TX / WY / MG 五平台提取正确并容错异常数据', () => {

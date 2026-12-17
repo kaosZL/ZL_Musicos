@@ -17,6 +17,7 @@ import { computeTVListRevealOffset } from './tvListScrollLogic'
 import { useSettingValue } from '@/store/setting/hook'
 import { usePlayerMusicInfo } from '@/store/player/hook'
 import { pushTVDetailScreen, pushTVPlayerScreen } from '@/navigation/navigation'
+import { useNavigationScreenVisible } from '@/navigation/hooks'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
@@ -101,6 +102,7 @@ const SingerSongRow = memo(({
   return (
     <Focusable
       ref={bindRef as any}
+      skipNativeFocus
       style={[
         styles.songRow,
         {
@@ -182,7 +184,8 @@ const shuffleList = <T,>(items: T[]): T[] => {
 function TVSinger({ componentId, payload }: Props) {
   const palette = useTVTheme()
   const showTouchBack = !!useSettingValue('tv.showTouchBackButton')
-  const currentMusicInfo = usePlayerMusicInfo()
+  const screenVisible = useNavigationScreenVisible(componentId)
+  const currentMusicInfo = usePlayerMusicInfo(screenVisible)
   const [resolvedSinger, setResolvedSinger] = useState<TVSingerDetail>(() => ({
     id: payload.id ?? '',
     source: payload.source ?? 'tx',
@@ -733,6 +736,7 @@ function TVSinger({ componentId, payload }: Props) {
       viewportHeight: listViewportHRef.current,
     })
     if (nextOffset !== null) {
+      listScrollYRef.current = nextOffset
       listRef.current?.scrollToOffset({ offset: nextOffset, animated: true })
     }
   }, [])
@@ -1048,10 +1052,10 @@ function TVSinger({ componentId, payload }: Props) {
                     palette={palette}
                     bindRef={bindSongRef(key, index === 0)}
                     actionsRef={songRowActionsRef}
-                    nextFocusUp={index === 0 ? (tabSongsHandle ?? playAllHandle ?? selfHandle) : (getSongHandle(prevKey) ?? undefined)}
+                    nextFocusUp={index === 0 ? (tabSongsHandle ?? playAllHandle ?? selfHandle) : (getSongHandle(prevKey) ?? selfHandle)}
                     nextFocusLeft={selfHandle}
                     nextFocusRight={selfHandle}
-                    nextFocusDown={isLast ? (hasMoreSongs ? loadMoreHandle : selfHandle) : (getSongHandle(nextKey) ?? undefined)}
+                    nextFocusDown={isLast ? (hasMoreSongs ? (loadMoreHandle ?? selfHandle) : selfHandle) : (getSongHandle(nextKey) ?? selfHandle)}
                   />
                 )
               }}
@@ -1286,9 +1290,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   subTabTextActive: {
     fontWeight: '800',
   },
-  subTabTextFocused: {
-    fontWeight: '900',
-  },
+  subTabTextFocused: {},
   sortGroup: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1307,7 +1309,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   },
   sortText: { fontWeight: '700' },
   sortTextActive: { fontWeight: '800' },
-  sortTextFocused: { fontWeight: '900' },
+  sortTextFocused: {},
   tableHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1330,7 +1332,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle | any> = {
   indexText: { fontWeight: '800' },
   colSong: { flex: 4.4, minWidth: 0, paddingRight: tvSize(14) },
   songName: { fontSize: tvFont(18), fontWeight: '700' },
-  songNameFocused: { fontWeight: '900' },
+  songNameFocused: {},
   colAlbum: { flex: 3.0, minWidth: 0, paddingRight: tvSize(14) },
   colTime: { width: tvSize(78), textAlign: 'right' },
   albumScrollContent: { paddingTop: tvSize(6), paddingBottom: tvSize(18) },

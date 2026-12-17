@@ -1,15 +1,20 @@
 import { memo, useEffect, useRef } from 'react'
 import { Animated, Easing, View, type ViewStyle } from 'react-native'
 import { tvSize, tvTokens } from '@/theme/tv'
-import { useTVTheme } from '@/theme/tvTheme'
+import { useTVSmoothMode, useTVTheme } from '@/theme/tvTheme'
 
 /**
- * 100% 原生驱动（useNativeDriver: true）呼吸骨架屏，杜绝 JS 线程掉帧，
- * 替换生硬的空白页与「加载中…」纯文字，大屏切源/翻页观感柔和连贯。
+ * 100% 原生驱动（useNativeDriver: true）呼吸骨架屏，杜绝 JS 线程掉帧；
+ * 流畅模式下直接返回静态半透明（0.68），避免整块骨架容器每帧触发离屏 saveLayer 合成。
  */
 const useSkeletonPulse = () => {
-  const opacity = useRef(new Animated.Value(0.48)).current
+  const isSmoothMode = useTVSmoothMode()
+  const opacity = useRef(new Animated.Value(isSmoothMode ? 0.68 : 0.48)).current
   useEffect(() => {
+    if (isSmoothMode) {
+      opacity.setValue(0.68)
+      return
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, {
@@ -28,7 +33,7 @@ const useSkeletonPulse = () => {
     )
     loop.start()
     return () => { loop.stop() }
-  }, [opacity])
+  }, [isSmoothMode, opacity])
   return opacity
 }
 

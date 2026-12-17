@@ -2,6 +2,17 @@ import { AppState, NativeEventEmitter, NativeModules } from 'react-native'
 
 const { UtilsModule } = NativeModules
 
+let sharedUtilsEmitter: NativeEventEmitter | null = null
+const getUtilsEmitter = () => {
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+  sharedUtilsEmitter ??= new NativeEventEmitter(UtilsModule)
+  return sharedUtilsEmitter
+}
+
+const DOMINANT_COLOR_CACHE_MAX = 128
+const dominantColorCache = new Map<string, string>()
+const dominantColorInflight = new Map<string, Promise<string | null>>()
+
 export type TVRemoteEventType =
   | 'playPause'
   | 'rewind'
@@ -45,7 +56,36 @@ export const screenUnkeepAwake = () => {
 
 export const getWIFIIPV4Address = UtilsModule.getWIFIIPV4Address as () => Promise<string>
 
-export const getDominantColor = (imageUrl: string) => UtilsModule.getDominantColor(imageUrl) as Promise<string | null>
+export const getDominantColor = async(imageUrl: string): Promise<string | null> => {
+  if (!imageUrl) return null
+  const cached = dominantColorCache.get(imageUrl)
+  if (cached !== undefined) {
+    // LRU 续命
+    dominantColorCache.delete(imageUrl)
+    dominantColorCache.set(imageUrl, cached)
+    return cached
+  }
+  const existing = dominantColorInflight.get(imageUrl)
+  if (existing) return existing
+  const task = (UtilsModule.getDominantColor(imageUrl) as Promise<string | null>)
+    .then(color => {
+      if (color) {
+        if (dominantColorCache.size >= DOMINANT_COLOR_CACHE_MAX) {
+          const oldest = dominantColorCache.keys().next().value
+          if (oldest !== undefined) dominantColorCache.delete(oldest)
+        }
+        dominantColorCache.set(imageUrl, color)
+      }
+      return color
+    })
+    .finally(() => {
+      if (dominantColorInflight.get(imageUrl) === task) {
+        dominantColorInflight.delete(imageUrl)
+      }
+    })
+  dominantColorInflight.set(imageUrl, task)
+  return task
+}
 
 // 手机页「运行日志」的 JS 侧入口：排查真机按键/焦点问题用
 export const debugLog = (message: string) => {
@@ -75,8 +115,7 @@ export const previewBootAnimation = (isLight: boolean) => {
 // 原生侧因返回键退出 IME 放行态时通知 JS 侧同步 blur 与复位
 export const onImeExit = (handler: () => void): (() => void) => {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-    const eventEmitter = new NativeEventEmitter(UtilsModule)
+    const eventEmitter = getUtilsEmitter()
     const eventListener = eventEmitter.addListener('ime-exit', () => {
       handler()
     })
@@ -122,8 +161,7 @@ export const getSystemLocales = async(): Promise<string> => {
 }
 
 export const onScreenStateChange = (handler: (state: 'ON' | 'OFF') => void): () => void => {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-  const eventEmitter = new NativeEventEmitter(UtilsModule)
+  const eventEmitter = getUtilsEmitter()
   const eventListener = eventEmitter.addListener('screen-state', event => {
     handler(event.state as 'ON' | 'OFF')
   })
@@ -139,8 +177,7 @@ export const getWindowSize = async(): Promise<{ width: number, height: number }>
 
 export const onWindowSizeChange = (handler: (size: { width: number, height: number }) => void): () => void => {
   UtilsModule.listenWindowSizeChanged()
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-  const eventEmitter = new NativeEventEmitter(UtilsModule)
+  const eventEmitter = getUtilsEmitter()
   const eventListener = eventEmitter.addListener('screen-size-changed', event => {
     handler(event as { width: number, height: number })
   })
@@ -151,8 +188,7 @@ export const onWindowSizeChange = (handler: (size: { width: number, height: numb
 }
 
 export const onTVRemoteEvent = (handler: (event: TVRemoteEvent) => void): () => void => {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-  const eventEmitter = new NativeEventEmitter(UtilsModule)
+  const eventEmitter = getUtilsEmitter()
   const eventListener = eventEmitter.addListener('tv-remote-event', event => {
     handler(event as TVRemoteEvent)
   })
@@ -211,13 +247,13 @@ export const requestIgnoreBatteryOptimization = async(): Promise<boolean> => {
   })
 }
 
-export const startLanImportServer = (port: number) => UtilsModule.startLanImportServer(port) as Promise<{ ip: string, port: number, token: string }>
+export const startLanImportServer = async(port: number) => UtilsModule.startLanImportServer(port) as Promise<{ ip: string, port: number, token: string }>
 
-export const stopLanImportServer = () => UtilsModule.stopLanImportServer() as Promise<void>
+export const stopLanImportServer = async() => UtilsModule.stopLanImportServer() as Promise<void>
 
-export const generateQRCodeBase64 = (text: string, size = 560) => UtilsModule.generateQRCodeBase64(text, size) as Promise<string>
+export const generateQRCodeBase64 = async(text: string, size = 560) => UtilsModule.generateQRCodeBase64(text, size) as Promise<string>
 
-export const pushLanSources = (sourcesJson: string) => UtilsModule.pushLanSources(sourcesJson) as Promise<void>
+export const pushLanSources = async(sourcesJson: string) => UtilsModule.pushLanSources(sourcesJson) as Promise<void>
 
 export const pushLanSonglists = async(songlistsJson: string): Promise<void> => {
   await UtilsModule.pushLanSonglists(songlistsJson)
@@ -236,8 +272,7 @@ export const pushLanSearchHistory = async(historyJson: string): Promise<void> =>
 }
 
 export const onLanSourceEvent = (handler: (event: { action: string, payload: string }) => void): (() => void) => {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-  const eventEmitter = new NativeEventEmitter(UtilsModule)
+  const eventEmitter = getUtilsEmitter()
   const eventListener = eventEmitter.addListener('lan-source-event', event => {
     handler(event as { action: string, payload: string })
   })

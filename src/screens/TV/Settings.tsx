@@ -1285,9 +1285,7 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
     fontSize: tvFont(16),
     fontWeight: '800',
   },
-  actionPillTextBold: {
-    fontWeight: '900',
-  },
+  actionPillTextBold: {},
   // 二维码居中弹层：全屏遮罩 + 中央白卡（elevation 严格低于 TVDialog=48，防止长按关闭确认框被遮挡）
   qrOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2,3,8,0.92)', alignItems: 'center', justifyContent: 'center', zIndex: 900, elevation: 24, gap: tvSize(18), paddingHorizontal: tvSize(80) },
   qrCard: { backgroundColor: '#FFFFFF', borderRadius: tvSize(24), padding: tvSize(28), elevation: 26 },
