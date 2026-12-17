@@ -255,11 +255,9 @@ public class MainActivity extends NavigationActivity {
         return false;
     }
 
-    // up/down 全站仅消费 ACTION_DOWN（left/right 在播放页需 ACTION_UP 判定短按切歌），
-    // 跳过无用的 up/down ACTION_UP 跨桥事件，仍返回 true 由 dispatchKeyEvent 吞掉防泄漏给系统。
-    if (event.getAction() == KeyEvent.ACTION_UP && ("up".equals(eventType) || "down".equals(eventType))) {
-      return true;
-    }
+    // 注意：不能在此跳过 up/down 的 ACTION_UP——useTVRemoteActions 统一在 KEY_ACTION_UP 触发，
+    // 播放页 usePlayerControlDeck 依赖 up/down 的 ACTION_UP 呼出底部控制栏；
+    // 且长按连发仅产生 ACTION_DOWN（repeatCount > 0），ACTION_UP 仅在松手时触发一次，几乎无额外跨桥开销。
 
     UtilsEvent.sendTVRemoteEvent(
       eventType,
