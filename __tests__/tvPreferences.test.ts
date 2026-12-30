@@ -27,19 +27,22 @@ import {
   resolveEffectiveTVTheme,
 } from '../src/theme/tvPalette'
 
-test('偏好注册表：包含全部 13 项配置且 key 唯一无重复（含默认流畅模式与电池白名单）', () => {
+test('偏好注册表：包含全部 16 项配置且 key 唯一无重复（含默认流畅模式、电池白名单与车机顶栏避让）', () => {
   const keys = TV_PREFERENCE_GROUPS.flatMap(group => group.items.map(item => item.key))
-  eq(keys.length, 13)
-  eq(new Set(keys).size, 13)
+  eq(keys.length, 16)
+  eq(new Set(keys).size, 16)
   eq(keys, [
     'tv.themeMode',
     'tv.performanceMode',
     'tv.fullscreenLyricSize',
     'tv.showPlayerSource',
+    'tv.showPlayerQuality',
+    'tv.showPlayerProgress',
     'tv.backgroundPlay',
     'tv.showHomeQuickCards',
     'tv.homeQuickSlots',
     'tv.showTouchBackButton',
+    'tv.topSafeInset',
     'tv.batteryWhitelist',
     'tv.searchSystemIme',
     'tv.startupTab',

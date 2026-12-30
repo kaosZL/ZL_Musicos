@@ -6,6 +6,7 @@ import { registerTVBack } from './tvBackManager'
 import { isTVDialogVisible } from './TVDialog'
 import { isTVPactModalVisible } from './TVPactModal'
 import TVText from './TVText'
+import { TVOverlayPortal } from './TVOverlayPortal'
 import { tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme } from '@/theme/tvTheme'
 
@@ -292,8 +293,9 @@ const TVSourceManagerModal = ({
   if (!visible) return null
 
   return (
-    <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
-      <View style={[styles.card, { backgroundColor: palette.modalCardBg, borderColor: palette.border }]}>
+    <TVOverlayPortal>
+      <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
+        <View style={[styles.card, { backgroundColor: palette.modalCardBg, borderColor: palette.border }]}>
         <View style={styles.header}>
           <View style={styles.headerText}>
             <TVText variant="sectionTitle" style={styles.title}>音源管理</TVText>
@@ -449,7 +451,8 @@ const TVSourceManagerModal = ({
           </Pressable>
         </View>
       </View>
-    </View>
+      </View>
+    </TVOverlayPortal>
   )
 }
 
@@ -464,6 +467,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'center',
     zIndex: 820,
     elevation: 16,
+    shadowColor: 'transparent',
   },
   card: {
     width: tvSize(840),

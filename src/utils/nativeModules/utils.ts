@@ -175,6 +175,15 @@ export const getWindowSize = async(): Promise<{ width: number, height: number }>
   return UtilsModule.getWindowSize()
 }
 
+export const getTopSystemInset = async(): Promise<number> => {
+  try {
+    const val = await (UtilsModule.getTopSystemInset() as Promise<number>)
+    return Number.isFinite(val) && val > 0 ? Math.round(val) : 0
+  } catch {
+    return 0
+  }
+}
+
 export const onWindowSizeChange = (handler: (size: { width: number, height: number }) => void): () => void => {
   UtilsModule.listenWindowSizeChanged()
   const eventEmitter = getUtilsEmitter()

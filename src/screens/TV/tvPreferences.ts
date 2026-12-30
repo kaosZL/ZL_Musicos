@@ -78,15 +78,58 @@ export const resolveTVPerformanceMode = (raw?: string | null): TVPerformanceMode
   raw === 'standard' ? 'standard' : 'smooth'
 )
 
+export type TVTopSafeInsetMode = 'auto' | 'off' | '48' | '72' | '96'
+
+export interface TVTopSafeInsetOption {
+  id: TVTopSafeInsetMode
+  label: string
+}
+
+export const TV_TOP_SAFE_INSET_OPTIONS: TVTopSafeInsetOption[] = [
+  { id: 'auto', label: '自动' },
+  { id: '48', label: '+48' },
+  { id: '72', label: '+72' },
+  { id: '96', label: '+96' },
+  { id: 'off', label: '关闭' },
+]
+
+export const resolveTVTopSafeInsetMode = (raw?: string | null): TVTopSafeInsetMode => {
+  if (raw === 'off' || raw === '48' || raw === '72' || raw === '96' || raw === 'auto') return raw
+  return 'auto'
+}
+
+/**
+ * 计算实际生效的顶部安全区高度（dp，Issue #49）：
+ * - 'auto'：采用系统上报的真实可见 statusBars/displayCutout 顶部高度（真电视隐藏状态栏时为 0，Android 12 车机常驻顶栏时自动下移）；
+ * - '48' / '72' / '96'：针对用悬浮窗自绘顶栏、不上报 WindowInsets 的非标车机提供手动避让；
+ * - 'off'：强制 0dp。
+ */
+export const resolveTVTopSafeInset = (
+  mode: string | null | undefined,
+  systemTopInsetDp: number,
+): number => {
+  const normalized = resolveTVTopSafeInsetMode(mode)
+  if (normalized === 'off') return 0
+  if (normalized === '48') return 48
+  if (normalized === '72') return 72
+  if (normalized === '96') return 96
+  return Number.isFinite(systemTopInsetDp) && systemTopInsetDp > 0
+    ? Math.min(160, Math.round(systemTopInsetDp))
+    : 0
+}
+
 export type TVPreferenceKey =
   | 'tv.themeMode'
   | 'tv.performanceMode'
   | 'tv.fullscreenLyricSize'
   | 'tv.showPlayerSource'
+  | 'tv.showPlayerQuality'
+  | 'tv.showPlayerProgress'
   | 'tv.backgroundPlay'
   | 'tv.showHomeQuickCards'
   | 'tv.homeQuickSlots'
   | 'tv.showTouchBackButton'
+  | 'tv.topSafeInset'
   | 'tv.batteryWhitelist'
   | 'tv.searchSystemIme'
   | 'tv.startupTab'
@@ -95,7 +138,7 @@ export type TVPreferenceKey =
 
 export interface TVPreferenceItem {
   key: TVPreferenceKey
-  kind?: 'switch' | 'themeMode' | 'performanceMode' | 'startupTab' | 'fullscreenLyricSize' | 'homeQuickSlots' | 'batteryWhitelist'
+  kind?: 'switch' | 'themeMode' | 'performanceMode' | 'startupTab' | 'fullscreenLyricSize' | 'homeQuickSlots' | 'batteryWhitelist' | 'topSafeInset'
   title: string
   desc: string
   onLabel?: string
@@ -139,6 +182,16 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
         desc: '在歌手名后展示来源名称（已优化自定义音源名，不再显示内部编号）；关闭后彻底隐藏',
       },
       {
+        key: 'tv.showPlayerQuality',
+        title: '播放页显示音质徽标',
+        desc: '在歌手名旁与全屏歌词顶部展示当前音质徽标（Hi-Res / SQ / HQ / 128K）；关闭后彻底隐藏',
+      },
+      {
+        key: 'tv.showPlayerProgress',
+        title: '播放页显示进度条',
+        desc: '在播放页底部与控制栏展示播放进度条；关闭后彻底隐藏进度条，界面更极简纯净',
+      },
+      {
         key: 'tv.backgroundPlay',
         title: '后台继续播放',
         desc: '开启后按 Home 键回到电视桌面仍保持音乐播放；关闭则切后台自动暂停',
@@ -172,6 +225,12 @@ export const TV_PREFERENCE_GROUPS: TVPreferenceGroup[] = [
         key: 'tv.showTouchBackButton',
         title: '触屏返回按钮（平板 / 车机模式）',
         desc: '开启后在播放页与各二级页左上角常驻「返回」按钮，无遥控器也能顺畅退回上级界面',
+      },
+      {
+        key: 'tv.topSafeInset',
+        kind: 'topSafeInset',
+        title: '顶部安全区避让（车机顶栏防遮挡）',
+        desc: '默认「自动」按系统状态栏高度避让（真电视为 0dp）；若车机自绘悬浮顶栏与返回键/导航栏重叠，可手动选 +48 / +72 / +96',
       },
       {
         key: 'tv.batteryWhitelist',
@@ -287,6 +346,18 @@ export const resolveTVStartupApiSource = (params: {
  * 仅在 TV 端且未开启「后台继续播放」时自动暂停。
  */
 export const shouldAutoPauseOnBackground = (isTV: boolean, backgroundPlayEnabled: boolean): boolean => {
+  return isTV && !backgroundPlayEnabled
+}
+
+/**
+ * 决定 TrackPlayer MusicService.onTaskRemoved 是否随任务移除停播（Issue #29 & #42）：
+ * - 手机端保持上游 false（划掉卡片或后台回收仍可续播）；
+ * - TV / 车机端：开启「后台继续播放」时为 false，防止 FlymeAuto 等车机切后台约 20s 主动 removeTask
+ *   触发 MusicService.onTaskRemoved 误杀后台音乐；关闭时为 true。
+ * - 用户主动点击「退出应用」已由 UtilsModule.exitApp() 显式 stopService(MusicService) + destroyPlayer()，
+ *   两种配置均不影响 Sony TV 彻底退出（Issue #29）。
+ */
+export const shouldTrackPlayerStopWithApp = (isTV: boolean, backgroundPlayEnabled: boolean): boolean => {
   return isTV && !backgroundPlayEnabled
 }
 

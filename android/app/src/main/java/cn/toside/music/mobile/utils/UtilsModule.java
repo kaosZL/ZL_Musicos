@@ -670,6 +670,47 @@ public class UtilsModule extends ReactContextBaseJavaModule {
     MainActivity.previewBootAnimationFromJS(isLight);
   }
 
+  /**
+   * 读取系统当前真实可见的顶部状态栏 / 刘海安全区高度（单位 dp，Issue #49）：
+   * - 真实 Android TV 状态栏已隐藏时返回 0；
+   * - Android 12 等车机强锁常驻顶栏不让隐藏时返回真实顶部高度，供 UI 自动下移避让。
+   */
+  @ReactMethod
+  public void getTopSystemInset(Promise promise) {
+    Activity activity = reactContext.getCurrentActivity();
+    if (activity == null) {
+      promise.resolve(0);
+      return;
+    }
+    activity.runOnUiThread(() -> {
+      try {
+        View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
+        if (decor == null) {
+          promise.resolve(0);
+          return;
+        }
+        int topPx = 0;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+          android.view.WindowInsets rootInsets = decor.getRootWindowInsets();
+          if (rootInsets != null) {
+            androidx.core.view.WindowInsetsCompat compat =
+              androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(rootInsets, decor);
+            androidx.core.graphics.Insets bars = compat.getInsets(
+              androidx.core.view.WindowInsetsCompat.Type.statusBars()
+                | androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            );
+            topPx = Math.max(0, bars.top);
+          }
+        }
+        float density = activity.getResources().getDisplayMetrics().density;
+        int topDp = density > 0f ? Math.round(topPx / density) : 0;
+        promise.resolve(topDp);
+      } catch (Throwable ignored) {
+        promise.resolve(0);
+      }
+    });
+  }
+
   @ReactMethod
   public void generateQRCodeBase64(String text, int size, Promise promise) {
     BG_POOL.execute(() -> {

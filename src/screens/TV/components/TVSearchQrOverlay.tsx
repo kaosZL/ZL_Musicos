@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { Image, Pressable, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import TVText from '@/components/TV/TVText'
+import { TVOverlayPortal } from '@/components/TV/TVOverlayPortal'
 import { tvColors, tvSize } from '@/theme/tv'
 
 interface Props {
@@ -12,20 +13,22 @@ interface Props {
 const TVSearchQrOverlay = ({ qrImage, qrUrl, onClose }: Props) => {
   if (!qrImage) return null
   return (
-    <Pressable focusable={false} onPress={onClose} style={styles.overlay}>
-      <View style={styles.card}>
-        <Image source={{ uri: qrImage }} style={styles.image as ImageStyle} />
-      </View>
-      <TVText variant="body" color="#F7F8FB" style={styles.hint}>
-        手机扫码打开页面，在「远程搜歌」输入中文歌名即可推到电视搜索
-      </TVText>
-      <TVText variant="caption" color="rgba(247,248,251,0.72)" style={styles.urlText} numberOfLines={2}>
-        {qrUrl}
-      </TVText>
-      <TVText variant="caption" color={tvColors.warn} style={styles.hint}>
-        ⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕关闭二维码
-      </TVText>
-    </Pressable>
+    <TVOverlayPortal>
+      <Pressable focusable={false} onPress={onClose} style={styles.overlay}>
+        <View style={styles.card}>
+          <Image source={{ uri: qrImage }} style={styles.image as ImageStyle} />
+        </View>
+        <TVText variant="body" color="#F7F8FB" style={styles.hint}>
+          手机扫码打开页面，在「远程搜歌」输入中文歌名即可推到电视搜索
+        </TVText>
+        <TVText variant="caption" color="rgba(247,248,251,0.72)" style={styles.urlText} numberOfLines={2}>
+          {qrUrl}
+        </TVText>
+        <TVText variant="caption" color={tvColors.warn} style={styles.hint}>
+          ⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕关闭二维码
+        </TVText>
+      </Pressable>
+    </TVOverlayPortal>
   )
 }
 
@@ -41,6 +44,7 @@ const styles: Record<string, ViewStyle | TextStyle | ImageStyle> = {
     justifyContent: 'center',
     zIndex: 900,
     elevation: 24,
+    shadowColor: 'transparent',
     gap: tvSize(18),
     paddingHorizontal: tvSize(80),
   },

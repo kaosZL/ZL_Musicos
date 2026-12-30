@@ -53,6 +53,16 @@ declare global {
       'tv.showPlayerSource': boolean
 
       /**
+       * TV 播放页是否显示音质徽标（分屏与全屏歌词顶部，Issue #43）
+       */
+      'tv.showPlayerQuality': boolean
+
+      /**
+       * TV 播放页是否显示常驻底部细进度条（Issue #43）
+       */
+      'tv.showPlayerProgress': boolean
+
+      /**
        * TV 全屏歌词字号档位（compact / standard / large / xlarge / huge）
        */
       'tv.fullscreenLyricSize': 'compact' | 'standard' | 'large' | 'xlarge' | 'huge'
@@ -71,6 +81,12 @@ declare global {
        * TV 触屏返回按钮（平板/车机模式）
        */
       'tv.showTouchBackButton': boolean
+
+      /**
+       * TV / 车机顶部安全区避让档位（防车机常驻顶栏遮挡，Issue #49）：
+       * 'auto' 按系统 WindowInsets 自动避让（真电视为 0dp），'off' 关闭，'48'/'72'/'96' 为手动 dp 偏移
+       */
+      'tv.topSafeInset': 'auto' | 'off' | '48' | '72' | '96'
 
       /**
        * TV 搜索框是否允许遥控器选中并调起系统输入法

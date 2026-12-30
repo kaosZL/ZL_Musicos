@@ -6,6 +6,7 @@ import { registerTVBack } from './tvBackManager'
 import { isTVDialogVisible } from './TVDialog'
 import { isTVPactModalVisible } from './TVPactModal'
 import TVText from './TVText'
+import { useTVTopSafeInset } from './useTVTopSafeInset'
 import { tvFont, tvSize } from '@/theme/tv'
 import { useTVTheme, type TVPalette } from '@/theme/tvTheme'
 import { getMusicSubtitle, getSourceName } from '@/screens/TV/utils'
@@ -124,6 +125,7 @@ const TVPlayerQueueDrawer = ({
   onClose,
 }: Props) => {
   const palette = useTVTheme()
+  const { topSafeInset } = useTVTopSafeInset()
   const [zone, setZone] = useState<FocusZone>('list')
   const [rowIdx, setRowIdx] = useState(0)
   // actionIdx: 0 = 存为歌单，1 = 清空列表
@@ -379,6 +381,7 @@ const TVPlayerQueueDrawer = ({
             backgroundColor: palette.modalCardBg,
             borderLeftColor: palette.border,
           },
+          topSafeInset > 0 ? { paddingTop: topSafeInset + tvSize(14) } : null,
         ]}
       >
         <View style={styles.header}>
@@ -496,6 +499,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     zIndex: 820,
     // 必须高于 Player.tsx 封面 coverWrap(elevation=28)，且严格低于 TVDialog(48) 与 TVPactModal(60)
     elevation: 36,
+    shadowColor: 'transparent',
   },
   scrim: {
     flex: 1,
