@@ -1,6 +1,12 @@
 import { test, eq } from './harness'
 import { mergeSettingValues } from '../src/config/settingMerge'
 import {
+  resolveTVTopSafeInset,
+  resolveTVTopSafeInsetMode,
+  shouldTrackPlayerStopWithApp,
+  TV_PREFERENCE_GROUPS,
+} from '../src/screens/TV/tvPreferences'
+import {
   buildDialogGridRows,
   resolveDialogButtonLayout,
   resolveDismissedDialogRequest,
@@ -201,6 +207,32 @@ test('连环弹窗按钮触发：LegacyRoot 同步 flush 覆写 onDismissRef/res
     getResetKey: () => resetKeyRef,
   })
   eq(active, null)
+})
+
+test('车机后台防停播与顶部安全区避让、播放页显隐开关纯逻辑（#42/#43/#49）', () => {
+  // #42：TV 开启后台继续播放时 stopWithApp=false，防 FlymeAuto removeTask 误杀；关闭时为 true；手机端恒为 false
+  eq(shouldTrackPlayerStopWithApp(true, true), false)
+  eq(shouldTrackPlayerStopWithApp(true, false), true)
+  eq(shouldTrackPlayerStopWithApp(false, false), false)
+  eq(shouldTrackPlayerStopWithApp(false, true), false)
+
+  // #49：顶部安全区避让解析（auto 跟随系统真实可见高度，手动档位覆盖，off 归零）
+  eq(resolveTVTopSafeInsetMode(undefined), 'auto')
+  eq(resolveTVTopSafeInsetMode('invalid'), 'auto')
+  eq(resolveTVTopSafeInsetMode('72'), '72')
+  eq(resolveTVTopSafeInset('auto', 0), 0)
+  eq(resolveTVTopSafeInset('auto', 64), 64)
+  eq(resolveTVTopSafeInset('auto', 260), 160)
+  eq(resolveTVTopSafeInset('48', 0), 48)
+  eq(resolveTVTopSafeInset('72', 0), 72)
+  eq(resolveTVTopSafeInset('96', 20), 96)
+  eq(resolveTVTopSafeInset('off', 80), 0)
+
+  // #43/#49：偏好分组包含音质、进度条与顶部安全区配置项
+  const allPrefKeys = TV_PREFERENCE_GROUPS.flatMap(g => g.items.map(i => i.key))
+  eq(allPrefKeys.includes('tv.showPlayerQuality'), true)
+  eq(allPrefKeys.includes('tv.showPlayerProgress'), true)
+  eq(allPrefKeys.includes('tv.topSafeInset'), true)
 })
 
 test('榜单封面解析：KW / KG / TX / WY / MG 五平台提取正确并容错异常数据', () => {

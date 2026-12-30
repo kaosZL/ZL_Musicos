@@ -5,6 +5,7 @@ import TVTopTabs from '@/components/TV/TVTopTabs'
 import TVText from '@/components/TV/TVText'
 import TVGlassPanel from '@/components/TV/TVGlassPanel'
 import TVSourceManagerModal, { type TVSourceManagerItem } from '@/components/TV/TVSourceManagerModal'
+import { TVOverlayPortal } from '@/components/TV/TVOverlayPortal'
 import { showTVDialog, isTVDialogVisible, type TVDialogButtonConfig } from '@/components/TV/TVDialog'
 import { showTVToast } from '@/components/TV/TVToast'
 import Focusable from '@/components/TV/Focusable'
@@ -1220,14 +1221,16 @@ function TVSettings({
       {/* 手机侧操作的结果弹窗统一走全局 showTVDialog（本页 Host 渲染），
           避免局部弹窗与其他全局弹窗叠加、双弹窗同时吃按键 */}
       {qrImage ? (
-        <Pressable focusable={false} onPress={handleCloseLanImport} style={styles.qrOverlay}>
-          <View style={styles.qrCard}>
-            <Image source={{ uri: qrImage }} style={styles.qrBigImage} />
-          </View>
-          <TVText variant="body" color="#F7F8FB" style={styles.qrOverlayHint}>手机扫码打开页面，可导入音源/歌单、新建歌单、配置数据同步或远程搜歌</TVText>
-          <TVText variant="caption" color="rgba(247,248,251,0.72)" style={styles.qrUrlText} numberOfLines={2}>{qrUrl}</TVText>
-          <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕收起二维码（手机页保持连接，断开请到设置页长按手机互联）</TVText>
-        </Pressable>
+        <TVOverlayPortal>
+          <Pressable focusable={false} onPress={handleCloseLanImport} style={styles.qrOverlay}>
+            <View style={styles.qrCard}>
+              <Image source={{ uri: qrImage }} style={styles.qrBigImage} />
+            </View>
+            <TVText variant="body" color="#F7F8FB" style={styles.qrOverlayHint}>手机扫码打开页面，可导入音源/歌单、新建歌单、配置数据同步或远程搜歌</TVText>
+            <TVText variant="caption" color="rgba(247,248,251,0.72)" style={styles.qrUrlText} numberOfLines={2}>{qrUrl}</TVText>
+            <TVText variant="caption" color={tvColors.warn} style={styles.qrOverlayHint}>⚠ 手机与电视需同一局域网 · 按 OK / 返回键或轻点屏幕收起二维码（手机页保持连接，断开请到设置页长按手机互联）</TVText>
+          </Pressable>
+        </TVOverlayPortal>
       ) : null}
     </>
   )
@@ -1287,7 +1290,7 @@ const styles: Record<string, ViewStyle | TextStyle | any> = {
   },
   actionPillTextBold: {},
   // 二维码居中弹层：全屏遮罩 + 中央白卡（elevation 严格低于 TVDialog=48，防止长按关闭确认框被遮挡）
-  qrOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2,3,8,0.92)', alignItems: 'center', justifyContent: 'center', zIndex: 900, elevation: 24, gap: tvSize(18), paddingHorizontal: tvSize(80) },
+  qrOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2,3,8,0.92)', alignItems: 'center', justifyContent: 'center', zIndex: 900, elevation: 24, shadowColor: 'transparent', gap: tvSize(18), paddingHorizontal: tvSize(80) },
   qrCard: { backgroundColor: '#FFFFFF', borderRadius: tvSize(24), padding: tvSize(28), elevation: 26 },
   qrBigImage: { width: tvSize(420), height: tvSize(420) },
   qrOverlayHint: { textAlign: 'center' },

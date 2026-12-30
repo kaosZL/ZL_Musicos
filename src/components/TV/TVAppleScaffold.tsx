@@ -2,11 +2,13 @@ import { memo, useMemo, type PropsWithChildren } from 'react'
 import { ImageBackground, Platform, View, type ViewStyle } from 'react-native'
 import { defaultHeaders } from '@/components/common/Image'
 import { optimizeTVCoverUrl } from '@/utils/tvImageUrl'
-import { tvTokens } from '@/theme/tv'
+import { tvSize, tvTokens } from '@/theme/tv'
 import { useTVSmoothMode, useTVTheme } from '@/theme/tvTheme'
 import { useTVScale } from './useTVScale'
+import { useTVTopSafeInset } from './useTVTopSafeInset'
 import { TVDialogHost } from './TVDialog'
 import TVFadeOverlay from './TVFadeOverlay'
+import { TVOverlayProvider, TVScaffoldOverlayLayer, useTVOverlayStore } from './TVOverlayPortal'
 import { TVToastHost } from './TVToast'
 
 interface Props {
@@ -21,6 +23,8 @@ interface Props {
 
 const TVAppleScaffold = ({ image, immersive, bareBackdrop = false, themeMode, style, contentStyle, children }: PropsWithChildren<Props>) => {
   const { isUhd, s } = useTVScale()
+  const { topSafeInset } = useTVTopSafeInset()
+  const overlayStore = useTVOverlayStore()
   const palette = useTVTheme()
   const isSmoothMode = useTVSmoothMode()
   const isLight = themeMode ? themeMode === 'light' : palette.isLight
@@ -65,7 +69,21 @@ const TVAppleScaffold = ({ image, immersive, bareBackdrop = false, themeMode, st
           <TVFadeOverlay height={immersive ? s(260) : s(220)} peak={0.42} direction="up" />
         </>
       ) : null}
-      <View collapsable={false} style={[styles.content, contentStyle]}>{children}</View>
+      <TVOverlayProvider value={overlayStore}>
+        <View
+          collapsable={false}
+          style={[
+            styles.content,
+            contentStyle,
+            !bareBackdrop && topSafeInset > 0
+              ? { paddingTop: Math.max(immersive ? tvSize(22) : tvTokens.pagePadY, topSafeInset + tvSize(14)) }
+              : null,
+          ]}
+        >
+          {children}
+        </View>
+      </TVOverlayProvider>
+      <TVScaffoldOverlayLayer store={overlayStore} />
       <TVDialogHost />
       <TVToastHost />
     </View>

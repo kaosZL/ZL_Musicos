@@ -13,6 +13,7 @@ import {
   runDialogButtonPress,
 } from './tvDialogState'
 import TVText from './TVText'
+import { TVOverlayPortal } from './TVOverlayPortal'
 import { tvFont, tvSize } from '@/theme/tv'
 import { useTVSmoothMode, useTVTheme, type TVPalette } from '@/theme/tvTheme'
 
@@ -430,8 +431,9 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
   }
 
   return (
-    <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
-      <View style={cardStyle}>
+    <TVOverlayPortal>
+      <View style={[styles.backdrop, { backgroundColor: palette.modalBackdrop }]}>
+        <View style={cardStyle}>
         <View style={hasQrPanel ? styles.headerWithQr : styles.header}>
           <View style={hasQrPanel ? styles.headerCopyCol : undefined}>
             <TVText variant="cardTitle" style={styles.title} numberOfLines={2}>{title}</TVText>
@@ -482,10 +484,11 @@ const TVDialog = ({ visible, title, message, qrCode, buttons, onDismiss, resetKe
             </View>
           ) : null}
         </View>
-        <View style={[styles.divider, { backgroundColor: palette.line }]} />
-        {renderButtons()}
+          <View style={[styles.divider, { backgroundColor: palette.line }]} />
+          {renderButtons()}
+        </View>
       </View>
-    </View>
+    </TVOverlayPortal>
   )
 }
 
@@ -522,6 +525,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'center',
     zIndex: 999,
     elevation: 48,
+    shadowColor: 'transparent',
   },
   card: {
     maxWidth: '86%',

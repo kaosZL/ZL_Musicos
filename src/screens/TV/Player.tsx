@@ -32,6 +32,7 @@ import { useTVLyricStatus } from '@/core/tvLyricStatus'
 import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
 import { useTVFocusRef } from '@/components/TV/useTVFocusRef'
+import { useTVTopSafeInset } from '@/components/TV/useTVTopSafeInset'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { getDominantColor } from '@/utils/nativeModules/utils'
 import { useLrcPlay, useLrcSet } from '@/plugins/lyric'
@@ -98,15 +99,17 @@ const TVPlayerAmbientProgress = memo(({ isLight }: { isLight: boolean }) => {
 /** 独立订阅播放进度的底栏包装器：时间/进度条每秒刷新时 children 引用不变，6 颗控制按钮零重渲染 */
 const TVPlayerLiveDock = memo(({
   light,
+  showProgress = true,
   style,
   controlsStyle,
   children,
 }: PropsWithChildren<{
   light: boolean
+  showProgress?: boolean
   style?: ViewStyle | ViewStyle[]
   controlsStyle?: ViewStyle | ViewStyle[]
 }>) => {
-  const progress = useProgress(true)
+  const progress = useProgress(showProgress)
   const progressPercent = Math.max(0, Math.min(progress.progress * 100, 100))
   return (
     <TVNowPlayingDock
@@ -114,6 +117,7 @@ const TVPlayerLiveDock = memo(({
       now={progress.nowPlayTimeStr || '00:00'}
       total={progress.maxPlayTimeStr || '00:00'}
       light={light}
+      showProgress={showProgress}
       style={style}
       controlsStyle={controlsStyle}
     >
@@ -259,7 +263,10 @@ function TVPlayer({ componentId }: { componentId: string }) {
   const isLightTheme = palette.isLight
   const isSmoothMode = useTVSmoothMode()
   const showPlayerSource = useSettingValue('tv.showPlayerSource')
+  const showPlayerQuality = useSettingValue('tv.showPlayerQuality')
+  const showPlayerProgress = useSettingValue('tv.showPlayerProgress')
   const showTouchBackButton = !!useSettingValue('tv.showTouchBackButton')
+  const { topSafeInset } = useTVTopSafeInset()
   const fullscreenLyricSize = resolveTVFullscreenLyricSize(useSettingValue('tv.fullscreenLyricSize'))
   const fsLyricMetrics = useMemo(
     () => getFullscreenLyricMetrics(fullscreenLyricSize, tvSize),
@@ -672,7 +679,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
       ) : null}
       <View style={styles.root}>
         {!fullscreenLyrics ? (
-          <Animated.View style={[styles.nowPlayingArea, { transform: [{ translateY: contentShiftAnim }] }]}>
+          <Animated.View style={[styles.nowPlayingArea, topSafeInset > 0 ? { paddingTop: topSafeInset } : null, { transform: [{ translateY: contentShiftAnim }] }]}>
             <View style={[styles.albumColumn, appleLayout.albumColumn]}>
               <View style={[styles.coverStage, appleLayout.coverStage]}>
                 {!isSmoothMode ? (
@@ -697,7 +704,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
                 <TVText variant="pageTitle" style={[styles.songTitle, isLightTheme ? styles.songTitleLight : null, appleLayout.songTitle]} numberOfLines={2}>{musicInfo.name || tvText.welcome}</TVText>
                 <View style={[styles.metaRow, appleLayout.metaRow]}>
                   <TVText variant="body" style={[styles.songMeta, isLightTheme ? styles.songMetaLight : null, appleLayout.songMeta]} numberOfLines={1}>{musicInfo.id ? (musicInfo.singer || tvText.unknownSinger) : tvText.chooseMusicHint}</TVText>
-                  {qualityBadge && qualityBadgeVisual ? (
+                  {showPlayerQuality && qualityBadge && qualityBadgeVisual ? (
                     <View style={[styles.qualityBadge, qualityBadgeVisual.box]}>
                       <TVText
                         variant="caption"
@@ -744,7 +751,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
           </Animated.View>
         ) : null}
 
-        {!showControls && !fullscreenLyrics && musicInfo.id ? (
+        {showPlayerProgress && !showControls && !fullscreenLyrics && musicInfo.id ? (
           <TVPlayerAmbientProgress isLight={isLightTheme} />
         ) : null}
 
@@ -770,7 +777,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
               />
             ) : null}
             {musicInfo.name ? (
-              <View pointerEvents="none" style={styles.fsTopHeader}>
+              <View pointerEvents="none" style={[styles.fsTopHeader, topSafeInset > 0 ? { top: topSafeInset + tvSize(24) } : null]}>
                 <TVText
                   variant="body"
                   color={isLightTheme ? 'rgba(17,24,39,0.48)' : 'rgba(247,248,251,0.46)'}
@@ -779,7 +786,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
                 >
                   {musicInfo.singer ? `${musicInfo.name} · ${musicInfo.singer}` : musicInfo.name}
                 </TVText>
-                {qualityBadge && qualityBadgeVisual ? (
+                {showPlayerQuality && qualityBadge && qualityBadgeVisual ? (
                   <View style={[styles.qualityBadge, styles.fsQualityBadge, qualityBadgeVisual.box]}>
                     <TVText
                       variant="caption"
@@ -793,7 +800,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
                 ) : null}
               </View>
             ) : null}
-            <View pointerEvents="none" style={styles.fsStatusHost}>
+            <View pointerEvents="none" style={[styles.fsStatusHost, topSafeInset > 0 ? { top: topSafeInset + tvSize(58) } : null]}>
               <TVPlaybackStatusPill isLight={isLightTheme} compact />
             </View>
             <TVPlayerLiveLyricStage
@@ -945,7 +952,7 @@ function TVPlayer({ componentId }: { componentId: string }) {
         ) : null}
         {showControls && !fullscreenLyrics ? (
           <View style={[styles.dockOverlay, appleLayout.dockOverlay]}>
-            <TVPlayerLiveDock light={isLightTheme} style={styles.dock} controlsStyle={appleLayout.dockControls}>
+            <TVPlayerLiveDock light={isLightTheme} showProgress={showPlayerProgress} style={styles.dock} controlsStyle={appleLayout.dockControls}>
               <View style={styles.primaryControls}>
                 <TVRoundControl ref={modeFocus.ref as any} label={getPlayModeName(playMode)} iconName={getPlayModeIconName(playMode)} light={isLightTheme} size={appleLayout.controlSmall} onPress={togglePlayMode} onTVFocusChange={handleControlFocusChange} accessibilityLabel={getPlayModeName(playMode)} nextFocusUp={lyricSelfHandle} nextFocusLeft={modeFocus.getNodeHandle() ?? undefined} nextFocusRight={prevFocus.getNodeHandle() ?? modeFocus.getNodeHandle() ?? undefined} nextFocusDown={modeFocus.getNodeHandle() ?? undefined} />
                 <TVRoundControl ref={prevFocus.ref as any} label={tvText.controlPrev} iconName="prevMusic" light={isLightTheme} size={appleLayout.controlSmall} onPress={handlePrevPress} onTVFocusChange={handleControlFocusChange} accessibilityLabel={tvText.controlPrev} nextFocusUp={lyricSelfHandle} nextFocusLeft={modeFocus.getNodeHandle() ?? prevFocus.getNodeHandle() ?? undefined} nextFocusRight={playFocus.getNodeHandle() ?? prevFocus.getNodeHandle() ?? undefined} nextFocusDown={prevFocus.getNodeHandle() ?? undefined} />
@@ -976,7 +983,12 @@ function TVPlayer({ componentId }: { componentId: string }) {
           buttons={localDialog?.buttons ?? []}
           onDismiss={handleDialogDismiss}
         />
-        <TVTouchBackButton componentId={componentId} light={isLightTheme} onPress={handleTouchBack} style={styles.touchBack} />
+        <TVTouchBackButton
+          componentId={componentId}
+          light={isLightTheme}
+          onPress={handleTouchBack}
+          style={topSafeInset > 0 ? [styles.touchBack, { top: topSafeInset + tvSize(24) }] : styles.touchBack}
+        />
       </View>
     </TVAppleScaffold>
   )

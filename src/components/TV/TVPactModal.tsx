@@ -200,6 +200,7 @@ const styles: Record<string, ViewStyle | TextStyle> = {
     justifyContent: 'center',
     zIndex: 1100,
     elevation: 60,
+    shadowColor: 'transparent',
   },
   card: {
     width: tvSize(820),

@@ -3,6 +3,9 @@ import BackgroundTimer from 'react-native-background-timer'
 import { playMusic as handlePlayMusic } from './playList'
 import { existsFile, moveFile, privateStorageDirectoryPath, temporaryDirectoryPath } from '@/utils/fs'
 import { toast } from '@/utils/tools'
+import { getCachedIsTV } from '@/utils/tvMode'
+import settingState from '@/store/setting/state'
+import { shouldTrackPlayerStopWithApp } from '@/screens/TV/tvPreferences'
 // import { PlayerMusicInfo } from '@/store/modules/player/playInfo'
 
 
@@ -248,47 +251,41 @@ export const onStateChange = async(listener: (state: PlayStatus) => void) => {
  */
 // export const playState = callback => TrackPlayer.addEventListener('playback-state', callback)
 
-export const updateOptions = async(options = {
-  // 移除任务栈 / 主动退出应用时同步停止前台播放服务（Issue #29：防 Sony 电视退不掉/重启；按 Home 退后台不触发 onTaskRemoved，不影响后台继续播放开关）
-  stopWithApp: true,
+export const updateOptions = async(options?: Parameters<typeof TrackPlayer.updateOptions>[0]) => {
+  const stopWithApp = shouldTrackPlayerStopWithApp(getCachedIsTV(), !!settingState.setting['tv.backgroundPlay'])
+  return TrackPlayer.updateOptions(options ?? {
+    // 开启「后台继续播放」时 stopWithApp=false，防止 FlymeAuto 等车机切后台 ~20s 主动 removeTask 误停播（Issue #42）；
+    // 主动退出应用已由 UtilsModule.exitApp() 显式 stopService(MusicService) + destroyPlayer() 兜底（Issue #29）
+    stopWithApp,
 
-  // An array of media controls capabilities
-  // Can contain CAPABILITY_PLAY, CAPABILITY_PAUSE, CAPABILITY_STOP, CAPABILITY_SEEK_TO,
-  // CAPABILITY_SKIP_TO_NEXT, CAPABILITY_SKIP_TO_PREVIOUS, CAPABILITY_SET_RATING
-  capabilities: [
-    Capability.Play,
-    Capability.Pause,
-    Capability.Stop,
-    Capability.SeekTo,
-    Capability.SkipToNext,
-    Capability.SkipToPrevious,
-  ],
+    // An array of media controls capabilities
+    // Can contain CAPABILITY_PLAY, CAPABILITY_PAUSE, CAPABILITY_STOP, CAPABILITY_SEEK_TO,
+    // CAPABILITY_SKIP_TO_NEXT, CAPABILITY_SKIP_TO_PREVIOUS, CAPABILITY_SET_RATING
+    capabilities: [
+      Capability.Play,
+      Capability.Pause,
+      Capability.Stop,
+      Capability.SeekTo,
+      Capability.SkipToNext,
+      Capability.SkipToPrevious,
+    ],
 
-  notificationCapabilities: [
-    Capability.Play,
-    Capability.Pause,
-    Capability.Stop,
-    Capability.SkipToNext,
-    Capability.SkipToPrevious,
-  ],
+    notificationCapabilities: [
+      Capability.Play,
+      Capability.Pause,
+      Capability.Stop,
+      Capability.SkipToNext,
+      Capability.SkipToPrevious,
+    ],
 
-  // // An array of capabilities that will show up when the notification is in the compact form on Android
-  compactCapabilities: [
-    Capability.Play,
-    Capability.Pause,
-    Capability.Stop,
-    Capability.SkipToNext,
-  ],
-
-  // Icons for the notification on Android (if you don't like the default ones)
-  // playIcon: require('./play-icon.png'),
-  // pauseIcon: require('./pause-icon.png'),
-  // stopIcon: require('./stop-icon.png'),
-  // previousIcon: require('./previous-icon.png'),
-  // nextIcon: require('./next-icon.png'),
-  // icon: notificationIcon, // The notification icon
-}) => {
-  return TrackPlayer.updateOptions(options)
+    // // An array of capabilities that will show up when the notification is in the compact form on Android
+    compactCapabilities: [
+      Capability.Play,
+      Capability.Pause,
+      Capability.Stop,
+      Capability.SkipToNext,
+    ],
+  })
 }
 
 // export const setMaxCache = async size => {

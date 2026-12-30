@@ -21,6 +21,7 @@ import { updateSetting } from '@/core/common'
 import playerState from '@/store/player/state'
 import { pushTVPlayerScreen } from '@/navigation/navigation'
 import { useTVFocusRefresh } from '@/components/TV/useTVFocusRefresh'
+import { useTVTopSafeInset } from '@/components/TV/useTVTopSafeInset'
 import { useTVNavigationBack } from '@/utils/hooks/useTVNavigationBack'
 import { useTVRemoteActions } from '@/utils/hooks/useTVRemoteActions'
 import {
@@ -43,6 +44,7 @@ import {
   TV_PERFORMANCE_MODE_OPTIONS,
   TV_PREFERENCE_GROUPS,
   TV_STARTUP_TAB_OPTIONS,
+  TV_TOP_SAFE_INSET_OPTIONS,
   updateTVHomeQuickSlot,
   type TVFullscreenLyricSize,
   type TVHomeQuickSlotId,
@@ -50,11 +52,12 @@ import {
   type TVPreferenceItem,
   type TVPreferenceKey,
   type TVStartupTab,
+  type TVTopSafeInsetMode,
 } from './tvPreferences'
 
 type FocusNode = ComponentRef<typeof Focusable> | null
 type FocusRefMap = Record<string, FocusNode>
-type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.performanceMode' | 'tv.startupTab' | 'tv.fullscreenLyricSize' | 'tv.homeQuickSlots' | 'tv.batteryWhitelist'>
+type BooleanPreferenceKey = Exclude<TVPreferenceKey, 'tv.themeMode' | 'tv.performanceMode' | 'tv.startupTab' | 'tv.fullscreenLyricSize' | 'tv.homeQuickSlots' | 'tv.batteryWhitelist' | 'tv.topSafeInset'>
 
 interface SwitchRowProps {
   groupId: string
@@ -158,11 +161,14 @@ function TVPreferences({
   const batteryBusyRef = useRef(false)
   const mountedRef = useRef(true)
   const showPlayerSource = useSettingValue('tv.showPlayerSource')
+  const showPlayerQuality = useSettingValue('tv.showPlayerQuality')
+  const showPlayerProgress = useSettingValue('tv.showPlayerProgress')
   const backgroundPlay = useSettingValue('tv.backgroundPlay')
   const showHomeQuickCards = useSettingValue('tv.showHomeQuickCards')
   const rawHomeQuickSlots = useSettingValue('tv.homeQuickSlots')
   const homeQuickSlots = useMemo(() => resolveTVHomeQuickSlots(rawHomeQuickSlots), [rawHomeQuickSlots])
   const showTouchBackButton = useSettingValue('tv.showTouchBackButton')
+  const { mode: topSafeInsetMode, systemTopInset } = useTVTopSafeInset()
   const searchSystemIme = useSettingValue('tv.searchSystemIme')
   const rememberLastSource = useSettingValue('tv.rememberLastSource')
   const autoCheckUpdate = useSettingValue('tv.autoCheckUpdate')
@@ -171,13 +177,15 @@ function TVPreferences({
 
   const switchValues: Record<BooleanPreferenceKey, boolean> = useMemo(() => ({
     'tv.showPlayerSource': showPlayerSource,
+    'tv.showPlayerQuality': showPlayerQuality,
+    'tv.showPlayerProgress': showPlayerProgress,
     'tv.backgroundPlay': backgroundPlay,
     'tv.showHomeQuickCards': showHomeQuickCards,
     'tv.showTouchBackButton': showTouchBackButton,
     'tv.searchSystemIme': searchSystemIme,
     'tv.rememberLastSource': rememberLastSource,
     'tv.autoCheckUpdate': autoCheckUpdate,
-  }), [showPlayerSource, backgroundPlay, showHomeQuickCards, showTouchBackButton, searchSystemIme, rememberLastSource, autoCheckUpdate])
+  }), [showPlayerSource, showPlayerQuality, showPlayerProgress, backgroundPlay, showHomeQuickCards, showTouchBackButton, searchSystemIme, rememberLastSource, autoCheckUpdate])
 
   const visibleGroups = useMemo(
     () => TV_PREFERENCE_GROUPS.map(group => ({
@@ -237,6 +245,20 @@ function TVPreferences({
   })
   const quickSlotPillRefs = useRef<FocusNode[]>([null, null, null, null])
   const notifiedQuickSlotPills = useRef<FocusNode[]>([null, null, null, null])
+  const topSafePillRefs = useRef<Record<TVTopSafeInsetMode, FocusNode>>({
+    auto: null,
+    48: null,
+    72: null,
+    96: null,
+    off: null,
+  })
+  const notifiedTopSafePills = useRef<Record<TVTopSafeInsetMode, FocusNode>>({
+    auto: null,
+    48: null,
+    72: null,
+    96: null,
+    off: null,
+  })
   const activeTabFocus = useRef<FocusNode>(null)
   const queueFocusRefresh = useTVFocusRefresh()
   useEffect(() => {
@@ -251,6 +273,7 @@ function TVPreferences({
   const getStartupPillHandle = (tab: TVStartupTab) => (startupPillRefs.current[tab] ? findNodeHandle(startupPillRefs.current[tab]) : null)
   const getLyricSizePillHandle = (size: TVFullscreenLyricSize) => (lyricSizePillRefs.current[size] ? findNodeHandle(lyricSizePillRefs.current[size]) : null)
   const getQuickSlotPillHandle = (index: number) => (quickSlotPillRefs.current[index] ? findNodeHandle(quickSlotPillRefs.current[index]) : null)
+  const getTopSafePillHandle = (mode: TVTopSafeInsetMode) => (topSafePillRefs.current[mode] ? findNodeHandle(topSafePillRefs.current[mode]) : null)
   const getItemHandle = (key?: string) => {
     if (!key) return null
     if (key === 'tv.themeMode') {
@@ -264,6 +287,9 @@ function TVPreferences({
     }
     if (key === 'tv.homeQuickSlots') {
       return getQuickSlotPillHandle(0) ?? getQuickSlotPillHandle(1)
+    }
+    if (key === 'tv.topSafeInset') {
+      return getTopSafePillHandle(topSafeInsetMode) ?? getTopSafePillHandle('auto')
     }
     if (key === 'tv.startupTab') {
       return getStartupPillHandle(startupTab) ?? getStartupPillHandle('home')
@@ -354,7 +380,8 @@ function TVPreferences({
       item.key === 'tv.startupTab' ||
       item.key === 'tv.fullscreenLyricSize' ||
       item.key === 'tv.homeQuickSlots' ||
-      item.key === 'tv.batteryWhitelist'
+      item.key === 'tv.batteryWhitelist' ||
+      item.key === 'tv.topSafeInset'
     ) return
     const patch: Partial<LX.AppSetting> = { [item.key]: next }
     updateSetting(patch)
@@ -447,6 +474,13 @@ function TVPreferences({
   const handleSelectFullscreenLyricSize = useCallback((nextSize: TVFullscreenLyricSize) => {
     updateSetting({ 'tv.fullscreenLyricSize': nextSize })
     debugLog(`[偏好] 全屏歌词字号: ${nextSize}`)
+  }, [])
+
+  const handleSelectTopSafeInset = useCallback((nextMode: TVTopSafeInsetMode) => {
+    updateSetting({ 'tv.topSafeInset': nextMode })
+    const label = TV_TOP_SAFE_INSET_OPTIONS.find(o => o.id === nextMode)?.label ?? nextMode
+    showTVToast(`顶部安全区避让已设为「${label}」`, { tone: 'success' })
+    debugLog(`[偏好] 顶部安全区避让: ${nextMode}`)
   }, [])
 
   const handleSelectStartupTab = useCallback((nextTab: TVStartupTab) => {
@@ -584,6 +618,23 @@ function TVPreferences({
         if (!node) return
         if (notifiedQuickSlotPills.current[slotIndex] !== node) {
           notifiedQuickSlotPills.current[slotIndex] = node
+          queueFocusRefresh()
+        }
+      }
+      pillRefCallbacks.current[key] = cb
+    }
+    return cb
+  }, [queueFocusRefresh])
+
+  const bindTopSafePillRef = useCallback((mode: TVTopSafeInsetMode) => {
+    const key = `top_safe_${mode}`
+    let cb = pillRefCallbacks.current[key]
+    if (!cb) {
+      cb = (node: FocusNode) => {
+        topSafePillRefs.current[mode] = node
+        if (!node) return
+        if (notifiedTopSafePills.current[mode] !== node) {
+          notifiedTopSafePills.current[mode] = node
           queueFocusRefresh()
         }
       }
@@ -754,6 +805,81 @@ function TVPreferences({
                                 ]}
                                 onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
                                 onPress={() => { handleSelectPerformanceMode(opt.id) }}
+                                nextFocusUp={upHandle ?? selfHandle}
+                                nextFocusDown={downHandle ?? selfHandle}
+                                nextFocusLeft={leftHandle}
+                                nextFocusRight={rightHandle}
+                              >
+                                {focused => (
+                                  <TVText
+                                    variant="caption"
+                                    color={focused ? palette.focusText : (selected ? palette.accentText : palette.subtext)}
+                                    style={[
+                                      styles.segmentText,
+                                      selected ? styles.segmentTextActive : null,
+                                      focused ? styles.segmentTextFocused : null,
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {selected ? `✓ ${opt.label}` : opt.label}
+                                  </TVText>
+                                )}
+                              </Focusable>
+                            )
+                          })}
+                        </View>
+                      </View>
+                    )
+                  }
+
+                  if (item.key === 'tv.topSafeInset') {
+                    const downHandle = getItemHandle(nextKey) ?? undefined
+                    const upHandle = isFirst ? (getActiveTabHandle() ?? undefined) : (getItemHandle(prevKey) ?? undefined)
+                    const detectedHint = ` · 当前系统顶栏 ${systemTopInset}dp`
+                    return (
+                      <View
+                        key={item.key}
+                        style={[
+                          styles.row,
+                          styles.startupRow,
+                          { backgroundColor: palette.cardBg, borderColor: palette.border },
+                        ]}
+                        onLayout={event => {
+                          itemBoxRef.current[item.key] = {
+                            y: event.nativeEvent.layout.y,
+                            height: event.nativeEvent.layout.height,
+                          }
+                        }}
+                      >
+                        <View style={styles.rowBody}>
+                          <TVText variant="cardTitle" color={palette.text} numberOfLines={1}>{item.title}</TVText>
+                          <TVText variant="caption" color={palette.subtext} style={styles.rowDesc} numberOfLines={2}>
+                            {`${item.desc}${detectedHint}`}
+                          </TVText>
+                        </View>
+                        <View style={[styles.startupSegmentBar, { backgroundColor: palette.subtleBg, borderColor: palette.line }]}>
+                          {TV_TOP_SAFE_INSET_OPTIONS.map((opt, idx) => {
+                            const selected = topSafeInsetMode === opt.id
+                            const selfHandle = getTopSafePillHandle(opt.id) ?? undefined
+                            const leftHandle = idx > 0 ? (getTopSafePillHandle(TV_TOP_SAFE_INSET_OPTIONS[idx - 1].id) ?? undefined) : selfHandle
+                            const rightHandle = idx < TV_TOP_SAFE_INSET_OPTIONS.length - 1
+                              ? (getTopSafePillHandle(TV_TOP_SAFE_INSET_OPTIONS[idx + 1].id) ?? undefined)
+                              : selfHandle
+                            return (
+                              <Focusable
+                                key={opt.id}
+                                ref={bindTopSafePillRef(opt.id) as any}
+                                style={[
+                                  styles.startupSegmentPill,
+                                  { borderColor: 'transparent' },
+                                  selected ? { backgroundColor: palette.pillActiveBg, borderColor: palette.pillActiveBorder } : null,
+                                ]}
+                                focusStyle={[
+                                  styles.segmentPillFocused,
+                                  { backgroundColor: palette.focusBg, borderColor: palette.focusBorder },
+                                ]}
+                                onTVFocusChange={focused => { if (focused) scrollToItem(group.id, item.key) }}
+                                onPress={() => { handleSelectTopSafeInset(opt.id) }}
                                 nextFocusUp={upHandle ?? selfHandle}
                                 nextFocusDown={downHandle ?? selfHandle}
                                 nextFocusLeft={leftHandle}

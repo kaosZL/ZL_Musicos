@@ -8,11 +8,12 @@ interface Props {
   now: string
   total: string
   light?: boolean
+  showProgress?: boolean
   style?: ViewStyle | ViewStyle[]
   controlsStyle?: ViewStyle | ViewStyle[]
 }
 
-const TVNowPlayingDock = ({ progressPercent, now, total, light = false, style, controlsStyle, children }: PropsWithChildren<Props>) => {
+const TVNowPlayingDock = ({ progressPercent, now, total, light = false, showProgress = true, style, controlsStyle, children }: PropsWithChildren<Props>) => {
   const [trackWidth, setTrackWidth] = useState(0)
   const ratio = Math.max(0, Math.min(progressPercent / 100, 1))
   const handleTrackLayout = useCallback((e: LayoutChangeEvent) => {
@@ -21,24 +22,28 @@ const TVNowPlayingDock = ({ progressPercent, now, total, light = false, style, c
   }, [])
   return (
     <View style={[styles.root, style]}>
-      <View onLayout={handleTrackLayout} style={[styles.progressTrack, light ? styles.progressTrackLight : null]}>
-        {trackWidth > 0 ? (
-          <View
-            style={[
-              styles.progressBar,
-              light ? styles.progressBarLight : null,
-              {
-                width: trackWidth,
-                transform: [{ translateX: -trackWidth * (1 - ratio) * 0.5 }, { scaleX: ratio }],
-              },
-            ]}
-          />
-        ) : null}
-      </View>
-      <View style={styles.timeRow}>
-        <TVText variant="caption" color={light ? '#374151' : undefined}>{now}</TVText>
-        <TVText variant="caption" color={light ? '#374151' : undefined}>{total}</TVText>
-      </View>
+      {showProgress ? (
+        <>
+          <View onLayout={handleTrackLayout} style={[styles.progressTrack, light ? styles.progressTrackLight : null]}>
+            {trackWidth > 0 ? (
+              <View
+                style={[
+                  styles.progressBar,
+                  light ? styles.progressBarLight : null,
+                  {
+                    width: trackWidth,
+                    transform: [{ translateX: -trackWidth * (1 - ratio) * 0.5 }, { scaleX: ratio }],
+                  },
+                ]}
+              />
+            ) : null}
+          </View>
+          <View style={styles.timeRow}>
+            <TVText variant="caption" color={light ? '#374151' : undefined}>{now}</TVText>
+            <TVText variant="caption" color={light ? '#374151' : undefined}>{total}</TVText>
+          </View>
+        </>
+      ) : null}
       <View style={[styles.controls, controlsStyle]}>{children}</View>
     </View>
   )
